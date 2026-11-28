@@ -8,6 +8,7 @@
 4. 关键事件字段绑定完整（task_id/attempt_id/plan_version/input_snapshot）。
 5. 失败场景：重试次数不超过 retry_budget，下游被阻断，无任务 SUCCEEDED 越权。
 6. 断点恢复：不重复执行已完成任务。
+7. docs/contracts 机器可读 Schema 与代码常量（九态、事件、哈希正则）一致。
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from typing import Any
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
+from workflow_runtime import check_schemas  # noqa: E402
 from workflow_runtime.bootstrap import WorkflowStack  # noqa: E402
 
 FIXTURES = REPO / "b01-spec-planner" / "docs" / "fixtures"
@@ -260,6 +262,14 @@ def verify_stale_versions(root: Path) -> dict[str, Any]:
         }
 
 
+def verify_schema_consistency(root: Path) -> dict[str, Any]:
+    """第 7 项：机器可读 Schema 与四块代码常量一致。"""
+    try:
+        return check_schemas.verify_schema_consistency(root)
+    except check_schemas.SchemaMismatch as error:
+        raise CheckFailure(f"Schema 一致性失败: {error}") from error
+
+
 def main() -> int:
     root = REPO / "work" / "_verify"
     if root.exists():
@@ -284,6 +294,10 @@ def main() -> int:
         results.append(verify_stale_versions(root))
     except CheckFailure as error:
         failures.append(f"stale-versions: {error}")
+    try:
+        results.append(verify_schema_consistency(REPO))
+    except CheckFailure as error:
+        failures.append(f"schema-consistency: {error}")
 
     print(json.dumps({"results": results, "failures": failures}, ensure_ascii=False, indent=2))
     if failures:

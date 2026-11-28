@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://se-course.local/contracts/task-status.schema.json",
+  "title": "TaskStatus",
+  "description": "docs/TASK_ORCHESTRATION.md §1 的唯一九态枚举与合法迁移表。与 b02/task_orchestrator.TASK_STATES、frontend/constants/status.ts 同步。",
+  "enum": [
+    "PENDING",
+    "READY",
+    "RUNNING",
+    "WAITING_DEPENDENCY",
+    "REVIEWING",
+    "FAILED",
+    "RETRYING",
+    "BLOCKED",
+    "SUCCEEDED"
+  ],
+  "statusLabels": {
+    "PENDING": "已生成",
+    "READY": "就绪",
+    "RUNNING": "执行中",
+    "WAITING_DEPENDENCY": "等依赖",
+    "REVIEWING": "验收中",
+    "FAILED": "失败",
+    "RETRYING": "重试中",
+    "BLOCKED": "已阻塞",
+    "SUCCEEDED": "已通过"
+  },
+  "transitions": {
+    "PENDING": ["READY", "WAITING_DEPENDENCY", "BLOCKED"],
+    "WAITING_DEPENDENCY": ["READY", "BLOCKED"],
+    "READY": ["RUNNING", "BLOCKED"],
+    "RUNNING": ["REVIEWING", "FAILED", "RETRYING", "BLOCKED"],
+    "REVIEWING": ["SUCCEEDED", "FAILED", "RETRYING", "BLOCKED"],
+    "RETRYING": ["READY", "FAILED", "BLOCKED"],
+    "FAILED": ["BLOCKED", "READY"],
+    "BLOCKED": ["READY"],
+    "SUCCEEDED": []
+  }
+}

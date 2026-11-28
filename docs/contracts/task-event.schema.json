@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://se-course.local/contracts/task-event.schema.json",
+  "title": "TaskEvent",
+  "description": "docs/TASK_ORCHESTRATION.md §3.2 的事件定义。eventTypes 与 b02/task_orchestrator.EVENT_TYPES 同步。",
+  "type": "object",
+  "required": [
+    "event_id",
+    "sequence",
+    "type",
+    "run_id",
+    "task_id",
+    "attempt_id",
+    "plan_version",
+    "input_snapshot",
+    "candidate_commit",
+    "producer",
+    "occurred_at",
+    "payload"
+  ],
+  "properties": {
+    "event_id": { "type": "string", "minLength": 1 },
+    "sequence": { "type": "integer", "minimum": 1 },
+    "type": { "$ref": "#/$defs/eventType" },
+    "run_id": { "type": "string", "minLength": 1 },
+    "task_id": { "type": ["string", "null"] },
+    "attempt_id": { "type": ["integer", "null"] },
+    "plan_version": { "type": ["string", "null"] },
+    "input_snapshot": { "type": ["string", "null"] },
+    "candidate_commit": { "type": ["string", "null"] },
+    "producer": { "type": "string", "minLength": 1 },
+    "occurred_at": { "type": "string", "minLength": 1 },
+    "payload": { "type": "object" }
+  },
+  "eventTypes": {
+    "enum": [
+      "TASK_READY",
+      "TASK_DISPATCHED",
+      "TASK_STARTED",
+      "TASK_OUTPUT_SUBMITTED",
+      "TASK_REVIEW_REQUESTED",
+      "TASK_ACCEPTED",
+      "TASK_REJECTED",
+      "TASK_RETRY_SCHEDULED",
+      "TASK_BLOCKED",
+      "TASK_COMPLETED",
+      "TASK_FAILED",
+      "TASK_WAITING_DEPENDENCY"
+    ]
+  },
+  "bindingEvents": {
+    "enum": [
+      "TASK_DISPATCHED",
+      "TASK_STARTED",
+      "TASK_OUTPUT_SUBMITTED",
+      "TASK_REVIEW_REQUESTED",
+      "TASK_ACCEPTED",
+      "TASK_REJECTED",
+      "TASK_RETRY_SCHEDULED",
+      "TASK_BLOCKED",
+      "TASK_COMPLETED",
+      "TASK_FAILED"
+    ]
+  },
+  "commitEvents": { "enum": ["TASK_OUTPUT_SUBMITTED", "TASK_ACCEPTED"] },
+  "$defs": {
+    "eventType": { "type": "string", "enum": [
+      "TASK_READY", "TASK_DISPATCHED", "TASK_STARTED", "TASK_OUTPUT_SUBMITTED",
+      "TASK_REVIEW_REQUESTED", "TASK_ACCEPTED", "TASK_REJECTED",
+      "TASK_RETRY_SCHEDULED", "TASK_BLOCKED", "TASK_COMPLETED", "TASK_FAILED",
+      "TASK_WAITING_DEPENDENCY"
+    ] }
+  }
+}

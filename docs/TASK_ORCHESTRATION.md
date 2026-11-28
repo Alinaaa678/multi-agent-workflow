@@ -3,6 +3,11 @@
 本文是第二阶段（设计规格 → 任务分解 → 编排 → 持久化 → 执行 → 验收 → 可视化 → 发布）
 的唯一接口契约。各工作块实现时必须严格匹配本文字段名与取值，不得自行改名或增删必填字段。
 
+> **机器可读定义见 [`contracts/`](contracts/)**：本文描述的 plan / task / 状态 / 事件 /
+> 错误响应字段以该目录的 JSON Schema 为准。**改字段先改 Schema 再改本文**，并同步
+> `workflow_runtime/check_schemas.py` 比对的代码常量；`python workflow_runtime/verify_contracts.py`
+> 会检查二者是否漂移。
+
 总体流程分为两个阶段：
 
 ```text

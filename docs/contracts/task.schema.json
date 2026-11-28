@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://se-course.local/contracts/task.schema.json",
+  "title": "Task",
+  "description": "docs/TASK_ORCHESTRATION.md §2 的任务定义。node_type/edge_type/route/removed 为阶段二扩展，缺省向下兼容。",
+  "type": "object",
+  "required": [
+    "role_id",
+    "block_id",
+    "task_id",
+    "project_id",
+    "req_refs",
+    "design_refs",
+    "spec_version",
+    "contract_version",
+    "goal",
+    "inputs",
+    "outputs",
+    "depends_on",
+    "capability",
+    "write_scope",
+    "acceptance",
+    "required_test_ids",
+    "priority",
+    "timeout",
+    "retry_budget",
+    "escalation_target"
+  ],
+  "properties": {
+    "role_id": { "type": "string", "minLength": 1 },
+    "block_id": { "type": "string", "minLength": 1 },
+    "task_id": { "type": "string", "minLength": 1 },
+    "project_id": { "type": "string", "minLength": 1 },
+    "req_refs": { "type": "array", "items": { "type": "string" } },
+    "design_refs": { "type": "array", "items": { "type": "string" } },
+    "spec_version": { "type": "string", "minLength": 1 },
+    "contract_version": { "type": "string", "minLength": 1 },
+    "goal": { "type": "string", "minLength": 1 },
+    "inputs": { "type": "array", "items": { "type": "object" } },
+    "outputs": { "type": "array", "items": { "type": "string" } },
+    "depends_on": { "type": "array", "items": { "type": "string" } },
+    "capability": { "type": "string", "minLength": 1 },
+    "write_scope": { "type": "array", "items": { "type": "string" } },
+    "acceptance": { "type": "array", "items": { "type": "string" } },
+    "required_test_ids": { "type": "array", "items": { "type": "string" } },
+    "priority": { "type": "string", "enum": ["P0", "P1", "P2"] },
+    "timeout": { "type": "integer", "minimum": 1 },
+    "retry_budget": { "type": "integer", "minimum": 0 },
+    "escalation_target": { "type": ["string", "null"] },
+    "node_type": {
+      "type": "string",
+      "enum": ["task", "decision", "checkpoint", "join"],
+      "default": "task"
+    },
+    "edge_type": {
+      "type": "string",
+      "enum": ["dep", "pass", "fail", "loop"],
+      "default": "dep"
+    },
+    "route": {
+      "type": "object",
+      "description": "仅 decision 节点使用：按 on 指定的上游状态分流到 pass/fail 任务集合。",
+      "required": ["on", "pass", "fail"],
+      "properties": {
+        "on": { "type": "string", "minLength": 1 },
+        "pass": { "type": "array", "items": { "type": "string" } },
+        "fail": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "removed": { "type": "boolean", "default": false, "description": "C-5 增量重算标记：需求删除时保留任务编号用于追溯" },
+    "estimate": { "type": ["number", "null"], "minimum": 0 }
+  }
+}
