@@ -89,7 +89,29 @@
 
 环境要求：Python 3.12+、Node.js 22+ 和 npm。
 
-各工作块可以独立验证：
+### 团队成员：先拉取，再开工
+
+仓库是 public，直接 clone：
+
+```powershell
+git clone https://github.com/soverwth/multi-agent-workflow.git
+cd multi-agent-workflow
+
+# 1) 确认基线是绿的
+python workflow_runtime/verify_contracts.py              # 契约一致性
+python -m workflow_runtime pipeline --scenario success   # 闭环冒烟，期望 24/24
+
+# 2) 读文档（顺序见 docs/TEAM_DIVISION.md 第〇节）
+#    README → PROJECT_GOALS_AND_PROCESS → TASK_ORCHESTRATION → STAGE2_STATUS → 自己那份 docs/team/<成员>.md
+
+# 3) 从自己的功能分支切任务分支（分支归属见 TEAM_DIVISION.md 3.2）
+git switch -c task/a-1-remove-gates feat/p1-agent-consensus
+```
+
+分工文档：[总纲](docs/TEAM_DIVISION.md) · 个人文档 [A](docs/team/A-讨论状态机与共识.md)、[B](docs/team/B-设计规格与基线.md)、[C](docs/team/C-计划编辑与契约.md)、[D](docs/team/D-真实执行与案例.md)、[E](docs/team/E-观测与验收.md)、[F](docs/team/F-圆桌与统一框架.md) —— **每人只读自己那份**。
+协作与分支流程见 [BRANCHING.md](docs/BRANCHING.md)。
+
+### 各工作块独立验证
 
 ```powershell
 # B01 规格规划（含通用规格输入与动态计划）
@@ -128,24 +150,23 @@ python workflow_runtime/verify_contracts.py
 python -m workflow_runtime pipeline --scenario success
 ```
 
-## 运行项目原型
+## 运行项目原型（B02/B05 单端口）
 
-先启动 B02 后端（讨论控制器 + 任务编排 API）：
-
-```powershell
-cd b02-workflow-agent
-python -m backend.app
-```
-
-再打开另一个终端启动 B05 前端：
+B02 后端现在同时托管 B05 的生产构建产物，正式运行只需要 **7100 一个端口**：
 
 ```powershell
+# 首次运行或前端代码更新后执行一次
 cd frontend
 npm ci
-npm run dev
+npm run build
+
+# 启动统一服务
+cd ..\b02-workflow-agent
+python -m backend.app --host 127.0.0.1 --port 7100
 ```
 
-浏览器打开 Vite 输出的本地地址。
+浏览器打开 `http://127.0.0.1:7100/`。页面、B02 API 和任务编排接口均来自同一个地址，
+不再需要单独启动 5173/4321 端口。
 
 前端有两个数据源，界面会明确标注当前来源：
 
@@ -158,37 +179,45 @@ npm run dev
 前端的“第二阶段入口：设计规格 → PM Agent → 编排器”可以直接填写规格路径，点击“从设计规格启动”
 创建真实任务运行；随后可用“推进一步”观察依赖调度，或用“运行至完成”执行完整闭环。
 
-B05 现在还提供“统一 SE Workflow 工作台”。可以在同一页面输入用户想法、创建第一阶段运行、
-推进到需求确认、发布六人确认的 R1、查看桥接后的 design spec，并直接进入第二阶段任务编排。
-工作台的“模型 API 配置”支持 DeepSeek 和其他 OpenAI-compatible 服务。没有 API Key 时，
-系统使用领域规则兜底，聊天社交、失物招领、设备预约和通用系统会生成不同的 R1 需求集合。
-任务计划同时提供依赖 DAG 和甘特排期视图，并可导出 `workflow.json` 与 `task.md`。
+B05 采用分组侧栏十页面工作台（01 项目总览 / 02 项目主理人 / 03 需求讨论 / 04 需求与方案 /
+05 规格与计划 / 06 编排与执行 / 07 Agent 执行 / 08 成果交付 / 09 观测与回溯 / 10 历史项目），
+侧栏按「项目 / 阶段一 / 阶段二 / 阶段三」分组，默认落地在「编排与执行」。全程无人工审批门。
+
+「02 项目主理人」页：输入用户想法、创建第一阶段运行、推进讨论，到 agent 确认点后由 agent 共识发布 R1，
+再直接进入第二阶段任务编排。
+「03 需求讨论」页：A—H 八阶段进度看板 + 圆桌（四席位、发言记录、随时插话）。圆桌交互为阶段三占位，暂不发送请求。
+「04 需求与方案」页：需求分析、PRD、候选方案与 agent 角色表态。
+「05 规格与计划」页的“模型 API 配置”支持 DeepSeek 和其他 OpenAI-compatible 服务。没有 API Key 时，
+系统使用领域规则兜底，聊天社交、失物招领、设备预约和通用系统会生成不同的 R1 需求集合；
+同页的设计规格基线卡展示 baseline_id / sha256 / 父链（revision / hash 待后端补齐），可查看桥接后的 design spec，并从设计规格启动任务运行。
+「06 编排与执行」提供依赖 DAG、甘特排期、时间线、事件流四种视图，
+可导出 `workflow.json`、`task.md`、快照 JSON 等六种成果。
+「09 观测与回溯」页：跨阶段时间轴、模型调用工件表、三级回溯入口（均为阶段三占位）。
 完整配置方式见 [大模型 API 接入说明](docs/LLM_INTEGRATION.md)。
 
 ## 课堂展示：从用户想法到任务 DAG
 
 课堂展示可以按下面顺序完整走一遍：
 
-1. 在 B02 页面输入“我想制作一个校园服务系统”或其他任意想法，点击创建运行。
-2. 点击“运行至人工介入”，展示多智能体讨论、建设方案和需求确认过程；勾选六名成员后发布 R1。
-3. 在 R1 已确认页面点击“进入第二阶段任务编排”。系统会把已确认 R1 转成带来源追溯的最小 design spec，并创建 `TASK-RUN-…`。
-4. 打开 B05 前端，切换到“真实接口”，填入生成的运行编号；点击“推进一步”观察依赖逐层放行，再点击“运行至完成”。
-5. 展示任务 DAG、B01—B06 任务归属、完成计数、事件日志、质量门结果和可导出的快照/追溯表。
+1. 打开 `http://127.0.0.1:7100/`，停留在默认的「06 编排与执行」页。
+2. 切到「02 项目主理人」，输入“我想制作一个校园服务系统”或其他任意想法，点击“创建讨论运行”。
+3. 点击“运行到下一个控制点”，展示多智能体讨论、建设方案和需求确认过程；到 agent 确认点后点“agent 共识确认 → 发布 R1”。可顺路切到「03 需求讨论」看八阶段看板与圆桌。
+4. 点击“进入第二阶段”，或到「05 规格与计划」查看基线卡与桥接后的 design spec 并从设计规格启动。
+5. 回到「06 编排与执行」，切到“真实接口”，填入生成的运行编号；点击“推进一步”观察依赖逐层放行，再点击“运行至完成”。
+6. 依次展示依赖 DAG / 甘特排期 / 时间线 / 事件流，以及「07 Agent 执行」「08 成果交付」「09 观测与回溯」和可导出的快照/追溯表。
 
-也可以跳过第一阶段，直接演示课堂要求的核心路径。启动两个服务后，在 B05 的“第二阶段入口”保留默认规格路径，点击“从设计规格启动”，再点击“运行至完成”：
+也可以跳过第一阶段，直接演示课堂要求的核心路径。在「05 规格与计划」的“第二阶段入口”保留默认规格路径，
+点击“从设计规格启动”，再回到「06 编排与执行」点击“运行至完成”：
 
 ```powershell
-# 终端一
-cd b02-workflow-agent
-python -m backend.app --host 127.0.0.1 --port 7100
-
-# 终端二
+# 仍然只需启动一个服务
 cd frontend
-npm ci
-npm run dev -- --host 127.0.0.1 --port 4321
+npm run build
+cd ..\b02-workflow-agent
+python -m backend.app --host 127.0.0.1 --port 7100
 ```
 
-浏览器打开 `http://127.0.0.1:4321/`。默认的校园失物招领规格只是演示输入；把输入框换成任意符合
+浏览器打开 `http://127.0.0.1:7100/`。默认的校园失物招领规格只是演示输入；把输入框换成任意符合
 `docs/TASK_ORCHESTRATION.md` §2.1 的 JSON/Markdown 规格，即可生成不同项目的任务图。中文项目名称会自动生成
 ASCII 计划版本编号，原始中文标题仍保存在规格和追溯信息中。
 
@@ -222,10 +251,24 @@ python -m workflow_runtime pipeline --spec b01-spec-planner/docs/fixtures/lab-eq
 
 ## 文档
 
+### 课程项目
+
+- [项目需求规格](docs/PROJECT_REQUIREMENTS.md) — 三阶段要做什么、功能与非功能需求
+- [项目流程设计](docs/PROJECT_WORKFLOW.md) — 三阶段流程怎么走、与现有实现的差距
+- [团队分工方案](docs/TEAM_DIVISION.md) — 总纲：进度盘点、分支治理、任务卡总表、跨人依赖
+- [个人分工文档](docs/team/) — A 讨论状态机 / B 设计规格 / C 计划契约 / D 真实执行 / E 观测验收 / F 圆桌框架，每人只读自己那份
+- [待澄清问题清单](docs/OPEN_QUESTIONS.md) — 需问老师的问题、需内部决定的事、技术遗留
+- [作业要求与现状对照](docs/HOMEWORK_SCOPE.md) — 原始作业要求与本仓库实现状态
+- [参考项目调研：SE-lib](docs/REFERENCE_PROJECTS.md) — 参照其工程规范的具体清单
+- [参考项目调研：其他三组实跑对比](docs/REFERENCE_PROJECTS_3WAY.md) — SE-DPA / SE-lib / SE-TeamPrjoect 的实跑记录、对比与吸收清单
+
+### 工程文档
+
 - [项目总览](docs/PROJECT_OVERVIEW.md)
 - [任务编排闭环契约](docs/TASK_ORCHESTRATION.md)
 - [第二阶段实施记录](docs/STAGE2_STATUS.md)
 - [GitHub 协作与分支流程](docs/BRANCHING.md)
 - [集成运行说明](docs/INTEGRATION.md)
+- [大模型 API 接入说明](docs/LLM_INTEGRATION.md)
 
 各工作块的实现和使用方式写在对应目录的 README 中。

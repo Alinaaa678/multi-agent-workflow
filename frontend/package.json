@@ -9,6 +9,7 @@
     "lint": "oxlint src",
     "preview": "vite preview",
     "test": "node tests/ui_smoke.mjs http://localhost:4321",
+    "test:unit": "vitest run",
     "ui_layout": "node tests/ui_smoke.mjs http://localhost:4321 --layout-only"
   },
   "dependencies": {
@@ -25,6 +26,7 @@
     "oxlint": "^1.90.0",
     "typescript": "~7.0.2",
     "vite": "^8.3.6",
+    "vitest": "^3.2.4",
     "ws": "^8.23.0"
   }
 }
