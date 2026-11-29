@@ -238,10 +238,14 @@ def validate_plan(
                 reasons.append(f"{label}: {version_field} does not match plan")
 
         refs = task.get("req_refs") if isinstance(task.get("req_refs"), list) else []
-        unknown = sorted(set(refs) - set(required))
-        if unknown:
-            reasons.append(f"{label}: unknown requirements {unknown}")
-        covered.update(refs)
+        if task.get("removed"):
+            # C-5：保留编号用于追溯，不参与新基线覆盖校验。
+            refs = []
+        else:
+            unknown = sorted(set(refs) - set(required))
+            if unknown:
+                reasons.append(f"{label}: unknown requirements {unknown}")
+            covered.update(refs)
 
         timeout = task.get("timeout")
         if not isinstance(timeout, int) or isinstance(timeout, bool) or not 1 <= timeout <= MAX_TIMEOUT:

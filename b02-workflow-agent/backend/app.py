@@ -249,6 +249,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         """任务编排写接口；返回 True 表示已处理。"""
         api = self.service.task_api
         parts = path.strip("/").split("/")
+        if len(parts) == 4 and parts[:2] == ["api", "task-plans"] and parts[3] == "rederive":
+            self._json(api.rederive(parts[2], payload))
+            return True
         if path == "/api/llm/config":
             changes = {key: payload[key] for key in ("base_url", "model", "api_key", "timeout_seconds", "enabled") if key in payload}
             if "enabled" in changes:

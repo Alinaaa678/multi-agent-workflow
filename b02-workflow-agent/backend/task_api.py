@@ -14,7 +14,9 @@
 
 from __future__ import annotations
 
+import copy
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -215,6 +217,150 @@ class TaskApi:
                 )
         return findings
 
+    def rederive(self, plan_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """C-5：按 req_id 对比新旧基线，只重算受影响需求，未变任务保留编号。"""
+        document = self._latest_in_lineage(plan_id)
+        latest_id = str(document.get("plan_id") or plan_id)
+        expected = payload.get("expected_revision")
+        current = document.get("revision", 1)
+        if expected is not None and expected != current:
+            raise RevisionConflict(f"计划已更新到 v{current}", current)
+
+        raw_spec = payload.get("spec")
+        if not isinstance(raw_spec, dict):
+            raise WorkflowError("请求必须包含 spec 对象。", 400)
+        _ensure_blocks_on_path()
+        try:
+            from b01.decomposer import decompose
+            from b01.dynamic_planner import build_traceability, next_plan_version, topological_sort
+            from b01.spec_input import normalize_spec
+        except ModuleNotFoundError as error:
+            raise WorkflowError(f"B01 规格规划器不可用: {error}", 500) from error
+
+        spec = normalize_spec(raw_spec, source_format="json")
+        old_raw = document.get("source_spec")
+        if isinstance(old_raw, dict):
+            old_spec = normalize_spec(old_raw, source_format="json")
+            old_requirements = {
+                item["req_id"]: {"title": item.get("title"), "acceptance": item.get("acceptance") or []}
+                for item in old_spec.requirements
+            }
+        else:
+            old_requirements = {}
+        new_requirements = {
+            item["req_id"]: {"title": item.get("title"), "acceptance": item.get("acceptance") or []}
+            for item in spec.requirements
+        }
+        old_ids = set(old_requirements) or set(document.get("required_requirements") or [])
+        new_ids = set(new_requirements)
+        added = [req for req in spec.requirement_ids() if req not in old_ids]
+        removed = [req for req in old_ids if req not in new_ids]
+        changed = [
+            req for req in spec.requirement_ids()
+            if req in old_ids and (not old_requirements or old_requirements[req] != new_requirements[req])
+        ]
+
+        fresh = decompose(spec, mode="base").tasks
+        fresh_by_id = {task["task_id"]: task for task in fresh}
+        fresh_by_req: dict[str, list[dict[str, Any]]] = {}
+        for task in fresh:
+            for req in task.get("req_refs") or []:
+                fresh_by_req.setdefault(req, []).append(task)
+
+        result_tasks: list[dict[str, Any]] = []
+        kept: list[dict[str, Any]] = []
+        affected = set(changed) | set(added) | set(removed)
+        for task in document.get("tasks") or []:
+            item = copy.deepcopy(task)
+            task_reqs = set(item.get("req_refs") or [])
+            if task_reqs & affected:
+                item["removed"] = True
+                item["outputs"] = [f"{output}-removed" for output in item.get("outputs") or []]
+            else:
+                kept.append(item)
+            result_tasks.append(item)
+
+        used_ids = {task["task_id"] for task in result_tasks}
+        removed_ids = {task["task_id"] for task in result_tasks if task.get("removed")}
+        live_ids = used_ids - removed_ids
+        max_index = 0
+        for task_id in used_ids:
+            match = re.fullmatch(r"T(\d+)", task_id)
+            if match:
+                max_index = max(max_index, int(match.group(1)))
+        fresh_to_new: dict[str, str] = {}
+
+        def map_dependency(fresh_id: str) -> str | None:
+            if fresh_id in fresh_to_new:
+                return fresh_to_new[fresh_id]
+            if fresh_id in live_ids:
+                return fresh_id
+            source = fresh_by_id.get(fresh_id)
+            if source is None:
+                return None
+            reqs = set(source.get("req_refs") or [])
+            for candidate in kept:
+                if set(candidate.get("req_refs") or []) == reqs:
+                    return candidate["task_id"]
+            return None
+
+        pending: list[dict[str, Any]] = []
+        pending_ids: set[str] = set()
+        for req in changed + added:
+            for task in fresh_by_req.get(req) or []:
+                if task["task_id"] not in pending_ids:
+                    pending_ids.add(task["task_id"])
+                    pending.append(task)
+        pending.sort(key=lambda task: task["task_id"])
+        for task in pending:
+            max_index += 1
+            item = copy.deepcopy(task)
+            item["task_id"] = f"T{max_index:02d}"
+            fresh_to_new[task["task_id"]] = item["task_id"]
+            item["removed"] = False
+            result_tasks.append(item)
+        for item in result_tasks:
+            if item.get("removed"):
+                continue
+            deps = []
+            for dep in item.get("depends_on") or []:
+                mapped = map_dependency(dep)
+                if mapped and mapped != item["task_id"] and mapped not in deps:
+                    deps.append(mapped)
+            item["depends_on"] = deps
+
+        revision = current + 1
+        candidate = {
+            **document,
+            "tasks": result_tasks,
+            "required_requirements": spec.requirement_ids(),
+            "source_spec": spec.as_dict(),
+            "revision": revision,
+            "plan_version": next_plan_version(document["plan_version"], document["project_id"]),
+            "plan_id": f"{latest_id}-r{revision}",
+            "base_plan_id": document.get("base_plan_id") or plan_id,
+        }
+        candidate["topological_order"] = topological_sort(result_tasks)
+        candidate["traceability"] = build_traceability(candidate, spec)
+        candidate["input_hash"] = plan_input_hash(candidate)
+
+        findings = self._validate_plan_documents(candidate)
+        if findings:
+            raise PlanValidationError("增量重算后的计划未通过校验", findings)
+        stored = self.orchestrator.load_plan(candidate)
+        return {
+            "plan": {**stored, "task_count": len(result_tasks), "revision": revision},
+            "previous_plan_id": latest_id,
+            "revision": revision,
+            "rederive": {
+                "added": added,
+                "changed": changed,
+                "removed": removed,
+                "kept_task_ids": [task["task_id"] for task in kept],
+                "new_task_ids": list(fresh_to_new.values()),
+            },
+        }
+
     # ---------- 运行 ----------
 
     def create_run(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -261,6 +407,8 @@ class TaskApi:
         if mode not in ("base", "enhanced", "hybrid"):
             raise WorkflowError("decomposition_mode 必须是 base / enhanced / hybrid。", 400)
         plan = build_plan_from_spec(spec, decomposition_mode=mode)
+        # 保存归一化规格，供 C-5 增量重算按 req_id 做差异比对。
+        plan["source_spec"] = spec.as_dict()
         if isinstance(payload.get("source_metadata"), dict):
             plan["phase1_source"] = dict(payload["source_metadata"])
         # 同一规格重复点击“从设计规格启动”时复用已有版本；规格真的变化时递增版本。

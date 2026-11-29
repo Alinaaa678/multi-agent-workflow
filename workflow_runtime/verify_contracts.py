@@ -325,6 +325,37 @@ def verify_decomposer_deterministic(root: Path) -> dict[str, Any]:
     return {"counts": counts, "deterministic": True}
 
 
+def verify_incremental_rederive(root: Path) -> dict[str, Any]:
+    """C-5：同一规格重算不得改动任务编号；删除需求保留 removed 任务。"""
+    from workflow_runtime.bootstrap import ensure_path
+
+    ensure_path("b02")
+    from backend.task_api import TaskApi
+
+    spec_path = FIXTURES / "campus-lost-found.spec.json"
+    with tempfile.TemporaryDirectory(dir=root) as temp:
+        api = TaskApi(Path(temp) / "rederive.db")
+        created = api.create_run_from_spec({
+            "spec_path": str(spec_path.relative_to(REPO)).replace("\\", "/"),
+            "run_id": "TASK-RUN-REVERIFY",
+        })
+        plan_id = created["plan"]["plan_id"]
+        spec = json.loads(spec_path.read_text(encoding="utf-8"))
+        same = api.rederive(plan_id, {"spec": spec})
+        check(same["rederive"]["changed"] == [] and same["rederive"]["new_task_ids"] == [],
+              "同一规格重算不应重算任务")
+        check(bool(same["rederive"]["kept_task_ids"]), "重算应保留任务编号")
+        modified = copy.deepcopy(spec)
+        dropped = modified["requirements"].pop()["req_id"]
+        for entry in modified.get("design_entries", []):
+            entry["req_refs"] = [req for req in entry.get("req_refs", []) if req != dropped]
+        modified["design_entries"] = [entry for entry in modified["design_entries"] if entry["req_refs"]]
+        deleted = api.rederive(plan_id, {"spec": modified})
+        check(dropped in deleted["rederive"]["removed"], "删除需求未被识别")
+        return {"kept": len(same["rederive"]["kept_task_ids"]),
+                "removed_requirements": deleted["rederive"]["removed"]}
+
+
 def main() -> int:
     root = REPO / "work" / "_verify"
     if root.exists():
@@ -361,6 +392,10 @@ def main() -> int:
         results.append(verify_decomposer_deterministic(root))
     except CheckFailure as error:
         failures.append(f"decomposer-deterministic: {error}")
+    try:
+        results.append(verify_incremental_rederive(root))
+    except CheckFailure as error:
+        failures.append(f"incremental-rederive: {error}")
 
     print(json.dumps({"results": results, "failures": failures}, ensure_ascii=False, indent=2))
     if failures:

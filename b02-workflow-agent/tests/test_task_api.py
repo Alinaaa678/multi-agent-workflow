@@ -306,6 +306,60 @@ class TaskApiTests(unittest.TestCase):
     def test_legacy_plan_without_node_type_still_valid(self):
         self.assertTrue(validate_plan(copy.deepcopy(self.plan)).ok)
 
+    # ---------- C-5 增量重算 ----------
+
+    def _from_spec_plan(self, suffix: str):
+        api = self._direct_api(f"rd-{suffix}")
+        spec_path = REPO / "b01-spec-planner" / "docs" / "fixtures" / "campus-lost-found.spec.json"
+        created = api.create_run_from_spec({
+            "spec_path": str(spec_path.relative_to(REPO)).replace("\\", "/"),
+            "run_id": f"TASK-RUN-RD-{suffix}",
+        })
+        return api, created["plan"]["plan_id"], json.loads(spec_path.read_text(encoding="utf-8"))
+
+    def test_rederive_with_unchanged_spec_keeps_all_task_ids(self):
+        api, plan_id, spec = self._from_spec_plan("same")
+        body = api.rederive(plan_id, {"spec": spec})
+        self.assertEqual(body["rederive"]["added"], [])
+        self.assertEqual(body["rederive"]["changed"], [])
+        self.assertEqual(body["rederive"]["removed"], [])
+        self.assertTrue(body["rederive"]["kept_task_ids"])
+        self.assertEqual(body["rederive"]["new_task_ids"], [])
+        old = api.get_plan(plan_id)["plan"]["document"]
+        self.assertEqual({task["task_id"] for task in old["tasks"]},
+                         set(body["rederive"]["kept_task_ids"]))
+
+    def test_rederive_marks_deleted_requirement_tasks_removed(self):
+        api, plan_id, spec = self._from_spec_plan("delete")
+        dropped = spec["requirements"].pop()["req_id"]
+        for entry in spec.get("design_entries", []):
+            entry["req_refs"] = [req for req in entry.get("req_refs", []) if req != dropped]
+        spec["design_entries"] = [entry for entry in spec["design_entries"] if entry["req_refs"]]
+        body = api.rederive(plan_id, {"spec": spec})
+        self.assertIn(dropped, body["rederive"]["removed"])
+        new_doc = api.get_plan(body["plan"]["plan_id"])["plan"]["document"]
+        removed_tasks = [task for task in new_doc["tasks"] if task.get("removed")]
+        self.assertTrue(removed_tasks)
+        self.assertTrue(any(dropped in task.get("req_refs", []) for task in removed_tasks))
+        self.assertNotIn(dropped, new_doc["required_requirements"])
+
+    def test_rederive_reroutes_changed_requirement_edges(self):
+        api, plan_id, spec = self._from_spec_plan("changed")
+        target = spec["requirements"][0]
+        target["acceptance"] = list(target["acceptance"]) + ["新增验收条件"]
+        body = api.rederive(plan_id, {"spec": spec})
+        self.assertIn(target["req_id"], body["rederive"]["changed"])
+        self.assertTrue(body["rederive"]["new_task_ids"])
+        new_doc = api.get_plan(body["plan"]["plan_id"])["plan"]["document"]
+        removed_ids = {task["task_id"] for task in new_doc["tasks"] if task.get("removed")}
+        live_ids = {task["task_id"] for task in new_doc["tasks"] if not task.get("removed")}
+        for task in new_doc["tasks"]:
+            if not task.get("removed"):
+                self.assertFalse(removed_ids.intersection(task.get("depends_on") or []), task["task_id"])
+        self.assertEqual(set(new_doc["topological_order"]),
+                         {task["task_id"] for task in new_doc["tasks"]})
+        self.assertNotEqual(new_doc["input_hash"], api.get_plan(plan_id)["plan"]["document"]["input_hash"])
+
     # ---------- 运行 ----------
 
     def _start_run(self, run_id: str):

@@ -183,6 +183,7 @@ priority timeout retry_budget escalation_target
 | GET | `/api/task-plans` | 已载入计划列表 |
 | GET | `/api/task-plans/{plan_id}` | 计划详情（含 DAG） |
 | PATCH | `/api/task-plans/{plan_id}` | 整份提交 tasks，CAS 通过后生成新计划版本 |
+| POST | `/api/task-plans/{plan_id}/rederive` | 按新规格增量重算受影响需求，未变任务保留编号 |
 | POST | `/api/task-runs` | 由计划创建任务运行 |
 | GET | `/api/task-runs` | 运行列表 |
 | GET | `/api/task-runs/{run_id}` | 运行快照 |

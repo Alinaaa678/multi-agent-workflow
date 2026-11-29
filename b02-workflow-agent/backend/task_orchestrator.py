@@ -394,6 +394,15 @@ class TaskOrchestrator:
         for task_id in order:
             task = tasks[task_id]
             record = states[task_id]
+            if task.get("removed"):
+                if record["state"] not in ("BLOCKED", "SUCCEEDED", "FAILED"):
+                    self._transition(
+                        run, task_id, "BLOCKED", event_type="TASK_BLOCKED",
+                        payload={"reason": "requirement_removed"},
+                        blocked_reason="requirement_removed",
+                    )
+                    states[task_id]["state"] = "BLOCKED"
+                continue
             if record["state"] not in ("PENDING", "WAITING_DEPENDENCY"):
                 continue
             depends = list(task.get("depends_on") or [])
