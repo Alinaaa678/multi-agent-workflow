@@ -156,6 +156,21 @@ priority timeout retry_budget escalation_target
 - `plan_version` 随输入变化递增；`input_snapshot` 记录输入哈希。
 - 同时输出 `traceability.json`：`design_id → req_refs → contract_refs → test_refs → task_refs`。
 
+### 2.3 分解器契约（C-7）
+
+统一入口 `b01.decomposer.decompose(spec, *, mode="base", llm_client=None)`，返回
+`{tasks, traceability, assumptions, decomposition_meta}`：
+
+| 模式 | 行为 |
+| --- | --- |
+| `base`（缺省） | 就是原 `build_tasks_from_spec` 的逐字节输出；pipeline/fixture/CI 一律走它 |
+| `enhanced` | 应用 `split_api_impl` / `split_acceptance` / `infer_write_scope` 三条确定性规则 |
+| `hybrid` | 在 enhanced 骨架上让模型只补 `estimates` 与 `extra_dependencies`；非法或失败时回落 enhanced 并记 assumption |
+
+`base`/`enhanced` 必须确定性（同一输入两次输出 JSON 相等），否则 `input_hash` 与回放一致性失效。
+`POST /api/task-runs/from-spec` 的 `decomposition_mode` 可显式选择模式，非 `base` 时响应带
+`decomposition_meta`。
+
 ## 3. B02 任务编排 API
 
 前缀与现有讨论控制器一致：同一 HTTP 服务，路径以 `/api/` 开头。

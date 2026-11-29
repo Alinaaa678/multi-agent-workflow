@@ -257,11 +257,18 @@ class TaskApi:
         except (TypeError, ValueError) as error:
             raise WorkflowError(f"设计规格无效: {error}", 400) from error
 
-        plan = build_plan_from_spec(spec)
+        mode = payload.get("decomposition_mode", "base")
+        if mode not in ("base", "enhanced", "hybrid"):
+            raise WorkflowError("decomposition_mode 必须是 base / enhanced / hybrid。", 400)
+        plan = build_plan_from_spec(spec, decomposition_mode=mode)
         if isinstance(payload.get("source_metadata"), dict):
             plan["phase1_source"] = dict(payload["source_metadata"])
         # 同一规格重复点击“从设计规格启动”时复用已有版本；规格真的变化时递增版本。
         existing = self.store.find_plan_by_version(plan["plan_version"])
+        # 非 base 分解产出不同任务集合，不能复用同版本下已有的 base 计划。
+        if mode != "base":
+            plan["plan_version"] = next_plan_version(plan["plan_version"], spec.project_id)
+            existing = None
         if existing is not None:
             existing_document = self.store.get_plan_document(existing["plan_id"])
             existing_snapshot = (existing_document or {}).get("input_snapshot") or {}
@@ -284,11 +291,14 @@ class TaskApi:
         source_document = spec.as_dict()
         if isinstance(payload.get("source_metadata"), dict):
             source_document["phase1_source"] = dict(payload["source_metadata"])
-        return {
+        response = {
             "plan": {**stored, "task_count": len(plan["tasks"])},
             "run": run,
             "source": source_document,
         }
+        if mode != "base":
+            response["decomposition_meta"] = plan.get("decomposition_meta", {})
+        return response
 
     def list_runs(self) -> dict[str, Any]:
         return {"runs": self.store.list_runs()}

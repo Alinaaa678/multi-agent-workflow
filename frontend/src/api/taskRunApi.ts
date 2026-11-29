@@ -81,6 +81,15 @@ export interface CreateRunFromSpecConfig {
   specPath?: string;
   specText?: string;
   discussionRunId?: string;
+  decompositionMode?: 'base' | 'enhanced' | 'hybrid';
+}
+
+export interface DecompositionMeta {
+  mode: string;
+  spec_sha256: string;
+  baseline_revision: number;
+  applied_rules: string[];
+  model?: string;
 }
 
 export interface DiscussionRun {
@@ -354,9 +363,10 @@ export async function createTaskRunFromDiscussion(
 export async function createTaskRunFromSpec(config: CreateRunFromSpecConfig): Promise<{
   plan: { plan_id: string; plan_version: string; task_count: number };
   run: RunSnapshot;
+  decomposition_meta?: DecompositionMeta;
 }> {
   const base = config.baseUrl.replace(/\/+$/, '');
-  const body: Record<string, string> = {};
+  const body: Record<string, string> = { decomposition_mode: config.decompositionMode || 'base' };
   if (config.specPath?.trim()) body.spec_path = config.specPath.trim();
   if (config.specText?.trim()) body.spec_text = config.specText;
   if (config.discussionRunId?.trim()) body.discussion_run_id = config.discussionRunId.trim();

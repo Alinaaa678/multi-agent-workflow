@@ -304,6 +304,27 @@ def verify_plan_cas(root: Path) -> dict[str, Any]:
         }
 
 
+def verify_decomposer_deterministic(root: Path) -> dict[str, Any]:
+    """C-7：同一 spec 的三种分解模式两次结果必须完全相同。"""
+    from workflow_runtime.bootstrap import ensure_path
+
+    ensure_path("b01")
+    from b01.decomposer import decompose
+    from b01.spec_input import load_spec
+
+    spec = load_spec(FIXTURES / "campus-lost-found.spec.json")
+    counts: dict[str, int] = {}
+    for mode in ("base", "enhanced", "hybrid"):
+        first = decompose(spec, mode=mode)
+        second = decompose(spec, mode=mode)
+        check(json.dumps(first.as_dict(), ensure_ascii=False, sort_keys=True)
+              == json.dumps(second.as_dict(), ensure_ascii=False, sort_keys=True),
+              f"{mode} 分解不确定")
+        counts[mode] = len(first.tasks)
+    check(counts["enhanced"] > counts["base"], "enhanced 应生成更多任务")
+    return {"counts": counts, "deterministic": True}
+
+
 def main() -> int:
     root = REPO / "work" / "_verify"
     if root.exists():
@@ -336,6 +357,10 @@ def main() -> int:
         results.append(verify_plan_cas(root))
     except CheckFailure as error:
         failures.append(f"plan-cas: {error}")
+    try:
+        results.append(verify_decomposer_deterministic(root))
+    except CheckFailure as error:
+        failures.append(f"decomposer-deterministic: {error}")
 
     print(json.dumps({"results": results, "failures": failures}, ensure_ascii=False, indent=2))
     if failures:

@@ -11,6 +11,7 @@ import {
   createTaskRunFromDiscussion,
   createTaskRunFromSpec,
   fetchDesignSpec,
+  type DecompositionMeta,
   fetchLlmConfig,
   patchPlan,
   type DiscussionRun,
@@ -80,6 +81,8 @@ function App() {
   const [runIdInput, setRunIdInput] = useState('TASK-RUN-DEMO');
   const [submittedRunId, setSubmittedRunId] = useState('');
   const [specPath, setSpecPath] = useState('b01-spec-planner/docs/fixtures/campus-lost-found.spec.json');
+  const [decompositionMode, setDecompositionMode] = useState<'base' | 'enhanced' | 'hybrid'>('base');
+  const [decompositionNotice, setDecompositionNotice] = useState<DecompositionMeta | null>(null);
   const [launching, setLaunching] = useState(false);
   const [discussionIdea, setDiscussionIdea] = useState('');
   const [discussionConstraints, setDiscussionConstraints] = useState('');
@@ -187,7 +190,8 @@ function App() {
   const handleCreateFromSpec = useCallback(async () => {
     setLaunching(true);
     try {
-      const created = await createTaskRunFromSpec({ baseUrl: apiBase, specPath });
+      const created = await createTaskRunFromSpec({ baseUrl: apiBase, specPath, decompositionMode });
+      setDecompositionNotice(created.decomposition_meta || null);
       setRunIdInput(created.run.run_id);
       setSubmittedRunId(created.run.run_id);
       setSource('real');
@@ -198,7 +202,7 @@ function App() {
     } finally {
       setLaunching(false);
     }
-  }, [apiBase, specPath]);
+  }, [apiBase, specPath, decompositionMode]);
 
   const handleCreateDiscussion = useCallback(async () => {
     if (!discussionIdea.trim()) return;
@@ -467,6 +471,15 @@ function App() {
               onChange={(event) => setSpecPath(event.target.value)}
               placeholder="b01-spec-planner/docs/fixtures/your.spec.json"
             />
+            <select
+              aria-label="任务分解模式"
+              value={decompositionMode}
+              onChange={(event) => setDecompositionMode(event.target.value as 'base' | 'enhanced' | 'hybrid')}
+            >
+              <option value="base">base（确定性基线）</option>
+              <option value="enhanced">enhanced（规则增强）</option>
+              <option value="hybrid">hybrid（模型补充）</option>
+            </select>
             <button onClick={handleCreateFromSpec} disabled={launching || !specPath.trim()}>
               {launching ? '正在生成计划…' : '从设计规格启动'}
             </button>
@@ -477,6 +490,12 @@ function App() {
               运行至完成
             </button>
           </div>
+          {decompositionNotice && (
+            <div className="muted" style={{ fontSize: 12, padding: '2px 10px' }}>
+              分解模式 {decompositionNotice.mode} · 应用规则：{decompositionNotice.applied_rules.join('、') || '无'}
+              {decompositionNotice.model ? ` · 模型 ${decompositionNotice.model}` : ''}
+            </div>
+          )}
           <div className="toolbar">
             <div className="stats">
               <StatCard label="已通过" value={stats.done} color="#15803d" bg="#f0fdf4" />

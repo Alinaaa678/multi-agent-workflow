@@ -128,6 +128,18 @@ class TaskApiTests(unittest.TestCase):
         self.assertEqual(status, 201)
         self.assertEqual(body["plan"]["plan_id"], second["plan"]["plan_id"])
 
+    def test_from_spec_enhanced_reports_decomposition_meta(self):
+        relative = (REPO / "b01-spec-planner" / "docs" / "fixtures" / "campus-lost-found.spec.json").relative_to(REPO).as_posix()
+        status, body = self.call("POST", "/api/task-runs/from-spec", {
+            "spec_path": relative,
+            "decomposition_mode": "enhanced",
+            "run_id": "TASK-RUN-ENHANCED",
+        })
+        self.assertEqual(status, 201, body)
+        self.assertEqual(body["decomposition_meta"]["mode"], "enhanced")
+        self.assertIn("split_api_impl", body["decomposition_meta"]["applied_rules"])
+        self.assertEqual(body["run"]["plan_id"], body["plan"]["plan_id"])
+
     def test_phase_one_r1_can_create_phase_two_run(self):
         discussion = RequestHandler.service.controller.create_run("制作一个通用协作系统")
         discussion = RequestHandler.service.controller.run_until_control_point(discussion["run_id"])
