@@ -16,12 +16,19 @@
 from __future__ import annotations
 
 import re
+import sys
 import threading
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Callable, Iterable
 from uuid import uuid4
 
 from .errors import WorkflowError
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+from workflow_runtime.canonical import plan_input_hash  # noqa: E402
 
 TASK_STATES = (
     "PENDING",
@@ -195,6 +202,10 @@ class TaskOrchestrator:
     def load_plan(self, plan: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
             validate_plan_document(plan)
+            # C-2：每个登记的计划都带 revision 与内容哈希，哈希不含 plan_id/时间戳。
+            plan = dict(plan)
+            plan.setdefault("revision", 1)
+            plan["input_hash"] = plan_input_hash(plan)
             plan_id = str(plan.get("plan_id") or plan["plan_version"])
             self.store.register_plan(plan_id, plan)
             stored = self.store.get_plan(plan_id)
@@ -207,6 +218,13 @@ class TaskOrchestrator:
             if plan is None:
                 raise TaskOrchestrationError(f"未知计划: {plan_id}", 404)
             validate_plan_document(plan)
+            expected = plan.get("input_hash")
+            if expected:
+                actual = plan_input_hash(plan)
+                if actual != expected:
+                    raise TaskOrchestrationError(
+                        f"计划内容已被篡改：input_hash {expected} != {actual}", 409
+                    )
             identifier = run_id or "TASK-RUN-" + uuid4().hex[:8].upper()
             if not identifier.startswith("TASK-RUN-"):
                 raise TaskOrchestrationError("run_id 必须以 TASK-RUN- 开头。")

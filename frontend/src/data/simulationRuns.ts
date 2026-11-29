@@ -98,6 +98,7 @@ export interface SimulationRun {
   tasks: Task[];
   meta: {
     run_id: string;
+    plan_id?: string;
     plan_version: string;
     spec_version: string;
     contract_version: string;
@@ -191,6 +192,7 @@ export function loadSimulationRun(key: string): SimulationRun | null {
     tasks: run.run.tasks.map((item) => toTask(item, run.run.input_snapshot)),
     meta: {
       run_id: run.run.run_id,
+      plan_id: run.run.plan_id,
       plan_version: run.run.plan_version,
       spec_version: run.run.spec_version,
       contract_version: run.run.contract_version,

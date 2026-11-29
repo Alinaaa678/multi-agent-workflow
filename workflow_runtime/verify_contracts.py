@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import shutil
 import sys
@@ -270,6 +271,39 @@ def verify_schema_consistency(root: Path) -> dict[str, Any]:
         raise CheckFailure(f"Schema 一致性失败: {error}") from error
 
 
+def verify_plan_cas(root: Path) -> dict[str, Any]:
+    """C-2：两次相同 PATCH，第二次必须 409；input_hash 同内容确定。"""
+    from workflow_runtime.bootstrap import ensure_path
+    from workflow_runtime.canonical import plan_input_hash
+
+    ensure_path("b02")
+    from backend.errors import RevisionConflict
+    from backend.task_api import TaskApi
+
+    with tempfile.TemporaryDirectory(dir=root) as temp:
+        plan = json.loads((FIXTURES / "campus-lost-found.plan.json").read_text(encoding="utf-8"))
+        api = TaskApi(Path(temp) / "cas.db")
+        loaded = api.load_plan({"plan": plan})["plan"]
+        first = api.edit_plan(loaded["plan_id"], {
+            "expected_revision": 1, "tasks": copy.deepcopy(plan["tasks"]),
+        })
+        check(first["revision"] == 2, "PATCH 应生成 revision=2")
+        try:
+            api.edit_plan(loaded["plan_id"], {
+                "expected_revision": 1, "tasks": copy.deepcopy(plan["tasks"]),
+            })
+            raise CheckFailure("重复 PATCH 未返回 409")
+        except RevisionConflict as error:
+            check(error.current_revision == 2, "409 应携带 current_revision=2")
+        check(plan_input_hash(plan) == plan_input_hash(copy.deepcopy(plan)),
+              "同内容 input_hash 不一致")
+        return {
+            "revision": first["revision"],
+            "conflict": "REVISION_CONFLICT",
+            "hash_deterministic": True,
+        }
+
+
 def main() -> int:
     root = REPO / "work" / "_verify"
     if root.exists():
@@ -298,6 +332,10 @@ def main() -> int:
         results.append(verify_schema_consistency(REPO))
     except CheckFailure as error:
         failures.append(f"schema-consistency: {error}")
+    try:
+        results.append(verify_plan_cas(root))
+    except CheckFailure as error:
+        failures.append(f"plan-cas: {error}")
 
     print(json.dumps({"results": results, "failures": failures}, ensure_ascii=False, indent=2))
     if failures:

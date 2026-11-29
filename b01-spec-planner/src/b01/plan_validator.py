@@ -157,6 +157,9 @@ def validate_plan(
             for name in ("spec_sha256", "spec_version", "contract_version"):
                 if not _nonempty_text(snapshot.get(name)):
                     reasons.append(f"plan.input_snapshot.{name} must be a non-empty string")
+            digest = snapshot.get("spec_sha256")
+            if _nonempty_text(digest) and not re.fullmatch(r"[0-9a-f]{64}", str(digest)):
+                reasons.append("plan.input_snapshot.spec_sha256 must be a lowercase 64-hex string")
             if snapshot.get("spec_version") not in (None, spec_version):
                 reasons.append("plan.input_snapshot.spec_version does not match plan.spec_version")
             if snapshot.get("contract_version") not in (None, contract_version):

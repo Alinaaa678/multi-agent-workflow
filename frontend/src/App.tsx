@@ -12,6 +12,7 @@ import {
   createTaskRunFromSpec,
   fetchDesignSpec,
   fetchLlmConfig,
+  patchPlan,
   type DiscussionRun,
   type LlmConfigStatus,
   type RunEvent,
@@ -66,6 +67,8 @@ function App() {
   const [panelOpen, setPanelOpen] = useState(true);
   const [planView, setPlanView] = useState<'dag' | 'timeline'>('dag');
   const [draftTasks, setDraftTasks] = useState<Task[] | null>(null);
+  const [savingPlan, setSavingPlan] = useState(false);
+  const [planNotice, setPlanNotice] = useState<string | null>(null);
 
   // 模拟数据源：选择由真实编排器跑出的历史运行
   const runs = useMemo(() => listSimulationRuns(), []);
@@ -159,6 +162,27 @@ function App() {
     setSelectedId(null);
     setDraftTasks(null);
   }, [runIdInput]);
+
+  const handleSavePlan = useCallback(async () => {
+    if (!draftTasks || !meta?.plan_id) {
+      window.alert('当前运行没有可编辑的计划（请先切换到真实接口并加载运行）。');
+      return;
+    }
+    setSavingPlan(true);
+    setPlanNotice(null);
+    try {
+      const saved = await patchPlan(apiBase, meta.plan_id, {
+        tasks: draftTasks,
+        reason: '用户在任务图上调整依赖与任务',
+      });
+      setPlanNotice(`已保存为 v${saved.revision}：${saved.plan.plan_version}（旧版本 ${saved.previous_plan_id} 保持不变）`);
+      setDraftTasks(null);
+    } catch (caught) {
+      setPlanNotice(`保存失败：${caught instanceof Error ? caught.message : String(caught)}`);
+    } finally {
+      setSavingPlan(false);
+    }
+  }, [apiBase, draftTasks, meta]);
 
   const handleCreateFromSpec = useCallback(async () => {
     setLaunching(true);
@@ -497,7 +521,10 @@ function App() {
               <button className={planView === 'timeline' ? 'active' : ''} onClick={() => setPlanView('timeline')}>甘特排期</button>
               <span>{tasks.length} 个任务 · {new Set(tasks.flatMap((task) => task.depends_on)).size} 条依赖引用</span>
               {dirtyCount > 0 && <span className="draft-badge" style={{ color: '#b45309', fontWeight: 600 }}>有未保存的修改 ({dirtyCount})</span>}
-              <button type="button" disabled title="C-1b 后可用" onClick={() => undefined}>保存为新版本（C-1b 后可用）</button>
+              <button type="button" disabled={dirtyCount === 0 || !isReal || savingPlan} onClick={() => void handleSavePlan()}>
+                {savingPlan ? '保存中…' : '保存为新版本'}
+              </button>
+              {planNotice && <span style={{ fontSize: 12, color: '#0f766e' }}>{planNotice}</span>}
             </div>
             {planView === 'dag' && <div className="legend">
               <strong>状态图例：</strong>

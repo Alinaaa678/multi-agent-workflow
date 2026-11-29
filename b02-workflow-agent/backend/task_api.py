@@ -19,10 +19,13 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .errors import WorkflowError
+from .errors import PlanValidationError, RevisionConflict, WorkflowError
 from .task_orchestrator import TaskOrchestrationError, TaskOrchestrator
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+from workflow_runtime.canonical import plan_input_hash  # noqa: E402
 
 
 def _ensure_blocks_on_path() -> None:
@@ -118,6 +121,99 @@ class TaskApi:
             raise WorkflowError(f"未知计划: {plan_id}", 404)
         document = self.store.get_plan_document(plan_id) or {}
         return {"plan": {**stored, "document": document}}
+
+    def _latest_in_lineage(self, plan_id: str) -> dict[str, Any]:
+        """同一计划谱系（base_plan_id）里 revision 最大的文档，供 CAS 比较。"""
+        document = self.store.get_plan_document(plan_id)
+        if document is None:
+            raise WorkflowError(f"未知计划: {plan_id}", 404)
+        base = document.get("base_plan_id") or plan_id
+        latest = document
+        for item in self.store.list_plans():
+            other = self.store.get_plan_document(item["plan_id"])
+            if other is None or (other.get("base_plan_id") or item["plan_id"]) != base:
+                continue
+            if other.get("revision", 1) > latest.get("revision", 1):
+                latest = other
+        return latest
+
+    def edit_plan(self, plan_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """C-1b/C-2：整份提交 tasks，CAS 通过后生成新版本，旧计划与旧运行不变。"""
+        document = self._latest_in_lineage(plan_id)
+        latest_id = str(document.get("plan_id") or plan_id)
+
+        expected = payload.get("expected_revision")
+        current = document.get("revision", 1)
+        if not isinstance(expected, int) or isinstance(expected, bool) or expected < 1:
+            raise WorkflowError("expected_revision 必须是正整数。", 400)
+        if expected != current:
+            raise RevisionConflict(f"计划已更新到 v{current}", current)
+
+        tasks = payload.get("tasks")
+        if not isinstance(tasks, list) or not tasks:
+            raise PlanValidationError("tasks 必须是非空数组", ["tasks must be a non-empty list"])
+
+        _ensure_blocks_on_path()
+        try:
+            from b01.dynamic_planner import next_plan_version, topological_sort
+        except ModuleNotFoundError as error:
+            raise WorkflowError(f"B01 计划器不可用: {error}", 500) from error
+
+        tasks = [{**task, "write_scope": task.get("write_scope") or [f"work/deliverables/{task.get('task_id', 'unknown')}/"]}
+                 if isinstance(task, dict) else task for task in tasks]
+        try:
+            order = topological_sort(tasks)
+        except (ValueError, KeyError, TypeError) as error:
+            raise PlanValidationError("任务依赖无效（环或引用不存在）", [f"依赖校验失败: {error}"]) from error
+
+        revision = current + 1
+        candidate = {
+            **document,
+            "tasks": tasks,
+            "topological_order": order,
+            "revision": revision,
+            "plan_version": next_plan_version(document["plan_version"], document["project_id"]),
+            "plan_id": f"{latest_id}-r{revision}",
+            "base_plan_id": document.get("base_plan_id") or plan_id,
+        }
+        candidate["input_hash"] = plan_input_hash(candidate)
+
+        findings = self._validate_plan_documents(candidate)
+        if findings:
+            raise PlanValidationError("计划未通过校验", findings)
+
+        stored = self.orchestrator.load_plan(candidate)
+        return {
+            "plan": {**stored, "task_count": len(tasks), "revision": revision},
+            "previous_plan_id": latest_id,
+            "revision": revision,
+        }
+
+    @staticmethod
+    def _validate_plan_documents(plan: dict[str, Any]) -> list[str]:
+        """B01 完整校验 + B06 只读计划校验；模块缺失时只做最小校验。"""
+        findings: list[str] = []
+        _ensure_blocks_on_path()
+        try:
+            from b01.plan_validator import validate_plan
+        except ModuleNotFoundError:
+            validate_plan = None
+        try:
+            from multiagent_quality.task_gate import verify_plan
+        except ModuleNotFoundError:
+            verify_plan = None
+        if validate_plan is not None:
+            report = validate_plan(plan)
+            if not report.ok:
+                findings.extend(f"B01: {reason}" for reason in report.reasons)
+        if verify_plan is not None:
+            gate = verify_plan(plan)
+            if not gate.get("accepted"):
+                findings.extend(
+                    f"B06: {item.get('code', 'ERROR')} {item.get('message', '')}"
+                    for item in gate.get("findings", [])
+                )
+        return findings
 
     # ---------- 运行 ----------
 

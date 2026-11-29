@@ -6,8 +6,10 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import socket
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -20,8 +22,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 REPO = ROOT.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(REPO))
 
 from backend.app import ApplicationService, RequestHandler  # noqa: E402
+from workflow_runtime.canonical import canonical_hash, plan_input_hash  # noqa: E402
 
 PLAN_FIXTURE = REPO / "b01-spec-planner" / "docs" / "fixtures" / "campus-lost-found.plan.json"
 
@@ -142,6 +146,92 @@ class TaskApiTests(unittest.TestCase):
 
     def test_get_unknown_plan_is_404(self):
         self.assertEqual(self.call("GET", "/api/task-plans/PLAN-missing-v1.0")[0], 404)
+
+    # ---------- C-1b / C-2 计划编辑 ----------
+
+    def _load_editable_plan(self, suffix: str):
+        plan = copy.deepcopy(self.plan)
+        plan["plan_id"] = f"PLAN-CAS-{suffix}"
+        status, body = self.call("POST", "/api/task-plans/load", {"plan": plan})
+        self.assertEqual(status, 201)
+        return plan, body["plan"]["plan_id"]
+
+    def test_patch_creates_new_plan_version(self):
+        plan, plan_id = self._load_editable_plan("version")
+        tasks = copy.deepcopy(plan["tasks"])
+        status, body = self.call("PATCH", f"/api/task-plans/{plan_id}", {
+            "expected_revision": 1, "tasks": tasks, "reason": "用户调整依赖",
+        })
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["revision"], 2)
+        self.assertNotEqual(body["previous_plan_id"], body["plan"]["plan_id"])
+        self.assertNotEqual(body["plan"]["plan_version"], plan["plan_version"])
+        listed = self.call("GET", "/api/task-plans")[1]["plans"]
+        versions = [item["plan_version"] for item in listed if item["plan_id"] in (plan_id, body["plan"]["plan_id"])]
+        self.assertEqual(len(versions), 2)
+        old = self.call("GET", f"/api/task-plans/{plan_id}")[1]["plan"]["document"]
+        self.assertEqual(old["revision"], 1)
+
+    def test_patch_invalid_dependency_rejected(self):
+        plan, plan_id = self._load_editable_plan("bad-dep")
+        tasks = copy.deepcopy(plan["tasks"])
+        tasks[0]["depends_on"] = ["T99"]
+        status, body = self.call("PATCH", f"/api/task-plans/{plan_id}", {
+            "expected_revision": 1, "tasks": tasks,
+        })
+        self.assertEqual(status, 422, body)
+        self.assertEqual(body["error"]["code"], "VALIDATION_FAILED")
+
+    def test_patch_cycle_rejected(self):
+        plan, plan_id = self._load_editable_plan("cycle")
+        tasks = copy.deepcopy(plan["tasks"])
+        tasks[0]["depends_on"] = [tasks[-1]["task_id"]]
+        status, body = self.call("PATCH", f"/api/task-plans/{plan_id}", {
+            "expected_revision": 1, "tasks": tasks,
+        })
+        self.assertEqual(status, 422, body)
+        self.assertIn("环", json.dumps(body, ensure_ascii=False))
+
+    def test_running_run_unaffected_by_patch(self):
+        plan, plan_id = self._load_editable_plan("old-run")
+        run = self.call("POST", "/api/task-runs", {"plan_id": plan_id, "run_id": "TASK-RUN-PATCH-OLD"})[1]["run"]
+        tasks = copy.deepcopy(plan["tasks"])
+        tasks[0]["goal"] = tasks[0]["goal"] + "（已编辑）"
+        status, _ = self.call("PATCH", f"/api/task-plans/{plan_id}", {
+            "expected_revision": 1, "tasks": tasks,
+        })
+        self.assertEqual(status, 200)
+        after = self.call("GET", f"/api/task-runs/{run['run_id']}")[1]["run"]
+        self.assertEqual(after["plan_version"], run["plan_version"])
+        self.assertEqual(after["tasks"][0]["goal"], tasks[0]["goal"].replace("（已编辑）", ""))
+
+    def test_concurrent_edit_second_writer_gets_409(self):
+        plan, plan_id = self._load_editable_plan("cas")
+        body = {"expected_revision": 1, "tasks": copy.deepcopy(plan["tasks"])}
+        self.assertEqual(self.call("PATCH", f"/api/task-plans/{plan_id}", body)[0], 200)
+        status, conflict = self.call("PATCH", f"/api/task-plans/{plan_id}", body)
+        self.assertEqual(status, 409, conflict)
+        self.assertEqual(conflict["error"]["code"], "REVISION_CONFLICT")
+        self.assertEqual(conflict["error"]["current_revision"], 2)
+
+    def test_input_hash_rejects_tampered_plan(self):
+        plan, plan_id = self._load_editable_plan("tamper")
+        document = copy.deepcopy(self.call("GET", f"/api/task-plans/{plan_id}")[1]["plan"]["document"])
+        document["tasks"][0]["goal"] += "（绕过 API 篡改）"
+        store = RequestHandler.service.task_api.store
+        with sqlite3.connect(store.db_path) as conn:
+            conn.execute(
+                "UPDATE task_plans SET document_json=? WHERE plan_id=?",
+                (json.dumps(document, ensure_ascii=False, sort_keys=True), plan_id),
+            )
+        status, body = self.call("POST", "/api/task-runs", {"plan_id": plan_id, "run_id": "TASK-RUN-TAMPER"})
+        self.assertEqual(status, 409, body)
+        self.assertIn("篡改", str(body["error"]))
+
+    def test_same_content_same_hash(self):
+        plan = copy.deepcopy(self.plan)
+        self.assertEqual(plan_input_hash(plan), plan_input_hash(copy.deepcopy(plan)))
+        self.assertEqual(canonical_hash({"a": 1, "b": 2}), canonical_hash({"b": 2, "a": 1}))
 
     # ---------- 运行 ----------
 

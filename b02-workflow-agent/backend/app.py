@@ -51,7 +51,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         if origin:
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type, Accept")
             self.send_header("Access-Control-Max-Age", "600")
 
@@ -87,7 +87,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         return parse_qs(urlparse(self.path).query)
 
     def _error(self, error: Exception) -> None:
-        if isinstance(error, WorkflowError):
+        if hasattr(error, "error_body"):
+            self._json({"error": getattr(error, "error_body")}, int(getattr(error, "status")))
+        elif isinstance(error, WorkflowError):
             self._json({"error": str(error)}, error.status)
         elif hasattr(error, "http_status"):
             # B03 领域错误自带 HTTP 映射（VersionConflict=409、NotFound=404 等）。
@@ -224,6 +226,24 @@ class RequestHandler(BaseHTTPRequestHandler):
             self._json({"error": "API endpoint not found"}, 404)
         except Exception as error:
             self._error(error)
+
+    def do_PATCH(self) -> None:
+        try:
+            path = urlparse(self.path).path
+            payload = self._payload()
+            if self._task_patch(path, payload):
+                return
+            self._json({"error": "API endpoint not found"}, 404)
+        except Exception as error:
+            self._error(error)
+
+    def _task_patch(self, path: str, payload: dict) -> bool:
+        """计划编辑写接口；PATCH /api/task-plans/{plan_id}。"""
+        parts = path.strip("/").split("/")
+        if len(parts) == 3 and parts[:2] == ["api", "task-plans"]:
+            self._json(self.service.task_api.edit_plan(parts[2], payload))
+            return True
+        return False
 
     def _task_post(self, path: str, payload: dict) -> bool:
         """任务编排写接口；返回 True 表示已处理。"""

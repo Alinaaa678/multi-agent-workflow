@@ -107,6 +107,7 @@ export interface TaskApiResult {
   tasks: Task[];
   meta: {
     run_id: string;
+    plan_id?: string;
     plan_version: string;
     spec_version: string;
     contract_version: string;
@@ -205,13 +206,24 @@ export function mapSnapshotTask(raw: Record<string, unknown>, source: DataSource
   };
 }
 
+function errorMessage(raw: unknown, fallback: string): string {
+  const error = (raw as { error?: unknown } | null)?.error;
+  if (typeof error === 'string') return error;
+  if (error && typeof error === 'object') {
+    const structured = error as { code?: string; message?: string; current_revision?: number };
+    const revision = structured.current_revision ? `（当前 v${structured.current_revision}）` : '';
+    return `${structured.code || 'ERROR'}: ${structured.message || fallback}${revision}`;
+  }
+  return fallback;
+}
+
 async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(url, { signal, headers: { Accept: 'application/json' } });
   if (!response.ok) {
     let detail = `${response.status} ${response.statusText}`;
     try {
-      const body = (await response.json()) as { error?: string };
-      if (body?.error) detail = body.error;
+      const body = await response.json();
+      detail = errorMessage(body, detail);
     } catch {
       // 非 JSON 错误体：保留状态码描述
     }
@@ -229,14 +241,49 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
   if (!response.ok) {
     let detail = `${response.status} ${response.statusText}`;
     try {
-      const raw = (await response.json()) as { error?: string };
-      if (raw?.error) detail = raw.error;
+      const raw = await response.json();
+      detail = errorMessage(raw, detail);
     } catch {
       // 非 JSON 错误体：保留状态码描述
     }
     throw new Error(detail);
   }
   return (await response.json()) as T;
+}
+
+export interface PatchPlanResult {
+  plan: { plan_id: string; plan_version: string; task_count: number; revision?: number };
+  previous_plan_id: string;
+  revision: number;
+}
+
+/** C-1b：整份提交任务列表；revision 先从计划详情读取，CAS 失败由后端返回 409。 */
+export async function patchPlan(
+  baseUrl: string,
+  planId: string,
+  body: { tasks: Task[]; reason?: string },
+): Promise<PatchPlanResult> {
+  const base = baseUrl.replace(/\/+$/, '');
+  const encoded = encodeURIComponent(planId);
+  const current = await fetchJson<{ plan?: { document?: { revision?: number } } }>(
+    `${base}/api/task-plans/${encoded}`,
+  );
+  const expected = current.plan?.document?.revision ?? 1;
+  const response = await fetch(`${base}/api/task-plans/${encoded}`, {
+    method: 'PATCH',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...body, expected_revision: expected }),
+  });
+  if (!response.ok) {
+    let detail = `${response.status} ${response.statusText}`;
+    try {
+      detail = errorMessage(await response.json(), detail);
+    } catch {
+      // 非 JSON 错误体：保留状态码描述
+    }
+    throw new Error(detail);
+  }
+  return (await response.json()) as PatchPlanResult;
 }
 
 export async function fetchLlmConfig(baseUrl: string): Promise<LlmConfigStatus> {
@@ -353,6 +400,7 @@ export async function fetchTaskRun(
     tasks,
     meta: {
       run_id: run.run_id,
+      plan_id: run.plan_id,
       plan_version: run.plan_version,
       spec_version: run.spec_version,
       contract_version: run.contract_version,

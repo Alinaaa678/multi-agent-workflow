@@ -76,6 +76,10 @@ SUCCEEDED      -> （终态，不再迁移）
 | `spec_version` | string | 是 | 规格版本 |
 | `contract_version` | string | 是 | 契约版本 |
 | `plan_version` | string | 是 | 计划版本，格式 `PLAN-<project>-v<n>.<n>` |
+| `plan_id` | string | 否 | 计划登记编号；PATCH 生成的新版本使用新编号 |
+| `revision` | integer | 否 | CAS 版本号，从 1 起；同谱系的 revision 单调递增 |
+| `input_hash` | string | 否 | `canonical_hash({tasks, spec_version, contract_version})`，不含 plan_id/时间戳 |
+| `base_plan_id` | string | 否 | 谱系根编号，CAS 按它定位最新版本 |
 | `generated_by` | string | 是 | 生成者 |
 | `generated_at` | string | 是 | 生成时间 |
 | `required_requirements` | string[] | 是 | 必须全部被覆盖的需求编号 |
@@ -163,6 +167,7 @@ priority timeout retry_budget escalation_target
 | POST | `/api/task-runs/from-discussion` | 已确认 R1 → 设计规格 → 创建任务运行 |
 | GET | `/api/task-plans` | 已载入计划列表 |
 | GET | `/api/task-plans/{plan_id}` | 计划详情（含 DAG） |
+| PATCH | `/api/task-plans/{plan_id}` | 整份提交 tasks，CAS 通过后生成新计划版本 |
 | POST | `/api/task-runs` | 由计划创建任务运行 |
 | GET | `/api/task-runs` | 运行列表 |
 | GET | `/api/task-runs/{run_id}` | 运行快照 |
@@ -171,6 +176,15 @@ priority timeout retry_budget escalation_target
 | GET | `/api/task-runs/{run_id}/events` | 事件列表（`after`/`limit`） |
 | GET | `/api/task-runs/{run_id}/dag` | DAG 视图（节点+边） |
 | POST | `/api/task-runs/{run_id}/replay` | 事件回放并与快照比对 |
+
+`PATCH /api/task-plans/{plan_id}` 请求：
+```json
+{"expected_revision": 3, "tasks": [ ...完整任务列表... ], "reason": "用户调整依赖"}
+```
+响应 `{"plan": {新版本摘要}, "previous_plan_id": "...", "revision": 4}`。
+revision 不匹配返回 `409 {"error": {"code": "REVISION_CONFLICT", "message": "...", "current_revision": 4}}`；
+校验失败返回 `422 {"error": {"code": "VALIDATION_FAILED", "message": "...", "details": {"findings": [...]}}}`。
+旧计划与已绑定旧版本 run 保持不变。
 
 `POST /api/task-plans/load` 请求：
 
