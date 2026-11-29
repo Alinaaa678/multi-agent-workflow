@@ -85,6 +85,14 @@
 4. 复用通用 Agent 协议、编排规则和质量门跑完整 Workflow。
 5. 将领域结果与通用过程证据分开保存，避免污染核心模型。
 
+## 案例成熟度
+
+| 案例 | 真实来源与基线 | 阶段二验证 | 当前级别 |
+| --- | --- | --- | --- |
+| 校园活动报名与签到工具 | DeepSeek `deepseek-chat` 多智能体讨论；运行 `RUN-577464C9A0`；基线 `BL-RUN-577464C9A0`；`generation_source=llm` | 计划 `PLAN-project-13b8f32d-v1.0`；运行 `TASK-RUN-6DD6CBE5`；23/23 任务 `SUCCEEDED`；177 个事件；DAG 23 节点 / 127 边；回放一致 | **C2** |
+
+规格证据保存在 `b01-spec-planner/docs/fixtures/campus-activity-signup.spec.json`，包含 7 条需求、7 个接口操作、版本与 sha256 基线。该案例的阶段二验证使用 mock 编排执行，尚无真实执行网页，因此不构成 C3。
+
 ## 快速开始
 
 环境要求：Python 3.12+、Node.js 22+ 和 npm。
@@ -189,7 +197,7 @@ B05 采用分组侧栏十页面工作台（01 项目总览 / 02 项目主理人 
 「04 需求与方案」页：需求分析、PRD、候选方案与 agent 角色表态。
 「05 规格与计划」页的“模型 API 配置”支持 DeepSeek 和其他 OpenAI-compatible 服务。没有 API Key 时，
 系统使用领域规则兜底，聊天社交、失物招领、设备预约和通用系统会生成不同的 R1 需求集合；
-同页的设计规格基线卡展示 baseline_id / sha256 / 父链（revision / hash 待后端补齐），可查看桥接后的 design spec，并从设计规格启动任务运行。
+同页的设计规格基线卡展示 baseline_id / revision / sha256 / 父链，可查看桥接后的 design spec，并从设计规格启动任务运行。
 「06 编排与执行」提供依赖 DAG、甘特排期、时间线、事件流四种视图，
 可导出 `workflow.json`、`task.md`、快照 JSON 等六种成果。
 「09 观测与回溯」页：跨阶段时间轴、模型调用工件表、三级回溯入口（均为阶段三占位）。
