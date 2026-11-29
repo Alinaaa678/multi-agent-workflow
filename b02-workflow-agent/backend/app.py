@@ -45,25 +45,28 @@ class ApplicationService:
         from b03_implementation.baseline_history import BaselineHistory  # type: ignore[import-not-found]
 
         self.baseline_history = BaselineHistory(root / "data" / "baseline-history.db")
+        # 任务编排与讨论流程共用同一 HTTP 服务；观测表与任务状态共用同一数据库。
+        self.task_api = TaskApi(task_root or (root / "data" / "task-state.db"))
+        self.observation_store = self.task_api.observation
+        self.llm_client.set_model_call_recorder(self.observation_store.record_model_call)
+
+        # 复用 A 的 on_event 钩子：同一事件既推 WebSocket，也写观测投影。
+        from .observation_bridge import make_discussion_observer
+
+        discussion_observer = make_discussion_observer(self.observation_store)
+
+        def _publish_and_observe(run: dict, event: dict) -> None:
+            self.events.publish(run, event)
+            discussion_observer(run, event)
+
         self.controller = DiscussionController(
             BlackboardStore(root / "data"),
             agents=LocalAgentGateway(self.llm_client),
             requirements=RequirementGateway(self.llm_client),
-            on_event=self.events.publish,
+            on_event=_publish_and_observe,
             conversation=self.conversation,
             baseline_history=self.baseline_history,
         )
-        # 任务编排与讨论流程共用同一 HTTP 服务，但状态存于独立的任务库里。
-        self.task_api = TaskApi(task_root or (root / "data" / "task-state.db"))
-        self.observation_store = None
-        try:
-            from b03_implementation.observation import ObservationStore  # type: ignore[import-not-found]
-
-            self.observation_store = ObservationStore(root / "data" / "observation.db")
-            self.llm_client.set_model_call_recorder(self.observation_store.record_model_call)
-        except (ImportError, AttributeError):
-            # E-2 未合入时保持显式空钩子，不伪造模型工件已落库。
-            pass
 
 
 class RequestHandler(BaseHTTPRequestHandler):
@@ -172,6 +175,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "replay":
                 self._json({"replay": service.controller.replay(parts[2])})
                 return
+            if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "observations":
+                self._json(service.task_api.task_observations(parts[2], query))
+                return
             if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "messages":
                 self._json({"messages": service.controller.list_messages(parts[2])})
                 return
@@ -214,6 +220,12 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return True
             if suffix == "restore":
                 self._json(api.restore(run_id))
+                return True
+            if suffix == "observations":
+                self._json(api.task_observations(run_id, query))
+                return True
+            if suffix == "model-calls":
+                self._json(api.model_calls(run_id, query))
                 return True
         return False
 
