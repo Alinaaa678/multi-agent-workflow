@@ -22,7 +22,7 @@ from typing import Any
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from workflow_runtime.bootstrap import WorkflowStack  # noqa: E402
+from workflow_runtime.bootstrap import WorkflowStack, load_module  # noqa: E402
 
 FIXTURES = REPO / "b01-spec-planner" / "docs" / "fixtures"
 SPECS = [
@@ -260,6 +260,41 @@ def verify_stale_versions(root: Path) -> dict[str, Any]:
         }
 
 
+def verify_contract_nonempty(root: Path) -> dict[str, Any]:
+    """R1 桥接必须生成六块设计契约，且操作数与需求数一致。"""
+    del root
+    bridge = load_module("b02", "backend.phase_bridge")
+    run = {
+        "run_id": "RUN-CONTRACT-CHECK",
+        "idea": "契约检查项目",
+        "status": "COMPLETED",
+        "constraints": "移动端",
+        "blackboard": {
+            "r1": {
+                "version": "R1",
+                "status": "CONFIRMED",
+                "generation_source": "rules",
+                "confirmed_by": ["产品经理"],
+                "requirements": [{
+                    "req_id": "R-001",
+                    "description": "用户创建活动报名",
+                    "priority": "must",
+                    "acceptance": ["标题必填且不超过 80 字"],
+                }],
+            },
+        },
+    }
+    spec = bridge.r1_to_design_spec(run)
+    contract = spec["contract"]
+    required_blocks = {"operations", "errors", "field_bounds", "response_envelope", "data_model", "nonfunctional"}
+    check(required_blocks <= set(contract), f"契约缺块: {sorted(required_blocks - set(contract))}")
+    check(len(contract["operations"]) == len(spec["requirements"]), "操作数必须等于需求数")
+    check(all(entry["contract_refs"] for entry in spec["design_entries"]), "contract_refs 不得为空")
+    check(contract["field_bounds"]["title"]["max_length"] == 80, "未抽取明确字段边界")
+    check(spec["baseline"]["sha256"], "基线缺内容哈希")
+    return {"contract": "nonempty", "operations": len(contract["operations"]), "baseline_revision": 1}
+
+
 def main() -> int:
     root = REPO / "work" / "_verify"
     if root.exists():
@@ -284,6 +319,10 @@ def main() -> int:
         results.append(verify_stale_versions(root))
     except CheckFailure as error:
         failures.append(f"stale-versions: {error}")
+    try:
+        results.append(verify_contract_nonempty(root))
+    except CheckFailure as error:
+        failures.append(f"contract-nonempty: {error}")
 
     print(json.dumps({"results": results, "failures": failures}, ensure_ascii=False, indent=2))
     if failures:

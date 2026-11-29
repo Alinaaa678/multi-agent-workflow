@@ -16,11 +16,18 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import hashlib
 import heapq
 import json
+import sys
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Iterable
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from workflow_runtime.canonical import canonical_hash
 
 from .spec_input import SpecDocument
 
@@ -68,9 +75,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def canonical_hash(value: Any) -> str:
-    body = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha256(body).hexdigest()
+# canonical_hash 由 workflow_runtime 统一提供，供 B01 计划与 B02 基线复用。
 
 
 def topological_sort(tasks: Iterable[dict[str, Any]]) -> list[str]:
