@@ -9,6 +9,10 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+# Windows 上 mimetypes 可能把 .js 映射为 application/javascript；
+# 前端静态资源统一用 text/javascript，避免浏览器与测试解析不一致。
+mimetypes.add_type("text/javascript", ".js")
+
 from .adapters import MEMBERS, RequirementGateway
 from .controller import DiscussionController
 from .errors import WorkflowError
