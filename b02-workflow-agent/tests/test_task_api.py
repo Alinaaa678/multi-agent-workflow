@@ -23,8 +23,12 @@ ROOT = Path(__file__).resolve().parent.parent
 REPO = ROOT.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(REPO / "b01-spec-planner" / "src"))
 
 from backend.app import ApplicationService, RequestHandler  # noqa: E402
+from backend.task_api import TaskApi  # noqa: E402
+from b01.dynamic_planner import augment_graph_semantics  # noqa: E402
+from b01.plan_validator import validate_plan  # noqa: E402
 from workflow_runtime.canonical import canonical_hash, plan_input_hash  # noqa: E402
 
 PLAN_FIXTURE = REPO / "b01-spec-planner" / "docs" / "fixtures" / "campus-lost-found.plan.json"
@@ -232,6 +236,63 @@ class TaskApiTests(unittest.TestCase):
         plan = copy.deepcopy(self.plan)
         self.assertEqual(plan_input_hash(plan), plan_input_hash(copy.deepcopy(plan)))
         self.assertEqual(canonical_hash({"a": 1, "b": 2}), canonical_hash({"b": 2, "a": 1}))
+
+    # ---------- C-4 图语义 ----------
+
+    def _direct_api(self, suffix: str, scenario: dict | None = None) -> TaskApi:
+        temporary = tempfile.TemporaryDirectory(dir=ROOT)
+        self.addCleanup(temporary.cleanup)
+        return TaskApi(Path(temporary.name) / f"{suffix}.db", scenario=scenario)
+
+    def test_decision_routes_fail_to_fix_task(self):
+        plan = augment_graph_semantics(copy.deepcopy(self.plan))
+        decision = next(task for task in plan["tasks"] if task["node_type"] == "decision")
+        upstream = decision["depends_on"][0]
+        fix_id = decision["route"]["fail"][0]
+        api = self._direct_api("graph-fail", {"fail_tasks": {upstream: "注入验收失败"}})
+        loaded = api.load_plan({"plan": plan})["plan"]
+        run = api.create_run({"plan_id": loaded["plan_id"]})["run"]
+        api.run(run["run_id"], {"max_steps": len(plan["tasks"]) * 4 + 50})
+        snapshot = api.get_run(run["run_id"])["run"]
+        states = {task["task_id"]: task["state"] for task in snapshot["tasks"]}
+        self.assertEqual(states[decision["task_id"]], "SUCCEEDED", states)
+        self.assertEqual(states[fix_id], "SUCCEEDED", states)
+        events = api.events(run["run_id"], {"limit": "100000"})["events"]
+        self.assertFalse(any(event["type"] == "TASK_DISPATCHED" and event["task_id"] == decision["task_id"]
+                             for event in events))
+
+    def test_checkpoint_writes_checkpoint_without_dispatch(self):
+        plan = augment_graph_semantics(copy.deepcopy(self.plan))
+        checkpoint = next(task for task in plan["tasks"] if task["node_type"] == "checkpoint")
+        api = self._direct_api("graph-checkpoint")
+        loaded = api.load_plan({"plan": plan})["plan"]
+        run = api.create_run({"plan_id": loaded["plan_id"]})["run"]
+        api.run(run["run_id"], {"max_steps": len(plan["tasks"]) * 4 + 50})
+        stored = api.store.load_run_checkpoint(run["run_id"])
+        self.assertIsNotNone(stored)
+        checkpoint_ids = {task["task_id"] for task in plan["tasks"] if task["node_type"] == "checkpoint"}
+        self.assertIn(stored["checkpoint"], checkpoint_ids)
+        states = {task["task_id"]: task["state"] for task in api.get_run(run["run_id"])["run"]["tasks"]}
+        self.assertEqual(states[checkpoint["task_id"]], "SUCCEEDED")
+        events = api.events(run["run_id"], {"limit": "100000"})["events"]
+        self.assertFalse(any(event["type"] in ("TASK_DISPATCHED", "TASK_STARTED")
+                             and event["task_id"] == checkpoint["task_id"] for event in events))
+
+    def test_join_waits_for_all_branches(self):
+        plan = augment_graph_semantics(copy.deepcopy(self.plan))
+        join = next(task for task in plan["tasks"] if task["node_type"] == "join")
+        api = self._direct_api("graph-join")
+        loaded = api.load_plan({"plan": plan})["plan"]
+        run = api.create_run({"plan_id": loaded["plan_id"]})["run"]
+        api.run(run["run_id"], {"max_steps": len(plan["tasks"]) * 4 + 50})
+        states = {task["task_id"]: task["state"] for task in api.get_run(run["run_id"])["run"]["tasks"]}
+        self.assertEqual(states[join["task_id"]], "SUCCEEDED")
+        events = api.events(run["run_id"], {"limit": "100000"})["events"]
+        self.assertFalse(any(event["type"] == "TASK_DISPATCHED" and event["task_id"] == join["task_id"]
+                             for event in events))
+
+    def test_legacy_plan_without_node_type_still_valid(self):
+        self.assertTrue(validate_plan(copy.deepcopy(self.plan)).ok)
 
     # ---------- 运行 ----------
 

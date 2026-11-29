@@ -329,6 +329,44 @@ class TaskOrchestrator:
 
     # ---------- 依赖与就绪 ----------
 
+    def _complete_semantic(
+        self,
+        run: dict[str, Any],
+        task_id: str,
+        payload: dict[str, Any],
+    ) -> None:
+        """图语义节点直接完成：只发状态事件，不派发、不写执行结果。"""
+        record = self.store.get_task_state(run["run_id"], task_id)
+        if record is None:
+            return
+        if record["state"] == "PENDING":
+            updated = self.store.update_task_state(
+                run["run_id"], task_id, state="READY", expected_rev=record["rev"]
+            )
+            self._emit(run, "TASK_READY", task_id, payload={"node_type": payload.get("node_type")})
+            record = updated
+        if record["state"] == "READY":
+            updated = self.store.update_task_state(
+                run["run_id"], task_id, state="SUCCEEDED", expected_rev=record["rev"],
+                finished_at=now_iso(),
+            )
+            self._emit(run, "TASK_COMPLETED", task_id, payload=payload)
+
+    def _block_branch(self, run: dict[str, Any], task_ids: list[str], states: dict[str, dict[str, Any]]) -> None:
+        for task_id in task_ids:
+            record = states.get(task_id)
+            if not record or record["state"] in ("SUCCEEDED", "FAILED", "BLOCKED", "RUNNING", "REVIEWING"):
+                continue
+            self._transition(
+                run,
+                task_id,
+                "BLOCKED",
+                event_type="TASK_BLOCKED",
+                payload={"reason": "decision_route_not_taken"},
+                blocked_reason="decision_route_not_taken",
+            )
+            states[task_id]["state"] = "BLOCKED"
+
     def _refresh_dependencies(
         self,
         run: dict[str, Any],
@@ -358,19 +396,58 @@ class TaskOrchestrator:
             record = states[task_id]
             if record["state"] not in ("PENDING", "WAITING_DEPENDENCY"):
                 continue
-            dependency_states = [states[dep]["state"] for dep in task.get("depends_on") or []]
-            failed = [dep for dep in task.get("depends_on") or [] if states[dep]["state"] in FAILURE_STATES]
+            depends = list(task.get("depends_on") or [])
+            dependency_states = [states[dep]["state"] for dep in depends if dep in states]
+            failed = [dep for dep in depends if dep in states and states[dep]["state"] in FAILURE_STATES]
+            node_type = task.get("node_type", "task")
+
+            if node_type == "decision":
+                if not all(state in ("SUCCEEDED", "FAILED", "BLOCKED") for state in dependency_states):
+                    continue
+                route = task.get("route") or {}
+                upstream = depends[0] if depends else ""
+                upstream_state = states.get(upstream, {}).get("state", "PENDING")
+                branch = "pass" if upstream_state == "SUCCEEDED" else "fail"
+                self._complete_semantic(run, task_id, {
+                    "node_type": "decision", "branch": branch, "on": route.get("on", upstream),
+                })
+                states[task_id]["state"] = "SUCCEEDED"
+                if branch == "pass":
+                    self._block_branch(run, list(route.get("fail") or []), states)
+                else:
+                    self._block_branch(run, list(route.get("pass") or []), states)
+                continue
+
+            if node_type == "checkpoint":
+                if not all(state == "SUCCEEDED" for state in dependency_states):
+                    continue
+                self.store.write_run_checkpoint(run["run_id"], {
+                    "plan_version": run["plan_version"],
+                    "checkpoint": task_id,
+                    "states": {key: value["state"] for key, value in states.items()},
+                })
+                self._complete_semantic(run, task_id, {"node_type": "checkpoint"})
+                states[task_id]["state"] = "SUCCEEDED"
+                continue
+
+            if node_type == "join":
+                if failed or not all(state == "SUCCEEDED" for state in dependency_states):
+                    continue
+                self._complete_semantic(run, task_id, {"node_type": "join", "joined": depends})
+                states[task_id]["state"] = "SUCCEEDED"
+                continue
+
             if failed:
-                if record["state"] != "BLOCKED":
-                    reason = "upstream_failed:" + ",".join(sorted(failed))
-                    self._transition(
-                        run,
-                        task_id,
-                        "BLOCKED",
-                        event_type="TASK_BLOCKED",
-                        payload={"reason": reason, "blocked_by": sorted(failed)},
-                        blocked_reason=reason,
-                    )
+                reason = "upstream_failed:" + ",".join(sorted(failed))
+                self._transition(
+                    run,
+                    task_id,
+                    "BLOCKED",
+                    event_type="TASK_BLOCKED",
+                    payload={"reason": reason, "blocked_by": sorted(failed)},
+                    blocked_reason=reason,
+                )
+                states[task_id]["state"] = "BLOCKED"
                 continue
             if all(state == "SUCCEEDED" for state in dependency_states):
                 self._transition(
@@ -378,13 +455,12 @@ class TaskOrchestrator:
                     task_id,
                     "READY",
                     event_type="TASK_READY",
-                    payload={"depends_on": list(task.get("depends_on") or [])},
+                    payload={"depends_on": depends},
                 )
+                states[task_id]["state"] = "READY"
                 ready.append(task_id)
             elif record["state"] == "PENDING":
-                waiting_on = sorted(
-                    dep for dep in (task.get("depends_on") or []) if states[dep]["state"] != "SUCCEEDED"
-                )
+                waiting_on = sorted(dep for dep in depends if states[dep]["state"] != "SUCCEEDED")
                 self._transition(
                     run,
                     task_id,
@@ -392,6 +468,7 @@ class TaskOrchestrator:
                     event_type="TASK_WAITING_DEPENDENCY",
                     payload={"waiting_on": waiting_on},
                 )
+                states[task_id]["state"] = "WAITING_DEPENDENCY"
         return ready
 
     def ready_tasks(self, run_id: str) -> list[str]:
@@ -413,6 +490,8 @@ class TaskOrchestrator:
             for task_id in order:
                 state = states.get(task_id)
                 if state not in candidates:
+                    continue
+                if tasks[task_id].get("node_type", "task") != "task":
                     continue
                 depends = list(tasks[task_id].get("depends_on") or [])
                 dependency_states = [states.get(dep, "PENDING") for dep in depends]
@@ -977,6 +1056,10 @@ class TaskOrchestrator:
                         "capability": plan_task.get("capability"),
                         "priority": plan_task.get("priority"),
                         "depends_on": list(plan_task.get("depends_on") or []),
+                        "node_type": plan_task.get("node_type", "task"),
+                        "edge_type": plan_task.get("edge_type", "dep"),
+                        "route": plan_task.get("route"),
+                        "removed": bool(plan_task.get("removed", False)),
                         "req_refs": list(plan_task.get("req_refs") or []),
                         "design_refs": list(plan_task.get("design_refs") or []),
                         "outputs": list(plan_task.get("outputs") or []),
@@ -1042,14 +1125,21 @@ class TaskOrchestrator:
                 "acceptance": task["acceptance"],
                 "required_test_ids": task["required_test_ids"],
                 "candidate_commit": task["candidate_commit"],
+                "node_type": task["node_type"],
+                "edge_type": task["edge_type"],
+                "route": task["route"],
             }
             for task in snapshot["tasks"]
         ]
-        edges = [
-            {"from": dep, "to": task["task_id"], "revalidation": False}
-            for task in snapshot["tasks"]
-            for dep in task["depends_on"]
-        ]
+        edges = []
+        for task in snapshot["tasks"]:
+            for dep in task["depends_on"]:
+                edges.append({
+                    "from": dep,
+                    "to": task["task_id"],
+                    "revalidation": False,
+                    "type": task["edge_type"] if task["edge_type"] != "dep" else "dep",
+                })
         return {
             "run_id": run_id,
             "plan_version": snapshot["plan_version"],

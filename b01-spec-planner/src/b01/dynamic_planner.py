@@ -433,6 +433,86 @@ def build_plan_from_spec(
     }
 
 
+def augment_graph_semantics(plan: dict[str, Any]) -> dict[str, Any]:
+    """C-4：在已有计划上追加 decision / checkpoint / join 语义节点。
+
+    缺省 `build_plan_from_spec` 不调用它，旧计划与 fixture 输出逐字节不变；
+    需要图语义的演示显式调用本函数。节点直接复制模板任务字段，满足 §2 全字段要求。
+    """
+    result = copy.deepcopy(plan)
+    tasks = result["tasks"]
+    for task in tasks:
+        task.setdefault("node_type", "task")
+        task.setdefault("edge_type", "dep")
+    template = tasks[0]
+
+    def semantic(task_id: str, *, node_type: str, goal: str, depends: list[str],
+                 edge_type: str = "dep", route: dict[str, Any] | None = None,
+                 write_scope: list[str] | None = None) -> dict[str, Any]:
+        item = copy.deepcopy(template)
+        item.update({
+            "task_id": task_id,
+            "node_type": node_type,
+            "edge_type": edge_type,
+            "goal": goal,
+            "depends_on": list(depends),
+            "outputs": [f"artifact-{task_id}"],
+            "write_scope": write_scope or [],
+            "acceptance": [f"{goal} 后质量门通过"],
+            "required_test_ids": [f"TC-{task_id.upper().replace('-', '_')}"],
+            "retry_budget": 0,
+        })
+        if route is not None:
+            item["route"] = route
+        return item
+
+    added: list[dict[str, Any]] = []
+    for task in list(tasks):
+        if task.get("goal", "").startswith("验收需求") and len(task.get("acceptance") or []) >= 3:
+            tid = task["task_id"]
+            decision_id = f"D-{tid}"
+            fix_id = f"{tid}-fix"
+            pass_id = f"P-{tid}"
+            added.append(semantic(
+                decision_id, node_type="decision",
+                goal=f"根据 {tid} 的验收结果选择分支",
+                depends=[tid],
+                route={"on": f"{tid}.status", "pass": [pass_id], "fail": [fix_id]},
+            ))
+            added.append(semantic(
+                pass_id, node_type="checkpoint", edge_type="pass",
+                goal=f"{tid} 验收通过的检查点", depends=[decision_id],
+            ))
+            added.append(semantic(
+                fix_id, node_type="task", edge_type="fail",
+                goal=f"修复 {tid} 暴露的验收缺陷", depends=[decision_id],
+                write_scope=[f"work/deliverables/{fix_id}/"],
+            ))
+
+    blocks: dict[str, list[dict[str, Any]]] = {}
+    for task in tasks:
+        blocks.setdefault(task.get("block_id", "B00"), []).append(task)
+    for block_id, members in blocks.items():
+        tail = max(members, key=lambda item: item["task_id"])
+        added.append(semantic(
+            f"CP-{block_id}", node_type="checkpoint",
+            goal=f"{block_id} 阶段检查点", depends=[tail["task_id"]],
+        ))
+
+    for task in list(tasks) + list(added):
+        depends = task.get("depends_on") or []
+        if task.get("node_type", "task") == "task" and len(depends) >= 3:
+            join_id = f"J-{task['task_id']}"
+            added.append(semantic(
+                join_id, node_type="join", goal=f"汇合 {task['task_id']} 的并行分支", depends=depends,
+            ))
+            task["depends_on"] = [join_id]
+
+    result["tasks"] = tasks + added
+    result["topological_order"] = topological_sort(result["tasks"])
+    return result
+
+
 def build_traceability(plan: dict[str, Any], spec: SpecDocument) -> dict[str, Any]:
     """生成 design_id → req_refs → contract_refs → test_refs → task_refs 追溯表。"""
     task_by_design: dict[str, list[str]] = {}

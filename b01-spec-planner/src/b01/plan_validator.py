@@ -198,13 +198,36 @@ def validate_plan(
             if name in task and not _nonempty_text(task[name]):
                 reasons.append(f"{label}: {name} must be a non-empty string")
 
+        semantic = task.get("node_type") in ("decision", "checkpoint", "join")
         for name in LIST_FIELDS:
             if name not in task:
                 continue
-            allow_empty = name in ("depends_on", "design_refs")
+            allow_empty = name in ("depends_on", "design_refs") or (
+                semantic and name in ("outputs", "write_scope", "acceptance", "required_test_ids")
+            )
             if not _unique_strings(task[name], allow_empty=allow_empty):
                 suffix = "" if allow_empty else " and non-empty"
                 reasons.append(f"{label}: {name} must be a unique string list{suffix}")
+
+        node_type = task.get("node_type", "task")
+        edge_type = task.get("edge_type", "dep")
+        if node_type not in ("task", "decision", "checkpoint", "join"):
+            reasons.append(f"{label}: unknown node_type {node_type}")
+        if edge_type not in ("dep", "pass", "fail", "loop"):
+            reasons.append(f"{label}: unknown edge_type {edge_type}")
+        route = task.get("route")
+        if node_type == "decision":
+            if not isinstance(route, dict) or not route.get("pass") or not route.get("fail"):
+                reasons.append(f"{label}: decision requires route.pass and route.fail")
+        elif route is not None:
+            reasons.append(f"{label}: only decision nodes may carry route")
+        if node_type in ("checkpoint", "join") and task.get("write_scope"):
+            reasons.append(f"{label}: {node_type} must not declare write_scope")
+        if edge_type == "loop":
+            deps = task.get("depends_on") or []
+            order_hint = plan.get("topological_order") or []
+            if not deps or (tid in order_hint and any(dep in order_hint and order_hint.index(dep) > order_hint.index(tid) for dep in deps)):
+                reasons.append(f"{label}: loop edge must point to an upstream task")
 
         if task.get("priority") not in ALLOWED_PRIORITIES:
             reasons.append(f"{label}: priority must be one of {sorted(ALLOWED_PRIORITIES)}")
@@ -246,6 +269,12 @@ def validate_plan(
             elif dep == tid:
                 reasons.append(f"{tid}: self dependency")
                 missing_dependency = True
+        if task.get("node_type") == "decision":
+            route = task.get("route") or {}
+            for branch in ("pass", "fail"):
+                for target in route.get(branch) or []:
+                    if target not in registry:
+                        reasons.append(f"{tid}: route.{branch} references unknown task {target}")
 
     order: list[str] = []
     if not missing_dependency:

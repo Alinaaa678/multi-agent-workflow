@@ -20,11 +20,21 @@ export function layoutTasks(tasks: Task[]): { nodes: Node[]; edges: Edge[] } {
     t.depends_on.forEach((dep) => {
       if (tasks.some((x) => x.task_id === dep)) {
         g.setEdge(dep, t.task_id);
-        edges.push({ 
-          id: `${dep}-${t.task_id}`, 
-          source: dep, 
-          target: t.task_id, 
-          animated: isActive // <--- 改这里，加上 animated
+        const edgeType = t.edge_type || 'dep';
+        edges.push({
+          id: `${dep}-${t.task_id}`,
+          source: dep,
+          target: t.task_id,
+          sourceHandle: edgeType === 'pass' || edgeType === 'fail' ? edgeType : undefined,
+          label: edgeType === 'dep' ? undefined : edgeType,
+          animated: isActive || edgeType === 'loop',
+          style: edgeType === 'fail'
+            ? { stroke: '#dc2626', strokeDasharray: '4 3' }
+            : edgeType === 'pass'
+              ? { stroke: '#16a34a' }
+              : edgeType === 'loop'
+                ? { stroke: '#7c3aed' }
+                : undefined,
         });
       }
     });

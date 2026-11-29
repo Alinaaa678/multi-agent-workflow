@@ -15,6 +15,9 @@ export interface TaskNodeData extends Record<string, unknown> {
     priority?: string;
     duration_seconds?: number | null;
     blocked_reason?: string | null;
+    node_type?: 'task' | 'decision' | 'checkpoint' | 'join';
+    edge_type?: 'dep' | 'pass' | 'fail' | 'loop';
+    route?: { on?: string; pass?: string[]; fail?: string[] };
   };
 }
 
@@ -43,6 +46,15 @@ export function TaskNode({ data, selected }: { data: TaskNodeData; selected?: bo
   const hasRetried = task.retry_count > 0;
   const duration = formatDuration(task.duration_seconds);
   const blockLabel = task.block_id ? BLOCK_LABELS[task.block_id] || task.block_id : null;
+  const nodeType = task.node_type || 'task';
+  const semanticStyle = nodeType === 'decision'
+    ? { borderRadius: 4, borderColor: '#d97706', background: '#fffbeb', transform: 'rotate(0deg)' }
+    : nodeType === 'checkpoint'
+      ? { borderRadius: 20, borderColor: '#0284c7', background: '#f0f9ff' }
+      : nodeType === 'join'
+        ? { borderRadius: 4, borderColor: '#7c3aed', background: '#f5f3ff' }
+        : {};
+  const semanticLabel = nodeType === 'decision' ? '◆ 判定' : nodeType === 'checkpoint' ? '⚓ 检查点' : nodeType === 'join' ? '⇉ 汇合' : null;
 
   return (
     <div
@@ -65,9 +77,12 @@ export function TaskNode({ data, selected }: { data: TaskNodeData; selected?: bo
         borderStyle: isReviewing || isRetrying ? 'dashed' : 'solid',
         opacity: task.status === 'PENDING' ? 0.75 : 1,
         transition: 'box-shadow .2s, opacity .2s',
+        ...semanticStyle,
       }}
     >
       <Handle type="target" position={Position.Left} style={{ background: color }} />
+
+      {semanticLabel && <span style={{ fontSize: 10, fontWeight: 700, color: '#92400e' }}>{semanticLabel}</span>}
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
         <strong style={{ fontSize: 15, color: '#0f172a' }}>{task.task_id}</strong>
@@ -107,7 +122,14 @@ export function TaskNode({ data, selected }: { data: TaskNodeData; selected?: bo
         </span>
       )}
 
-      <Handle type="source" position={Position.Right} style={{ background: color }} />
+      {nodeType === 'decision' ? (
+        <>
+          <Handle id="pass" type="source" position={Position.Right} style={{ background: '#16a34a', top: '35%' }} />
+          <Handle id="fail" type="source" position={Position.Right} style={{ background: '#dc2626', top: '68%' }} />
+        </>
+      ) : (
+        <Handle type="source" position={Position.Right} style={{ background: color }} />
+      )}
     </div>
   );
 }

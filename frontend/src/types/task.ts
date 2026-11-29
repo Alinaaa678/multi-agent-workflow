@@ -101,6 +101,12 @@ export interface Task {
     decision?: string;
     findings?: { code: string; severity: string; message: string }[];
   } | null;
+
+  // ---- C-4 图语义（缺省向下兼容）----
+  node_type?: 'task' | 'decision' | 'checkpoint' | 'join';
+  edge_type?: 'dep' | 'pass' | 'fail' | 'loop';
+  route?: { on?: string; pass?: string[]; fail?: string[] };
+  removed?: boolean;
 }
 
 /** 任务依赖边 */
