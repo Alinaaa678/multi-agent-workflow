@@ -347,6 +347,8 @@ async function verifyWorkbench(cdp) {
   check(text.includes('进入第二阶段'), '阶段桥接入口渲染');
   check(text.includes('本地规则兜底') || text.includes('模型已连接'), '模型状态徽标渲染');
   check(text.includes('由已有讨论结果创建任务运行'), '讨论结果桥接入口渲染');
+  check(text.includes('最近插话'), '主理人页含最近插话区');
+  check(text.includes('暂无插话记录') || text.includes('待下一阶段边界应用'), '插话区显示真实空态或待消费状态');
 
   const ideaInput = await page.evaluate(`Boolean(document.querySelector('textarea[aria-label="用户想法"]'))`);
   check(ideaInput, '想法输入框可用');
@@ -355,6 +357,7 @@ async function verifyWorkbench(cdp) {
   await openStage(page, '需求讨论');
   const round = await page.evaluate('document.body.innerText');
   check(round.includes('圆桌 · 多 agent 与用户同场'), '圆桌交互占位渲染');
+  check(round.includes('设计规格细化进度') && (round.includes('待补全') || /接口 \/ 错误码\s*\d+ 项/.test(round)), '细化进度卡显示待补全或真实数量');
   const phaseSteps = await page.evaluate(`document.querySelectorAll('.phase-rail-step').length`);
   check(phaseSteps === 8, `八阶段进度条渲染（实际 ${phaseSteps}）`);
   const seats = await page.evaluate(`document.querySelectorAll('.seat').length`);

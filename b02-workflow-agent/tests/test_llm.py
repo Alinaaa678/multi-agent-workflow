@@ -9,8 +9,11 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT.parent))
 
+from workflow_runtime.canonical import canonical_hash
 from backend.adapters import RequirementGateway
+from backend.errors import AgentExecutionError
 from backend.llm import LLMConfig, OpenAICompatibleClient
 
 
@@ -53,6 +56,45 @@ class LlmAdapterTests(unittest.TestCase):
         self.assertNotEqual(len(chat["requirements"]), len(lost["requirements"]))
         self.assertEqual("local-heuristic", chat["generation_source"])
         self.assertEqual("local-heuristic", lost["generation_source"])
+
+    def test_complete_json_records_stable_model_call_artifact(self):
+        records = []
+        client = OpenAICompatibleClient(
+            LLMConfig(base_url="https://example.test", model="demo", api_key="secret", enabled=True),
+            model_call_recorder=records.append,
+        )
+        payload = {
+            "choices": [{"message": {"content": '{"requirements": []}'}}],
+            "usage": {"prompt_tokens": 12, "completion_tokens": 5},
+        }
+        context = {"run_id": "RUN-LLM-1", "node_id": "PROPOSAL_REVIEW", "role": "产品经理"}
+        with patch("backend.llm.urlopen", return_value=FakeResponse(payload)):
+            first = client.complete_json(system="system", user="user", context=context)
+            second = client.complete_json(system="system", user="user", context=context)
+        self.assertEqual(first, second)
+        self.assertEqual(2, len(records))
+        self.assertEqual(records[0]["input_hash"], records[1]["input_hash"])
+        self.assertEqual(records[0]["output_hash"], records[1]["output_hash"])
+        self.assertEqual(canonical_hash({"system": "system", "user": "user"}), records[0]["input_hash"])
+        self.assertEqual(canonical_hash(first), records[0]["output_hash"])
+        self.assertEqual({"input_tokens": 12, "output_tokens": 5}, records[0]["usage"])
+        self.assertGreaterEqual(records[0]["latency_ms"], 0)
+        self.assertEqual("success", records[0]["status"])
+        self.assertEqual("RUN-LLM-1", records[0]["run_id"])
+
+    def test_failed_call_is_recorded_and_original_exception_reraised(self):
+        records = []
+        client = OpenAICompatibleClient(
+            LLMConfig(enabled=False),
+            model_call_recorder=records.append,
+        )
+        with self.assertRaisesRegex(AgentExecutionError, "未启用或缺少 API Key"):
+            client.complete_json(system="system", user="user", context={"run_id": "RUN-LLM-2"})
+        self.assertEqual(1, len(records))
+        self.assertEqual("failed", records[0]["status"])
+        self.assertEqual("AgentExecutionError", records[0]["error_code"])
+        self.assertIsNone(records[0]["output_hash"])
+        self.assertRegex(records[0]["input_hash"], r"^[0-9a-f]{64}$")
 
 
 if __name__ == "__main__":

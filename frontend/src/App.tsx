@@ -29,6 +29,9 @@ import {
   confirmDiscussionByConsensus,
   createDiscussionRun,
   getDesignSpec,
+  getDiscussionRun,
+  listMessages,
+  type ConversationMessage,
   type DiscussionRun,
 } from './api/workbenchApi';
 import { useTaskRun } from './hooks/useTaskRun';
@@ -111,6 +114,7 @@ function App() {
   const [discussionBusy, setDiscussionBusy] = useState(false);
   const [discussionRunId, setDiscussionRunId] = useState('');
   const [chatDraft, setChatDraft] = useState('');
+  const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [workbenchError, setWorkbenchError] = useState('');
 
   // 设计规格查看
@@ -155,6 +159,49 @@ function App() {
       })
       .catch(() => setLlmConfig(null));
   }, [apiBase]);
+
+  // 讨论阶段与消息都读取真实接口；接口尚未合入时保留空态，不生成前端假记录。
+  useEffect(() => {
+    if (!discussionRunId.trim()) return undefined;
+    let cancelled = false;
+    const refresh = () => {
+      void getDiscussionRun(apiBase, discussionRunId.trim())
+        .then((data) => { if (!cancelled) setDiscussion(data.run); })
+        .catch(() => { /* 保留最近一次成功快照，按钮操作会显示具体错误。 */ });
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 3000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [apiBase, discussionRunId]);
+
+  const refreshMessages = useCallback(async () => {
+    if (!discussionRunId.trim()) return;
+    try {
+      const data = await listMessages(apiBase, discussionRunId.trim());
+      setMessages(data.messages ?? []);
+    } catch {
+      setMessages([]);
+    }
+  }, [apiBase, discussionRunId]);
+
+  useEffect(() => {
+    if (!discussionRunId.trim()) return undefined;
+    const controller = new AbortController();
+    void listMessages(apiBase, discussionRunId.trim(), controller.signal)
+      .then((data) => { if (!controller.signal.aborted) setMessages(data.messages ?? []); })
+      .catch(() => { if (!controller.signal.aborted) setMessages([]); });
+    return () => controller.abort();
+  }, [apiBase, discussionRunId]);
+
+  const hasR1 = Boolean(discussion?.blackboard?.r1);
+  useEffect(() => {
+    if (!discussionRunId || !hasR1) return;
+    let cancelled = false;
+    void getDesignSpec(apiBase, discussionRunId)
+      .then((data) => { if (!cancelled) setDesignSpec(data.design_spec); })
+      .catch(() => { if (!cancelled) setDesignSpec(null); });
+    return () => { cancelled = true; };
+  }, [apiBase, discussionRunId, hasR1]);
 
   const stats = useMemo(() => {
     const done = tasks.filter((task) => task.status === 'SUCCEEDED').length;
@@ -271,12 +318,13 @@ function App() {
     try {
       const advanced = await advanceDiscussion(apiBase, discussion.run_id);
       setDiscussion(advanced.run);
+      await refreshMessages();
     } catch (caught) {
       setWorkbenchError(caught instanceof Error ? caught.message : String(caught));
     } finally {
       setDiscussionBusy(false);
     }
-  }, [apiBase, discussion]);
+  }, [apiBase, discussion, refreshMessages]);
 
   /** agent 角色互相确认 → 发布 R1。前端不勾选，只触发一次确认指令。 */
   const handleConfirmDiscussion = useCallback(async () => {
@@ -608,6 +656,30 @@ function App() {
                         <dt>观点 / 异议</dt><dd>{discussion ? `${discussion.blackboard?.claims?.length ?? 0} / ${discussion.blackboard?.objections?.length ?? 0}` : '—'}</dd>
                       </dl>
                     </section>
+                    <section className="card card-pad" aria-label="最近插话">
+                      <div className="card-head" style={{ marginBottom: 8 }}>
+                        <h3>最近插话</h3>
+                        <span className="badge neutral">{messages.length} 条</span>
+                      </div>
+                      <p className="muted">已收到，将在阶段边界应用；不会因等待用户而暂停讨论。</p>
+                      {messages.length === 0 ? (
+                        <p className="empty-state">暂无插话记录</p>
+                      ) : (
+                        <ul className="plain-list">
+                          {messages.slice(-5).reverse().map((message) => (
+                            <li key={message.message_id} style={{ marginBottom: 10 }}>
+                              <div>{message.content}</div>
+                              <small className="muted">{message.created_at}</small>
+                              <div>
+                                <span className={`badge ${message.consumed_at ? 'ready' : 'neutral'}`}>
+                                  {message.consumed_at ? `已应用于 ${message.applied_to || '当前阶段'}` : '待下一阶段边界应用'}
+                                </span>
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </section>
                     <section className="card card-pad">
                       <div className="card-head" style={{ marginBottom: 8 }}>
                         <h3>由已有讨论结果创建任务运行</h3>
@@ -639,6 +711,7 @@ function App() {
             <div className="page">
               <RoundTableView
                 discussion={discussion}
+                designSpec={designSpec}
                 chatDraft={chatDraft}
                 onChatDraftChange={setChatDraft}
                 onOpenRequirements={() => setStage('requirements')}

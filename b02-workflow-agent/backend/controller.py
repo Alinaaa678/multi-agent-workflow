@@ -59,6 +59,8 @@ class DiscussionController:
             },
             "latest_consensus": None, "failure": None,
         }
+        # 模型调用工件需要能追溯到讨论运行；该元数据不参与业务决策。
+        run["blackboard"]["run_id"] = run["run_id"]
         self._record(run, "RUN_CREATED", {"scenario": scenario, "max_rounds": max_rounds})
         return run
 

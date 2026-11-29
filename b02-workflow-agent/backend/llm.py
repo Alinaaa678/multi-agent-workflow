@@ -10,10 +10,20 @@ from __future__ import annotations
 
 import json
 import os
+import sys
+import time
 from dataclasses import dataclass, replace
-from typing import Any
+from pathlib import Path
+from typing import Any, Callable
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+from uuid import uuid4
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from workflow_runtime.canonical import canonical_hash
 
 from .errors import AgentExecutionError
 
@@ -65,8 +75,17 @@ class LLMConfig:
 class OpenAICompatibleClient:
     """Small synchronous client for structured JSON generation."""
 
-    def __init__(self, config: LLMConfig | None = None):
+    def __init__(
+        self,
+        config: LLMConfig | None = None,
+        model_call_recorder: Callable[[dict[str, Any]], Any] | None = None,
+    ):
         self.config = config or LLMConfig.from_env()
+        self.model_call_recorder = model_call_recorder
+
+    def set_model_call_recorder(self, recorder: Callable[[dict[str, Any]], Any] | None) -> None:
+        """由 E-2 装配持久化钩子，不改变模型客户端的调用签名与返回契约。"""
+        self.model_call_recorder = recorder
 
     def configure(self, **changes: Any) -> LLMConfig:
         allowed = {"base_url", "model", "api_key", "timeout_seconds", "enabled"}
@@ -88,50 +107,130 @@ class OpenAICompatibleClient:
     def enabled(self) -> bool:
         return bool(self.config.enabled and self.config.api_key and self.config.base_url and self.config.model)
 
-    def complete_json(self, *, system: str, user: str) -> dict[str, Any]:
-        if not self.enabled():
-            raise AgentExecutionError("大模型 API 未启用或缺少 API Key。")
-        payload = {
+    def _record_model_call(
+        self,
+        *,
+        context: dict[str, Any],
+        input_hash: str,
+        output_hash: str | None,
+        usage: dict[str, int] | None,
+        started: float,
+        status: str,
+        error: Exception | None = None,
+    ) -> None:
+        call = {
+            "call_id": f"CALL-{uuid4().hex}",
+            "run_id": str(context.get("run_id") or "unknown"),
+            "attempt_id": context.get("attempt_id"),
+            "node_id": str(context.get("node_id") or context.get("node") or context.get("stage") or "unknown"),
+            "role": str(context.get("role") or "unknown"),
+            "provider": "OpenAI-compatible",
             "model": self.config.model,
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            "temperature": 0.2,
-            "max_tokens": 1800,
-            "response_format": {"type": "json_object"},
+            "input_hash": input_hash,
+            "output_hash": output_hash,
+            "usage": usage,
+            "latency_ms": max(0, round((time.perf_counter() - started) * 1000)),
+            "status": status,
+            "error_code": type(error).__name__ if error is not None else None,
         }
-        request = Request(
-            f"{self.config.base_url}/chat/completions",
-            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-            headers={
-                "Authorization": f"Bearer {self.config.api_key}",
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-            },
-            method="POST",
-        )
+        recorder = self.model_call_recorder
+        if recorder is None:
+            try:
+                from b03_implementation.observation import record_model_call as recorder  # type: ignore[import-not-found,no-redef]
+            except (ImportError, AttributeError):
+                # E-2 未合入时只保留埋点钩子；不伪造持久化成功。
+                return
         try:
-            with urlopen(request, timeout=self.config.timeout_seconds) as response:
-                body = json.loads(response.read().decode("utf-8"))
-        except HTTPError as error:
-            detail = error.read().decode("utf-8", errors="replace")[:500]
-            raise AgentExecutionError(f"大模型 API 返回 HTTP {error.code}: {detail}") from error
-        except (URLError, TimeoutError, OSError) as error:
-            raise AgentExecutionError(f"大模型 API 连接失败: {error}") from error
-        except json.JSONDecodeError as error:
-            raise AgentExecutionError("大模型 API 返回的不是合法 JSON。") from error
+            recorder(call)
+        except Exception:
+            # 观测存储故障不得改变模型调用的业务返回值或原异常。
+            return
 
+    @staticmethod
+    def _usage(body: dict[str, Any]) -> dict[str, int] | None:
+        usage = body.get("usage")
+        if not isinstance(usage, dict):
+            return None
+        return {
+            "input_tokens": int(usage.get("input_tokens", usage.get("prompt_tokens", 0)) or 0),
+            "output_tokens": int(usage.get("output_tokens", usage.get("completion_tokens", 0)) or 0),
+        }
+
+    def complete_json(
+        self,
+        *,
+        system: str,
+        user: str,
+        context: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        started = time.perf_counter()
+        call_context = context or {}
+        input_hash = canonical_hash({"system": system, "user": user})
         try:
-            content = body["choices"][0]["message"]["content"]
-        except (KeyError, IndexError, TypeError) as error:
-            raise AgentExecutionError("大模型 API 响应缺少 choices[0].message.content。") from error
-        if isinstance(content, list):
-            content = "".join(str(part.get("text", "")) if isinstance(part, dict) else str(part) for part in content)
-        text = str(content).strip()
-        if text.startswith("```"):
-            text = text.strip("`").removeprefix("json").strip()
-        try:
-            result = json.loads(text)
-        except json.JSONDecodeError as error:
-            raise AgentExecutionError(f"大模型输出不是合法 JSON: {text[:300]}") from error
-        if not isinstance(result, dict):
-            raise AgentExecutionError("大模型输出必须是 JSON 对象。")
-        return result
+            if not self.enabled():
+                raise AgentExecutionError("大模型 API 未启用或缺少 API Key。")
+            payload = {
+                "model": self.config.model,
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                "temperature": 0.2,
+                "max_tokens": 1800,
+                "response_format": {"type": "json_object"},
+            }
+            request = Request(
+                f"{self.config.base_url}/chat/completions",
+                data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                headers={
+                    "Authorization": f"Bearer {self.config.api_key}",
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                },
+                method="POST",
+            )
+            try:
+                with urlopen(request, timeout=self.config.timeout_seconds) as response:
+                    body = json.loads(response.read().decode("utf-8"))
+            except HTTPError as error:
+                detail = error.read().decode("utf-8", errors="replace")[:500]
+                raise AgentExecutionError(f"大模型 API 返回 HTTP {error.code}: {detail}") from error
+            except (URLError, TimeoutError, OSError) as error:
+                raise AgentExecutionError(f"大模型 API 连接失败: {error}") from error
+            except json.JSONDecodeError as error:
+                raise AgentExecutionError("大模型 API 返回的不是合法 JSON。") from error
+
+            try:
+                content = body["choices"][0]["message"]["content"]
+            except (KeyError, IndexError, TypeError) as error:
+                raise AgentExecutionError("大模型 API 响应缺少 choices[0].message.content。") from error
+            if isinstance(content, list):
+                content = "".join(str(part.get("text", "")) if isinstance(part, dict) else str(part) for part in content)
+            text = str(content).strip()
+            if text.startswith("```"):
+                text = text.strip("`").removeprefix("json").strip()
+            try:
+                result = json.loads(text)
+            except json.JSONDecodeError as error:
+                raise AgentExecutionError(f"大模型输出不是合法 JSON: {text[:300]}") from error
+            if not isinstance(result, dict):
+                raise AgentExecutionError("大模型输出必须是 JSON 对象。")
+            self._record_model_call(
+                context=call_context,
+                input_hash=input_hash,
+                output_hash=canonical_hash(result),
+                usage=self._usage(body),
+                started=started,
+                status="success",
+            )
+            return result
+        except Exception as error:
+            message = str(error).lower()
+            status = "budget_exhausted" if any(token in message for token in ("budget", "预算", "max_tokens")) else "failed"
+            self._record_model_call(
+                context=call_context,
+                input_hash=input_hash,
+                output_hash=None,
+                usage=None,
+                started=started,
+                status=status,
+                error=error,
+            )
+            raise
