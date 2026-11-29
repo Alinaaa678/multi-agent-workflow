@@ -7,8 +7,9 @@
  *  3. 切换到「失败」模拟运行后出现 BLOCKED 节点与阻塞原因。
  *  4. 点击节点后详情面板展示输入/输出/依赖/验收/测试/日志/提交/缺陷。
  *  5. 切换到「真实接口」且后端不可达时显示错误，且不展示模拟数据。
+ *  6. C-1a：拖动后重渲染位置保留、拖线新增依赖、草稿徽标出现。
  *
- * 运行：node tests/ui_smoke.mjs [http://127.0.0.1:4321]
+ * 运行：node tests/ui_smoke.mjs [http://127.0.0.1:4321] [--layout-only]
  */
 
 import { spawn } from 'node:child_process';
@@ -17,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const BASE = process.argv[2] || 'http://127.0.0.1:4321';
+const LAYOUT_ONLY = process.argv.includes('--layout-only');
 const CHROME_CANDIDATES = [
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
   'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
@@ -138,10 +140,15 @@ async function main() {
 
   try {
     const cdp = await connect();
-    await verifySuccess(cdp);
-    await verifyFailure(cdp);
-    await verifyDetailPanel(cdp);
-    await verifyRealError(cdp);
+    if (LAYOUT_ONLY) {
+      await verifyPlanEditing(cdp);
+    } else {
+      await verifySuccess(cdp);
+      await verifyFailure(cdp);
+      await verifyDetailPanel(cdp);
+      await verifyRealError(cdp);
+      await verifyPlanEditing(cdp);
+    }
     cdp.socket.close();
   } finally {
     child.kill();
@@ -267,6 +274,118 @@ async function verifyRealError(cdp) {
   const nodeCount = await page.evaluate(`document.querySelectorAll('.react-flow__node').length`);
   check(nodeCount === 0, `真实接口失败时不渲染任何（模拟）节点（实际 ${nodeCount}）`);
   check(/无法读取真实任务运行|连接失败/.test(text), '显示真实接口错误提示');
+}
+
+async function dragPointer(page, from, to) {
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', clickCount: 1 });
+  for (let step = 1; step <= 6; step += 1) {
+    await page.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: from.x + ((to.x - from.x) * step) / 6,
+      y: from.y + ((to.y - from.y) * step) / 6,
+      button: 'left',
+      buttons: 1,
+    });
+  }
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: to.x, y: to.y, button: 'left', clickCount: 1 });
+}
+
+async function verifyPlanEditing(cdp) {
+  console.log('\n[C-1a 计划编辑]');
+  const page = await openPage(cdp, BASE);
+  // DAG 纵向很长，放大无头视口才能把节点与连接点暴露给鼠标事件。
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 3000, height: 3600, deviceScaleFactor: 1, mobile: false });
+  await sleep(600);
+  const first = await page.evaluate(`
+    (() => {
+      const node = document.querySelector('.react-flow__node');
+      if (!node) return null;
+      const rect = node.getBoundingClientRect();
+      return { id: node.getAttribute('data-id'), x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, transform: node.style.transform };
+    })()
+  `);
+  check(Boolean(first && first.id), '取得首个任务节点');
+
+  await dragPointer(page, first, { x: first.x + 90, y: first.y + 55 });
+  await sleep(400);
+  const afterDrag = await page.evaluate(`
+    (() => {
+      const node = document.querySelector('.react-flow__node[data-id="${first.id}"]');
+      return node ? node.style.transform : null;
+    })()
+  `);
+  check(Boolean(afterDrag) && afterDrag !== first.transform, `拖动改变节点位置（${first.transform} → ${afterDrag}）`);
+
+  await page.evaluate(`
+    (() => {
+      const other = Array.from(document.querySelectorAll('.react-flow__node')).find((node) => node.getAttribute('data-id') !== '${first.id}');
+      other?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    })()
+  `);
+  await sleep(500);
+  const afterRerender = await page.evaluate(`
+    (() => {
+      const node = document.querySelector('.react-flow__node[data-id="${first.id}"]');
+      return node ? node.style.transform : null;
+    })()
+  `);
+  check(afterRerender === afterDrag, '切换选中后拖动位置保留');
+  const saved = await page.evaluate(`Object.keys(localStorage).some((key) => key.startsWith('dag-layout:'))`);
+  check(saved, '布局写入 localStorage');
+
+  const pair = await page.evaluate(`
+    (() => {
+      const nodes = Array.from(document.querySelectorAll('.react-flow__node')).map((node) => node.getAttribute('data-id'));
+      const adj = {};
+      Array.from(document.querySelectorAll('.react-flow__edge')).forEach((edge) => {
+        const match = (edge.getAttribute('data-id') || '').match(/reactflow__edge-([^-]+)-([^-]+)/);
+        if (match) (adj[match[1]] ||= []).push(match[2]);
+      });
+      const reach = (start) => {
+        const seen = new Set(); const stack = [start];
+        while (stack.length) {
+          const id = stack.pop();
+          if (seen.has(id)) continue;
+          seen.add(id);
+          (adj[id] || []).forEach((next) => stack.push(next));
+        }
+        return seen;
+      };
+      for (const source of nodes) {
+        for (const target of nodes) {
+          if (source !== target && !reach(target).has(source) && !(adj[source] || []).includes(target)) return { source, target };
+        }
+      }
+      return null;
+    })()
+  `);
+  check(Boolean(pair), '找到可安全连线的任务对');
+  if (pair) {
+    const edgesBefore = await page.evaluate(`document.querySelectorAll('.react-flow__edge').length`);
+    const handles = await page.evaluate(`
+      (() => {
+        const rect = (selector) => {
+          const element = document.querySelector(selector);
+          if (!element) return null;
+          const box = element.getBoundingClientRect();
+          return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+        };
+        return {
+          from: rect('.react-flow__node[data-id="${pair.source}"] .react-flow__handle-right'),
+          to: rect('.react-flow__node[data-id="${pair.target}"] .react-flow__handle-left'),
+        };
+      })()
+    `);
+    check(Boolean(handles.from && handles.to), `取得 ${pair.source} → ${pair.target} 的连接点`);
+    if (handles.from && handles.to) {
+      await dragPointer(page, handles.from, handles.to);
+      await sleep(600);
+      const edgesAfter = await page.evaluate(`document.querySelectorAll('.react-flow__edge').length`);
+      check(edgesAfter === edgesBefore + 1, `连线后边数 +1（${edgesBefore} → ${edgesAfter}）`);
+      const text = await page.evaluate('document.body.innerText');
+      check(text.includes('有未保存的修改'), '出现未保存修改徽标');
+    }
+  }
 }
 
 try {

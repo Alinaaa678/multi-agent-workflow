@@ -65,6 +65,7 @@ function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
   const [planView, setPlanView] = useState<'dag' | 'timeline'>('dag');
+  const [draftTasks, setDraftTasks] = useState<Task[] | null>(null);
 
   // 模拟数据源：选择由真实编排器跑出的历史运行
   const runs = useMemo(() => listSimulationRuns(), []);
@@ -107,6 +108,15 @@ function App() {
     [isReal, real.meta, simulation],
   );
   const selectedTask = tasks.find((task) => task.task_id === selectedId) ?? null;
+  const dirtyCount = useMemo(() => {
+    if (!draftTasks) return 0;
+    const shape = (task: Task) => JSON.stringify([task.goal, task.depends_on]);
+    const base = new Map(tasks.map((task) => [task.task_id, shape(task)]));
+    const changed = draftTasks.filter((task) => base.get(task.task_id) !== shape(task)).length;
+    return changed + tasks.filter((task) => !draftTasks.some((draft) => draft.task_id === task.task_id)).length;
+  }, [draftTasks, tasks]);
+
+
   const reportLogs = eventLogs(isReal ? real.events : simulation?.events ?? []);
   const reportAcks: AckEntry[] = [];
 
@@ -134,17 +144,20 @@ function App() {
   const selectRun = useCallback((key: string) => {
     setSimRunKey(key);
     setSelectedId(null);
+    setDraftTasks(null);
   }, []);
 
   const switchSource = useCallback((next: DataSource) => {
     setSource(next);
     setSelectedId(null);
+    setDraftTasks(null);
   }, []);
 
   const handleLoadRun = useCallback(() => {
     setSubmittedRunId(runIdInput.trim());
     setSource('real');
     setSelectedId(null);
+    setDraftTasks(null);
   }, [runIdInput]);
 
   const handleCreateFromSpec = useCallback(async () => {
@@ -155,6 +168,7 @@ function App() {
       setSubmittedRunId(created.run.run_id);
       setSource('real');
       setSelectedId(null);
+      setDraftTasks(null);
     } catch (caught) {
       window.alert(caught instanceof Error ? caught.message : String(caught));
     } finally {
@@ -215,6 +229,7 @@ function App() {
       setSubmittedRunId(created.run.run_id);
       setSource('real');
       setSelectedId(null);
+      setDraftTasks(null);
     } catch (caught) {
       setDiscussionError(caught instanceof Error ? caught.message : String(caught));
     } finally {
@@ -481,6 +496,8 @@ function App() {
               <button className={planView === 'dag' ? 'active' : ''} onClick={() => setPlanView('dag')}>依赖 DAG</button>
               <button className={planView === 'timeline' ? 'active' : ''} onClick={() => setPlanView('timeline')}>甘特排期</button>
               <span>{tasks.length} 个任务 · {new Set(tasks.flatMap((task) => task.depends_on)).size} 条依赖引用</span>
+              {dirtyCount > 0 && <span className="draft-badge" style={{ color: '#b45309', fontWeight: 600 }}>有未保存的修改 ({dirtyCount})</span>}
+              <button type="button" disabled title="C-1b 后可用" onClick={() => undefined}>保存为新版本（C-1b 后可用）</button>
             </div>
             {planView === 'dag' && <div className="legend">
               <strong>状态图例：</strong>
@@ -501,8 +518,11 @@ function App() {
                 </div>
               ) : planView === 'dag' ? (
                 <TaskGraph
+                  key={isReal ? `real:${submittedRunId}` : `sim:${simRunKey}`}
                   tasks={tasks}
+                  runId={meta?.run_id}
                   selectedId={selectedId}
+                  onDraftChange={setDraftTasks}
                   onNodeClick={(task) => {
                     setSelectedId(task.task_id);
                     setPanelOpen(true);

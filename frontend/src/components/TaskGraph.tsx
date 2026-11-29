@@ -1,6 +1,7 @@
-import { ReactFlow, Background, Controls, MiniMap, useNodesState, useEdgesState } from '@xyflow/react';
+import { addEdge, ReactFlow, Background, Controls, MiniMap, useNodesState, useEdgesState } from '@xyflow/react';
+import type { Connection, Edge } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { statusColors } from '../constants/status';
 import { layoutTasks } from '../layout/dagreLayout';
 import type { Task, TaskStatus } from '../types/task';
@@ -10,48 +11,255 @@ const nodeTypes = { taskNode: TaskNode };
 
 interface Props {
   tasks: Task[];
+  runId?: string;
   selectedId?: string | null;
   onNodeClick?: (task: Task) => void;
+  /** C-1a：编辑只改本地 draft，不发送请求；回写由 C-1b 负责。 */
+  onDraftChange?: (draft: Task[]) => void;
 }
 
-export function TaskGraph({ tasks, selectedId, onNodeClick }: Props) {
-  const { nodes: layoutedNodes, edges: layoutedEdges } = useMemo(() => layoutTasks(tasks), [tasks]);
-  const [nodes, setNodes, onNodesChange] = useNodesState(layoutedNodes);
-  const [edges, setEdges, onEdgesChange] = useEdgesState(layoutedEdges);
+interface SavedPosition {
+  id: string;
+  position: { x: number; y: number };
+}
+
+function layoutKey(runId?: string): string {
+  return `dag-layout:${runId || 'default'}`;
+}
+
+function readPositions(runId?: string): Map<string, SavedPosition['position']> {
+  try {
+    const raw = localStorage.getItem(layoutKey(runId));
+    const parsed: SavedPosition[] = raw ? JSON.parse(raw) : [];
+    return new Map(parsed.filter((item) => item && item.id && item.position).map((item) => [item.id, item.position]));
+  } catch {
+    return new Map();
+  }
+}
+
+/** 加入 source → target 后是否形成环（含自连）。 */
+function wouldCycle(tasks: Task[], source: string, target: string): boolean {
+  if (source === target) return true;
+  const downstream = new Map<string, string[]>();
+  tasks.forEach((task) => {
+    (task.depends_on || []).forEach((dep) => {
+      downstream.set(dep, [...(downstream.get(dep) || []), task.task_id]);
+    });
+  });
+  const stack = [target];
+  const seen = new Set<string>();
+  while (stack.length) {
+    const id = stack.pop() as string;
+    if (id === source) return true;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    stack.push(...(downstream.get(id) || []));
+  }
+  return false;
+}
+
+function nextTaskId(tasks: Task[]): string {
+  const used = new Set(tasks.map((task) => task.task_id));
+  let index = tasks.length + 1;
+  while (used.has(`T${index}`)) index += 1;
+  return `T${index}`;
+}
+
+export function TaskGraph({ tasks, runId, selectedId, onNodeClick, onDraftChange }: Props) {
+  const [draft, setDraft] = useState<Task[]>(tasks);
+  const [toast, setToast] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [newGoal, setNewGoal] = useState('');
+  const [newDeps, setNewDeps] = useState('');
+  const [contextMenu, setContextMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const draftRef = useRef(draft);
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
 
   useEffect(() => {
-    setNodes(layoutedNodes.map((n) => ({ ...n, selected: n.id === selectedId })));
-    setEdges(layoutedEdges);
-  }, [layoutedNodes, layoutedEdges, selectedId, setNodes, setEdges]);
+    if (!toast) return undefined;
+    const timer = window.setTimeout(() => setToast(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const draftSignature = draft.map((task) => task.task_id).sort().join(',');
+  // 只在任务 id 集合变化时重算布局：拖动、选中、连线都不能覆盖用户位置。
+  // oxlint-disable-next-line react-hooks/exhaustive-deps
+  const { nodes: layoutedNodes } = useMemo(() => layoutTasks(draft), [draftSignature]);
+  const derivedEdges = useMemo<Edge[]>(
+    () => draft.flatMap((task) => (task.depends_on || [])
+      .filter((dep) => draft.some((item) => item.task_id === dep))
+      .map((dep) => ({ id: `${dep}-${task.task_id}`, source: dep, target: task.task_id, type: 'smoothstep' }))),
+    [draft],
+  );
+
+  const [nodes, setNodes, onNodesChange] = useNodesState(layoutedNodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState(derivedEdges);
+
+  useEffect(() => {
+    const saved = readPositions(runId);
+    setNodes((previous) => {
+      const oldPositions = new Map(previous.map((node) => [node.id, node.position]));
+      return layoutedNodes.map((node) => {
+        const task = draft.find((item) => item.task_id === node.id) || (node.data as { task: Task }).task;
+        return {
+          ...node,
+          position: saved.get(node.id) || oldPositions.get(node.id) || node.position,
+          selected: node.id === selectedId,
+          data: { ...node.data, task },
+        };
+      });
+    });
+  }, [layoutedNodes, draft, selectedId, runId, setNodes]);
+
+  useEffect(() => {
+    setEdges(derivedEdges);
+  }, [derivedEdges, setEdges]);
+
+  const commit = useCallback((next: Task[]) => {
+    setDraft(next);
+    onDraftChange?.(next);
+  }, [onDraftChange]);
+
+  const savePositions = useCallback((dragged?: { id: string; position: { x: number; y: number } }) => {
+    const payload: SavedPosition[] = nodes.map((node) => ({
+      id: node.id,
+      position: node.id === dragged?.id ? dragged.position : node.position,
+    }));
+    try {
+      localStorage.setItem(layoutKey(runId), JSON.stringify(payload));
+    } catch {
+      setToast('浏览器存储不可用，本次拖动仅在当前页面有效');
+    }
+  }, [nodes, runId]);
+
+  const onConnect = useCallback((connection: Connection) => {
+    const source = connection.source;
+    const target = connection.target;
+    if (!source || !target) return;
+    if (wouldCycle(draftRef.current, source, target)) {
+      setToast(source === target ? '不能连接自身' : '会形成环，已拒绝该连线');
+      return;
+    }
+    const next = draftRef.current.map((task) => task.task_id === target
+      ? { ...task, depends_on: [...(task.depends_on || []), source] }
+      : task);
+    commit(next);
+    setEdges((current) => addEdge({ ...connection, type: 'smoothstep' }, current));
+  }, [commit, setEdges]);
+
+  const deleteTask = useCallback((id: string) => {
+    const downstream = draftRef.current.filter((task) => (task.depends_on || []).includes(id));
+    if (downstream.length) {
+      setToast(`请先断开下游依赖：${downstream.map((task) => task.task_id).join('、')}`);
+      return;
+    }
+    commit(draftRef.current.filter((task) => task.task_id !== id));
+    setContextMenu(null);
+    setToast(`已删除任务 ${id}`);
+  }, [commit]);
+
+  const createTask = useCallback(() => {
+    const id = nextTaskId(draftRef.current);
+    if (!newGoal.trim()) {
+      setToast('请填写任务目标');
+      return;
+    }
+    const deps = newDeps.split(/[,，\s]+/).map((item) => item.trim()).filter(Boolean);
+    const missing = deps.find((dep) => !draftRef.current.some((task) => task.task_id === dep));
+    if (missing) {
+      setToast(`依赖任务不存在：${missing}`);
+      return;
+    }
+    const template = draftRef.current[0];
+    const task: Task = {
+      ...(template || {} as Task),
+      task_id: id,
+      goal: newGoal.trim(),
+      depends_on: deps,
+      status: 'PENDING',
+      assignee: template?.assignee || '未分配',
+      spec_version: template?.spec_version || '',
+      contract_version: template?.contract_version || '',
+      input_snapshot: template?.input_snapshot || '',
+      attempt_id: 0,
+      retry_count: 0,
+      write_scope: [],
+      outputs: [],
+      evidence: [],
+      objections: [],
+      attempts: [],
+    };
+    commit([...draftRef.current, task]);
+    setNewGoal('');
+    setNewDeps('');
+    setAdding(false);
+    setToast(`已新增任务 ${id}`);
+  }, [commit, newDeps, newGoal]);
 
   return (
-    <div style={{ width: '100%', height: '100%' }}>
-      <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
-        nodeTypes={nodeTypes}
-        fitView
-        fitViewOptions={{ padding: 0.15 }}
-        proOptions={{ hideAttribution: true }}
-        onNodeClick={(_, node) => {
-          const clicked = tasks.find((t) => t.task_id === node.id);
-          if (clicked && onNodeClick) onNodeClick(clicked);
-        }}
-      >
-        <Background gap={18} size={1} color="#e2e8f0" />
-        <Controls showInteractive={false} />
-        <MiniMap
-          pannable
-          zoomable
-          nodeColor={(n) => {
-            const status = (n.data as { task?: { status?: TaskStatus } })?.task?.status;
-            return status ? statusColors[status] : '#cbd5e1';
+    <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', position: 'relative' }}>
+      <div className="plan-edit-toolbar" style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '4px 8px', flexWrap: 'wrap' }}>
+        <button type="button" onClick={() => setAdding((value) => !value)}>{adding ? '取消' : '新增任务'}</button>
+        <button type="button" disabled={!selectedId} onClick={() => selectedId && deleteTask(selectedId)}>删除选中</button>
+        <span style={{ fontSize: 12, color: '#64748b' }}>拖动节点保存位置 · 从右侧连接点拖到左侧建立依赖 · 右键删除</span>
+        {adding && (
+          <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+            <input value={newGoal} onChange={(event) => setNewGoal(event.target.value)} placeholder="任务目标" aria-label="新任务目标" />
+            <input value={newDeps} onChange={(event) => setNewDeps(event.target.value)} placeholder="依赖（逗号分隔）" aria-label="新任务依赖" style={{ width: 140 }} />
+            <button type="button" onClick={createTask}>确认新增</button>
+          </span>
+        )}
+      </div>
+      <div style={{ flex: 1, minHeight: 0 }}>
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onEdgesDelete={(removed) => {
+            const removedIds = new Set(removed.map((edge) => edge.id));
+            commit(draftRef.current.map((task) => ({
+              ...task,
+              depends_on: (task.depends_on || []).filter((dep) => !removedIds.has(`${dep}-${task.task_id}`)),
+            })));
           }}
-          style={{ background: '#f8fafc', border: '1px solid #e2e8f0' }}
-        />
-      </ReactFlow>
+          onConnect={onConnect}
+          onNodeDragStop={(_, node) => savePositions(node)}
+          onNodeContextMenu={(event, node) => {
+            event.preventDefault();
+            setContextMenu({ id: node.id, x: event.clientX, y: event.clientY });
+          }}
+          onPaneClick={() => setContextMenu(null)}
+          nodeTypes={nodeTypes}
+          fitView
+          fitViewOptions={{ padding: 0.15 }}
+          proOptions={{ hideAttribution: true }}
+          onNodeClick={(_, node) => {
+            const clicked = draft.find((t) => t.task_id === node.id);
+            if (clicked && onNodeClick) onNodeClick(clicked);
+          }}
+        >
+          <Background gap={18} size={1} color="#e2e8f0" />
+          <Controls showInteractive={false} />
+          <MiniMap
+            pannable
+            zoomable
+            nodeColor={(node) => {
+              const status = (node.data as { task?: { status?: TaskStatus } })?.task?.status;
+              return status ? statusColors[status] : '#cbd5e1';
+            }}
+            style={{ background: '#f8fafc', border: '1px solid #e2e8f0' }}
+          />
+        </ReactFlow>
+      </div>
+      {contextMenu && (
+        <div className="plan-context-menu" style={{ position: 'fixed', left: contextMenu.x, top: contextMenu.y, zIndex: 20, background: '#fff', border: '1px solid #e2e8f0', borderRadius: 6, padding: 4, boxShadow: '0 4px 16px rgba(15,23,42,.16)' }}>
+          <button type="button" onClick={() => deleteTask(contextMenu.id)}>删除 {contextMenu.id}</button>
+        </div>
+      )}
+      {toast && <div className="plan-edit-toast" role="status" style={{ position: 'absolute', left: '50%', bottom: 12, transform: 'translateX(-50%)', zIndex: 30, background: '#1e293b', color: '#fff', borderRadius: 6, padding: '6px 12px', fontSize: 12 }}>{toast}</div>}
     </div>
   );
 }
