@@ -163,7 +163,8 @@ class ControllerTests(unittest.TestCase):
             "PROPOSAL_REVIEW",
             [event["after"]["stage"] for event in run["events"]],
         )
-        self.assertIsNone(run["blackboard"]["r1"])
+        self.assertIsNotNone(run["blackboard"]["r1"])
+        self.assertEqual("CONFIRMED", run["blackboard"]["r1"]["status"])
 
     def test_minimal_mode_completes_within_three_steps(self):
         run = self.controller.create_run("构建极简模式演示", mode="minimal")
@@ -176,7 +177,8 @@ class ControllerTests(unittest.TestCase):
             ["CRITIQUE", "EVALUATE", "PROPOSAL_REVIEW", "HUMAN_CONFIRMATION"],
             skipped_event["payload"]["skipped"],
         )
-        self.assertIsNone(run["blackboard"]["r1"])
+        self.assertIsNotNone(run["blackboard"]["r1"])
+        self.assertEqual("CONFIRMED", run["blackboard"]["r1"]["status"])
         self.assertTrue(self.controller.replay(run["run_id"])["passed"])
 
     @staticmethod

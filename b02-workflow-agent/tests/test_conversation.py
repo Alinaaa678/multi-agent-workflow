@@ -47,7 +47,8 @@ class ConversationBoundaryTests(unittest.TestCase):
         stored = self.controller.list_messages(run["run_id"])
         self.assertEqual(1, len(stored))
         self.assertIsNotNone(stored[0]["consumed_at"])
-        self.assertEqual("INTAKE", stored[0]["applied_to"])
+        self.assertTrue(stored[0]["applied_to"].startswith("BL-"))
+        self.assertEqual(stored[0]["applied_to"], run["blackboard"]["decisions"][-1]["applied_to"])
         self.assertIn("请优先覆盖失败路径。", run["blackboard"]["user_context"])
         self.assertTrue(any(
             item.get("source_message_id") == message["message_id"]
