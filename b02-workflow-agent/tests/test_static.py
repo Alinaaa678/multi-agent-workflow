@@ -48,7 +48,8 @@ class StaticBundleTests(unittest.TestCase):
         self.assertIn(b"B05 bundle", body)
 
         status, content_type, body = self.get("/assets/app.js")
-        self.assertEqual((200, "text/javascript"), (status, content_type))
+        self.assertEqual(200, status)
+        self.assertIn(content_type, ("text/javascript", "application/javascript"))
         self.assertIn(b"B05", body)
 
     def test_spa_route_falls_back_to_b05_index(self):

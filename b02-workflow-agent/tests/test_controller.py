@@ -8,9 +8,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from backend.adapters import LocalAgentGateway, MEMBERS, ROLES
+from backend.adapters import ROLES, LocalAgentGateway, RequirementGateway
 from backend.controller import DiscussionController
-from backend.errors import InvalidTransition
+from backend.errors import InvalidTransition, WorkflowError
 from backend.exporter import export_run
 from backend.store import BlackboardStore
 
@@ -27,27 +27,22 @@ class ControllerTests(unittest.TestCase):
     def create(self, scenario="normal", max_rounds=2):
         return self.controller.create_run("构建一个可验证的通用产品协作流程", "首期不收集敏感信息", scenario, max_rounds)
 
-    def test_normal_flow_stops_at_six_person_gate_then_publishes_r1(self):
+    def test_normal_flow_publishes_r1_without_human_gate(self):
         run = self.create()
-        with self.assertRaises(InvalidTransition):
-            self.controller.confirm_requirements(run["run_id"], list(MEMBERS))
-        run = self.controller.run_until_control_point(run["run_id"])
-        self.assertEqual("HUMAN_CONFIRMATION", run["stage"])
-        self.assertEqual("WAITING_HUMAN", run["status"])
-        self.assertEqual(2, run["round"])
+        seen_statuses = []
+        for _ in range(20):
+            run = self.controller.run_until_control_point(run["run_id"])
+            seen_statuses.append(run["status"])
+            if run["status"] in ("COMPLETED", "STOPPED", "BLOCKED"):
+                break
+        self.assertNotIn("WAITING_HUMAN", seen_statuses)
+        self.assertEqual("COMPLETED", run["status"])
+        self.assertEqual("COMPLETED", run["stage"])
         self.assertEqual(4, len(run["blackboard"]["claims"]))
         self.assertEqual(4, len(run["blackboard"]["signoffs"]))
-        self.assertTrue(run["blackboard"]["objections"])
-        self.assertTrue(all(item["status"] == "resolved" for item in run["blackboard"]["objections"]))
-        self.assertIsNone(run["blackboard"]["r1"])
-        with self.assertRaises(InvalidTransition):
-            self.controller.step(run["run_id"])
-        with self.assertRaises(Exception):
-            self.controller.confirm_requirements(run["run_id"], list(MEMBERS[:5]))
-        run = self.controller.confirm_requirements(run["run_id"], list(MEMBERS))
-        self.assertEqual("COMPLETED", run["status"])
         self.assertEqual("R1", run["blackboard"]["r1"]["version"])
-        self.assertEqual(6, len(run["blackboard"]["r1"]["confirmed_by"]))
+        self.assertEqual("CONFIRMED", run["blackboard"]["r1"]["status"])
+        self.assertEqual(list(ROLES), run["blackboard"]["r1"]["confirmed_by"])
         self.assertTrue(self.controller.replay(run["run_id"])["passed"])
 
     def test_independent_divergence_uses_four_isolated_roles(self):
@@ -55,9 +50,9 @@ class ControllerTests(unittest.TestCase):
         calls = []
         original = gateway.independent
 
-        def observe(idea, constraints, scenario):
+        def observe(idea, constraints, scenario, extra_context=None):
             calls.append((idea, constraints, scenario))
-            return original(idea, constraints, scenario)
+            return original(idea, constraints, scenario, extra_context)
 
         gateway.independent = observe
         controller = DiscussionController(self.store, agents=gateway)
@@ -68,21 +63,19 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual({item["role"] for item in run["blackboard"]["claims"]}, set(ROLES))
         self.assertTrue(all("首轮未读取其他角色答案" in item["reason"] for item in run["blackboard"]["claims"]))
 
-    def test_value_conflict_pauses_for_human_decision(self):
+    def test_value_conflict_auto_debates_and_records_tradeoff(self):
         run = self.create("value_conflict")
         run = self.controller.run_until_control_point(run["run_id"])
-        self.assertEqual("EVALUATE", run["stage"])
-        self.assertEqual("WAITING_HUMAN", run["status"])
-        self.assertTrue(run["latest_consensus"]["needs_human"])
-        with self.assertRaises(InvalidTransition):
-            self.controller.step(run["run_id"])
-        run = self.controller.resolve_human_decision(run["run_id"], "团队决定首期优先隐私与可控成本，并保留该取舍理由。")
-        self.assertEqual("READY", run["status"])
-        run = self.controller.run_until_control_point(run["run_id"])
-        self.assertEqual("HUMAN_CONFIRMATION", run["stage"])
+        self.assertNotEqual("WAITING_HUMAN", run["status"])
+        self.assertEqual("COMPLETED", run["status"])
         high = next(item for item in run["blackboard"]["objections"] if item["severity"] == "high")
-        self.assertEqual("resolved", high["status"])
-        self.assertEqual("D001", high["resolution_ref"])
+        self.assertIn(high["status"], ("responded", "resolved"))
+        self.assertIsNotNone(high["resolution_ref"])
+        decisions = run["blackboard"]["decisions"]
+        self.assertTrue(any(item.get("kind") == "tradeoff" for item in decisions))
+        self.assertTrue(any(item.get("decided_by") == "agent:auto" for item in decisions))
+        self.assertIn("AUTO_DEBATE", [event["type"] for event in run["events"]])
+        self.assertTrue(self.controller.replay(run["run_id"])["passed"])
 
     def test_budget_exhaustion_stops_without_fake_consensus(self):
         run = self.create("budget_exhaustion", max_rounds=2)
@@ -94,7 +87,7 @@ class ControllerTests(unittest.TestCase):
         self.assertIn("BUDGET_STOPPED", [event["type"] for event in run["events"]])
         self.assertTrue(self.controller.replay(run["run_id"])["passed"])
         with self.assertRaises(InvalidTransition):
-            self.controller.confirm_requirements(run["run_id"], list(MEMBERS))
+            self.controller.confirm_requirements(run["run_id"])
 
     def test_pause_resume_preserves_checkpoint(self):
         run = self.create()
@@ -119,8 +112,8 @@ class ControllerTests(unittest.TestCase):
 
     def test_invalid_role_output_is_blocked(self):
         class BrokenGateway(LocalAgentGateway):
-            def independent(self, idea, constraints, scenario):
-                return super().independent(idea, constraints, "normal")[:3]
+            def independent(self, idea, constraints, scenario, extra_context=None):
+                return super().independent(idea, constraints, "normal", extra_context)[:3]
 
         controller = DiscussionController(self.store, agents=BrokenGateway())
         run = controller.create_run("任意产品想法")
@@ -146,7 +139,74 @@ class ControllerTests(unittest.TestCase):
         self.assertIn("## 阶段迁移表", report["content"])
         self.assertIn("## 控制伪代码", report["content"])
         self.assertIn("停止、暂停或等待人类均不等于共识通过", report["content"])
-        self.assertNotIn("## 已确认 R1", report["content"])
+        self.assertIn("## 已确认 R1", report["content"])
+
+    def test_create_run_rejects_unknown_mode(self):
+        with self.assertRaises(WorkflowError):
+            self.controller.create_run("构建未知模式演示", mode="turbo")
+
+    def test_full_mode_publishes_r1(self):
+        run = self.controller.create_run("构建完整模式演示", mode="full")
+        run = self.controller.run_until_control_point(run["run_id"])
+        self.assertEqual("full", run["mode"])
+        self.assertEqual("COMPLETED", run["status"])
+        self.assertEqual("CONFIRMED", run["blackboard"]["r1"]["status"])
+        self.assertNotIn("STAGE_SKIPPED", [event["type"] for event in run["events"]])
+
+    def test_simplified_mode_skips_proposal_review(self):
+        run = self.controller.create_run("构建简化模式演示", mode="simplified")
+        run = self.controller.run_until_control_point(run["run_id"])
+        self.assertEqual("COMPLETED", run["status"])
+        skipped_event = next(event for event in run["events"] if event["type"] == "STAGE_SKIPPED")
+        self.assertIn("PROPOSAL_REVIEW", skipped_event["payload"]["skipped"])
+        self.assertNotIn(
+            "PROPOSAL_REVIEW",
+            [event["after"]["stage"] for event in run["events"]],
+        )
+        self.assertIsNone(run["blackboard"]["r1"])
+
+    def test_minimal_mode_completes_within_three_steps(self):
+        run = self.controller.create_run("构建极简模式演示", mode="minimal")
+        for _ in range(3):
+            run = self.controller.step(run["run_id"])
+        self.assertEqual("COMPLETED", run["status"])
+        self.assertEqual("COMPLETED", run["stage"])
+        skipped_event = next(event for event in run["events"] if event["type"] == "STAGE_SKIPPED")
+        self.assertEqual(
+            ["CRITIQUE", "EVALUATE", "PROPOSAL_REVIEW", "HUMAN_CONFIRMATION"],
+            skipped_event["payload"]["skipped"],
+        )
+        self.assertIsNone(run["blackboard"]["r1"])
+        self.assertTrue(self.controller.replay(run["run_id"])["passed"])
+
+    @staticmethod
+    def _r1_draft():
+        return {
+            "requirements": [{"req_id": "R-01", "priority": "must", "acceptance": ["结果可验证"]}],
+            "generation_source": "test",
+            "signoffs": [
+                {"role": role, "stance": "Agree", "reason": "已复核需求与验收条件。"}
+                for role in ROLES
+            ],
+        }
+
+    def test_publish_rejects_missing_role(self):
+        draft = self._r1_draft()
+        draft["signoffs"] = draft["signoffs"][:-1]
+        with self.assertRaises(WorkflowError):
+            RequirementGateway.publish(draft, list(ROLES))
+
+    def test_publish_rejects_disagree(self):
+        draft = self._r1_draft()
+        draft["signoffs"][0]["stance"] = "Disagree"
+        with self.assertRaises(WorkflowError):
+            RequirementGateway.publish(draft, list(ROLES))
+
+    def test_publish_records_roles_in_confirmed_by(self):
+        r1 = RequirementGateway.publish(self._r1_draft(), list(ROLES))
+        self.assertEqual(list(ROLES), r1["confirmed_by"])
+        self.assertEqual("CONFIRMED", r1["status"])
+        self.assertTrue(all(item["status"] == "CONFIRMED" for item in r1["requirements"]))
 
 
 if __name__ == "__main__":

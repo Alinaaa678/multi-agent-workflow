@@ -4,16 +4,13 @@ import argparse
 import json
 import mimetypes
 import re
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-# Windows 上 mimetypes 可能把 .js 映射为 application/javascript；
-# 前端静态资源统一用 text/javascript，避免浏览器与测试解析不一致。
-mimetypes.add_type("text/javascript", ".js")
-
-from .adapters import MEMBERS, RequirementGateway
+from .adapters import ROLES, RequirementGateway
 from .controller import DiscussionController
 from .errors import WorkflowError
 from .exporter import export_run
@@ -23,6 +20,11 @@ from .store import BlackboardStore
 from .task_api import TaskApi
 from .websocket import WorkflowEventHub, WebSocketClient, serve_websocket, websocket_accept
 from .workflow_definition import PSEUDOCODE, STAGES, TRANSITIONS
+
+B03_ROOT = Path(__file__).resolve().parents[2] / "b03"
+if str(B03_ROOT) not in sys.path:
+    sys.path.insert(0, str(B03_ROOT))
+from b03_implementation.conversation import ConversationStore  # noqa: E402
 
 
 class ApplicationService:
@@ -39,10 +41,12 @@ class ApplicationService:
         self.frontend_root = (frontend_root or root.parent / "frontend" / "dist").resolve()
         self.events = WorkflowEventHub()
         self.llm_client = OpenAICompatibleClient()
+        self.conversation = ConversationStore(root / "data" / "conversation.db")
         self.controller = DiscussionController(
             BlackboardStore(root / "data"),
             requirements=RequirementGateway(self.llm_client),
             on_event=self.events.publish,
+            conversation=self.conversation,
         )
         # 任务编排与讨论流程共用同一 HTTP 服务，但状态存于独立的任务库里。
         self.task_api = TaskApi(task_root or (root / "data" / "task-state.db"))
@@ -64,7 +68,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         if origin:
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type, Accept")
             self.send_header("Access-Control-Max-Age", "600")
 
@@ -100,9 +104,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         return parse_qs(urlparse(self.path).query)
 
     def _error(self, error: Exception) -> None:
-        if hasattr(error, "error_body"):
-            self._json({"error": getattr(error, "error_body")}, int(getattr(error, "status")))
-        elif isinstance(error, WorkflowError):
+        if isinstance(error, WorkflowError):
             self._json({"error": str(error)}, error.status)
         elif hasattr(error, "http_status"):
             # B03 领域错误自带 HTTP 映射（VersionConflict=409、NotFound=404 等）。
@@ -122,7 +124,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self._json({"status": "ok", "block": "B02", "role": "WorkflowAgent", "controllers": ["discussion_controller", "task_orchestrator"], "websocket": "/ws/runs/{run_id}", "task_api": service.task_api.describe(), "llm": service.llm_client.config.public()})
                 return
             if path == "/api/workflow":
-                self._json({"stages": STAGES, "transitions": TRANSITIONS, "pseudocode": PSEUDOCODE, "members": MEMBERS})
+                self._json({"stages": STAGES, "transitions": TRANSITIONS, "pseudocode": PSEUDOCODE, "roles": list(ROLES)})
                 return
             if path == "/api/llm/config":
                 self._json({"llm": service.llm_client.config.public()})
@@ -143,6 +145,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return
             if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "replay":
                 self._json({"replay": service.controller.replay(parts[2])})
+                return
+            if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "messages":
+                self._json({"messages": service.controller.list_messages(parts[2])})
                 return
             if self._task_get(parts, query):
                 return
@@ -207,7 +212,13 @@ class RequestHandler(BaseHTTPRequestHandler):
             payload = self._payload()
             controller = self.service.controller
             if path == "/api/runs":
-                run = controller.create_run(str(payload.get("idea") or ""), str(payload.get("constraints") or ""), str(payload.get("scenario") or "normal"), int(payload.get("max_rounds") or 2))
+                run = controller.create_run(
+                    str(payload.get("idea") or ""),
+                    str(payload.get("constraints") or ""),
+                    str(payload.get("scenario") or "normal"),
+                    int(payload.get("max_rounds") or 2),
+                    str(payload.get("mode") or "full"),
+                )
                 self._json({"run": run}, 201)
                 return
             if self._task_post(path, payload):
@@ -215,6 +226,20 @@ class RequestHandler(BaseHTTPRequestHandler):
             parts = path.strip("/").split("/")
             if len(parts) == 4 and parts[:2] == ["api", "runs"]:
                 run_id, action = parts[2], parts[3]
+                if action == "messages":
+                    message = controller.add_message(run_id, str(payload.get("content") or ""))
+                    self._json({"message": message}, 202)
+                    return
+                if action == "roundtable":
+                    message = controller.add_roundtable_message(
+                        run_id,
+                        str(payload.get("action") or ""),
+                        str(payload.get("content") or ""),
+                        payload.get("target_role"),
+                        str(payload.get("role") or "产品经理"),
+                    )
+                    self._json({"message": message}, 202)
+                    return
                 if action == "step":
                     run = controller.step(run_id)
                 elif action == "until-control-point":
@@ -226,7 +251,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 elif action == "human-decision":
                     run = controller.resolve_human_decision(run_id, str(payload.get("decision") or ""))
                 elif action == "confirm":
-                    run = controller.confirm_requirements(run_id, payload.get("members") or [])
+                    roles = payload.get("roles")
+                    run = controller.confirm_requirements(run_id, roles if roles else None)
                 elif action == "export":
                     run = controller.get(run_id)
                     self._json(export_run(run, controller.replay(run_id), str(payload.get("format") or "json")))
@@ -240,31 +266,10 @@ class RequestHandler(BaseHTTPRequestHandler):
         except Exception as error:
             self._error(error)
 
-    def do_PATCH(self) -> None:
-        try:
-            path = urlparse(self.path).path
-            payload = self._payload()
-            if self._task_patch(path, payload):
-                return
-            self._json({"error": "API endpoint not found"}, 404)
-        except Exception as error:
-            self._error(error)
-
-    def _task_patch(self, path: str, payload: dict) -> bool:
-        """计划编辑写接口；PATCH /api/task-plans/{plan_id}。"""
-        parts = path.strip("/").split("/")
-        if len(parts) == 3 and parts[:2] == ["api", "task-plans"]:
-            self._json(self.service.task_api.edit_plan(parts[2], payload))
-            return True
-        return False
-
     def _task_post(self, path: str, payload: dict) -> bool:
         """任务编排写接口；返回 True 表示已处理。"""
         api = self.service.task_api
         parts = path.strip("/").split("/")
-        if len(parts) == 4 and parts[:2] == ["api", "task-plans"] and parts[3] == "rederive":
-            self._json(api.rederive(parts[2], payload))
-            return True
         if path == "/api/llm/config":
             changes = {key: payload[key] for key in ("base_url", "model", "api_key", "timeout_seconds", "enabled") if key in payload}
             if "enabled" in changes:

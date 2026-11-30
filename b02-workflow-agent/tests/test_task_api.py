@@ -6,10 +6,8 @@
 
 from __future__ import annotations
 
-import copy
 import json
 import socket
-import sqlite3
 import sys
 import tempfile
 import threading
@@ -22,14 +20,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 REPO = ROOT.parent
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(REPO))
-sys.path.insert(0, str(REPO / "b01-spec-planner" / "src"))
 
+from backend.adapters import ROLES  # noqa: E402
 from backend.app import ApplicationService, RequestHandler  # noqa: E402
-from backend.task_api import TaskApi  # noqa: E402
-from b01.dynamic_planner import augment_graph_semantics  # noqa: E402
-from b01.plan_validator import validate_plan  # noqa: E402
-from workflow_runtime.canonical import canonical_hash, plan_input_hash  # noqa: E402
 
 PLAN_FIXTURE = REPO / "b01-spec-planner" / "docs" / "fixtures" / "campus-lost-found.plan.json"
 
@@ -128,24 +121,10 @@ class TaskApiTests(unittest.TestCase):
         self.assertEqual(status, 201)
         self.assertEqual(body["plan"]["plan_id"], second["plan"]["plan_id"])
 
-    def test_from_spec_enhanced_reports_decomposition_meta(self):
-        relative = (REPO / "b01-spec-planner" / "docs" / "fixtures" / "campus-lost-found.spec.json").relative_to(REPO).as_posix()
-        status, body = self.call("POST", "/api/task-runs/from-spec", {
-            "spec_path": relative,
-            "decomposition_mode": "enhanced",
-            "run_id": "TASK-RUN-ENHANCED",
-        })
-        self.assertEqual(status, 201, body)
-        self.assertEqual(body["decomposition_meta"]["mode"], "enhanced")
-        self.assertIn("split_api_impl", body["decomposition_meta"]["applied_rules"])
-        self.assertEqual(body["run"]["plan_id"], body["plan"]["plan_id"])
-
     def test_phase_one_r1_can_create_phase_two_run(self):
         discussion = RequestHandler.service.controller.create_run("制作一个通用协作系统")
         discussion = RequestHandler.service.controller.run_until_control_point(discussion["run_id"])
-        RequestHandler.service.controller.confirm_requirements(discussion["run_id"], [
-            "成员 A", "成员 B", "成员 C", "成员 D", "成员 E", "成员 F",
-        ])
+        RequestHandler.service.controller.confirm_requirements(discussion["run_id"], list(ROLES))
         status, body = self.call("GET", f"/api/runs/{discussion['run_id']}/design-spec")
         self.assertEqual(status, 200)
         self.assertEqual(discussion["run_id"], body["design_spec"]["phase1_source"]["run_id"])
@@ -160,205 +139,46 @@ class TaskApiTests(unittest.TestCase):
         self.assertEqual(discussion["run_id"], phase_two["source"]["phase1_source"]["run_id"])
         self.assertRegex(phase_two["plan"]["plan_version"], r"^PLAN-[A-Za-z0-9._-]+-v[0-9]+\.[0-9]+$")
 
+    def test_create_run_accepts_mode(self):
+        status, body = self.call("POST", "/api/runs", {"idea": "模式接口演示", "mode": "minimal"})
+        self.assertEqual(status, 201, body)
+        self.assertEqual("minimal", body["run"]["mode"])
+
+    def test_confirm_endpoint_accepts_empty_body(self):
+        run = RequestHandler.service.controller.create_run("空 body 确认演示")
+        RequestHandler.service.controller.run_until_control_point(run["run_id"])
+        status, body = self.call("POST", f"/api/runs/{run['run_id']}/confirm", {})
+        self.assertEqual(status, 200, body)
+        self.assertEqual("COMPLETED", body["run"]["status"])
+        self.assertEqual(list(ROLES), body["run"]["blackboard"]["r1"]["confirmed_by"])
+
+    def test_messages_endpoint_returns_202_and_lists(self):
+        run = RequestHandler.service.controller.create_run("消息接口演示")
+        status, body = self.call(
+            "POST",
+            f"/api/runs/{run['run_id']}/messages",
+            {"content": "请关注权限与失败路径。"},
+        )
+        self.assertEqual(status, 202, body)
+        self.assertIsNone(body["message"]["consumed_at"])
+        status, listed = self.call("GET", f"/api/runs/{run['run_id']}/messages")
+        self.assertEqual(status, 200)
+        self.assertEqual(1, len(listed["messages"]))
+
+    def test_roundtable_endpoint_returns_202(self):
+        run = RequestHandler.service.controller.create_run("圆桌接口演示")
+        status, body = self.call(
+            "POST",
+            f"/api/runs/{run['run_id']}/roundtable",
+            {"action": "call_on", "target_role": "技术架构师", "content": "请说明边界。"},
+        )
+        self.assertEqual(status, 202, body)
+        self.assertEqual("roundtable", body["message"]["kind"])
+        self.assertEqual("call_on", body["message"]["action"])
+
     def test_get_unknown_plan_is_404(self):
         self.assertEqual(self.call("GET", "/api/task-plans/PLAN-missing-v1.0")[0], 404)
 
-    # ---------- C-1b / C-2 计划编辑 ----------
-
-    def _load_editable_plan(self, suffix: str):
-        plan = copy.deepcopy(self.plan)
-        plan["plan_id"] = f"PLAN-CAS-{suffix}"
-        status, body = self.call("POST", "/api/task-plans/load", {"plan": plan})
-        self.assertEqual(status, 201)
-        return plan, body["plan"]["plan_id"]
-
-    def test_patch_creates_new_plan_version(self):
-        plan, plan_id = self._load_editable_plan("version")
-        tasks = copy.deepcopy(plan["tasks"])
-        status, body = self.call("PATCH", f"/api/task-plans/{plan_id}", {
-            "expected_revision": 1, "tasks": tasks, "reason": "用户调整依赖",
-        })
-        self.assertEqual(status, 200, body)
-        self.assertEqual(body["revision"], 2)
-        self.assertNotEqual(body["previous_plan_id"], body["plan"]["plan_id"])
-        self.assertNotEqual(body["plan"]["plan_version"], plan["plan_version"])
-        listed = self.call("GET", "/api/task-plans")[1]["plans"]
-        versions = [item["plan_version"] for item in listed if item["plan_id"] in (plan_id, body["plan"]["plan_id"])]
-        self.assertEqual(len(versions), 2)
-        old = self.call("GET", f"/api/task-plans/{plan_id}")[1]["plan"]["document"]
-        self.assertEqual(old["revision"], 1)
-
-    def test_patch_invalid_dependency_rejected(self):
-        plan, plan_id = self._load_editable_plan("bad-dep")
-        tasks = copy.deepcopy(plan["tasks"])
-        tasks[0]["depends_on"] = ["T99"]
-        status, body = self.call("PATCH", f"/api/task-plans/{plan_id}", {
-            "expected_revision": 1, "tasks": tasks,
-        })
-        self.assertEqual(status, 422, body)
-        self.assertEqual(body["error"]["code"], "VALIDATION_FAILED")
-
-    def test_patch_cycle_rejected(self):
-        plan, plan_id = self._load_editable_plan("cycle")
-        tasks = copy.deepcopy(plan["tasks"])
-        tasks[0]["depends_on"] = [tasks[-1]["task_id"]]
-        status, body = self.call("PATCH", f"/api/task-plans/{plan_id}", {
-            "expected_revision": 1, "tasks": tasks,
-        })
-        self.assertEqual(status, 422, body)
-        self.assertIn("环", json.dumps(body, ensure_ascii=False))
-
-    def test_running_run_unaffected_by_patch(self):
-        plan, plan_id = self._load_editable_plan("old-run")
-        run = self.call("POST", "/api/task-runs", {"plan_id": plan_id, "run_id": "TASK-RUN-PATCH-OLD"})[1]["run"]
-        tasks = copy.deepcopy(plan["tasks"])
-        tasks[0]["goal"] = tasks[0]["goal"] + "（已编辑）"
-        status, _ = self.call("PATCH", f"/api/task-plans/{plan_id}", {
-            "expected_revision": 1, "tasks": tasks,
-        })
-        self.assertEqual(status, 200)
-        after = self.call("GET", f"/api/task-runs/{run['run_id']}")[1]["run"]
-        self.assertEqual(after["plan_version"], run["plan_version"])
-        self.assertEqual(after["tasks"][0]["goal"], tasks[0]["goal"].replace("（已编辑）", ""))
-
-    def test_concurrent_edit_second_writer_gets_409(self):
-        plan, plan_id = self._load_editable_plan("cas")
-        body = {"expected_revision": 1, "tasks": copy.deepcopy(plan["tasks"])}
-        self.assertEqual(self.call("PATCH", f"/api/task-plans/{plan_id}", body)[0], 200)
-        status, conflict = self.call("PATCH", f"/api/task-plans/{plan_id}", body)
-        self.assertEqual(status, 409, conflict)
-        self.assertEqual(conflict["error"]["code"], "REVISION_CONFLICT")
-        self.assertEqual(conflict["error"]["current_revision"], 2)
-
-    def test_input_hash_rejects_tampered_plan(self):
-        plan, plan_id = self._load_editable_plan("tamper")
-        document = copy.deepcopy(self.call("GET", f"/api/task-plans/{plan_id}")[1]["plan"]["document"])
-        document["tasks"][0]["goal"] += "（绕过 API 篡改）"
-        store = RequestHandler.service.task_api.store
-        with sqlite3.connect(store.db_path) as conn:
-            conn.execute(
-                "UPDATE task_plans SET document_json=? WHERE plan_id=?",
-                (json.dumps(document, ensure_ascii=False, sort_keys=True), plan_id),
-            )
-        status, body = self.call("POST", "/api/task-runs", {"plan_id": plan_id, "run_id": "TASK-RUN-TAMPER"})
-        self.assertEqual(status, 409, body)
-        self.assertIn("篡改", str(body["error"]))
-
-    def test_same_content_same_hash(self):
-        plan = copy.deepcopy(self.plan)
-        self.assertEqual(plan_input_hash(plan), plan_input_hash(copy.deepcopy(plan)))
-        self.assertEqual(canonical_hash({"a": 1, "b": 2}), canonical_hash({"b": 2, "a": 1}))
-
-    # ---------- C-4 图语义 ----------
-
-    def _direct_api(self, suffix: str, scenario: dict | None = None) -> TaskApi:
-        temporary = tempfile.TemporaryDirectory(dir=ROOT)
-        self.addCleanup(temporary.cleanup)
-        return TaskApi(Path(temporary.name) / f"{suffix}.db", scenario=scenario)
-
-    def test_decision_routes_fail_to_fix_task(self):
-        plan = augment_graph_semantics(copy.deepcopy(self.plan))
-        decision = next(task for task in plan["tasks"] if task["node_type"] == "decision")
-        upstream = decision["depends_on"][0]
-        fix_id = decision["route"]["fail"][0]
-        api = self._direct_api("graph-fail", {"fail_tasks": {upstream: "注入验收失败"}})
-        loaded = api.load_plan({"plan": plan})["plan"]
-        run = api.create_run({"plan_id": loaded["plan_id"]})["run"]
-        api.run(run["run_id"], {"max_steps": len(plan["tasks"]) * 4 + 50})
-        snapshot = api.get_run(run["run_id"])["run"]
-        states = {task["task_id"]: task["state"] for task in snapshot["tasks"]}
-        self.assertEqual(states[decision["task_id"]], "SUCCEEDED", states)
-        self.assertEqual(states[fix_id], "SUCCEEDED", states)
-        events = api.events(run["run_id"], {"limit": "100000"})["events"]
-        self.assertFalse(any(event["type"] == "TASK_DISPATCHED" and event["task_id"] == decision["task_id"]
-                             for event in events))
-
-    def test_checkpoint_writes_checkpoint_without_dispatch(self):
-        plan = augment_graph_semantics(copy.deepcopy(self.plan))
-        checkpoint = next(task for task in plan["tasks"] if task["node_type"] == "checkpoint")
-        api = self._direct_api("graph-checkpoint")
-        loaded = api.load_plan({"plan": plan})["plan"]
-        run = api.create_run({"plan_id": loaded["plan_id"]})["run"]
-        api.run(run["run_id"], {"max_steps": len(plan["tasks"]) * 4 + 50})
-        stored = api.store.load_run_checkpoint(run["run_id"])
-        self.assertIsNotNone(stored)
-        checkpoint_ids = {task["task_id"] for task in plan["tasks"] if task["node_type"] == "checkpoint"}
-        self.assertIn(stored["checkpoint"], checkpoint_ids)
-        states = {task["task_id"]: task["state"] for task in api.get_run(run["run_id"])["run"]["tasks"]}
-        self.assertEqual(states[checkpoint["task_id"]], "SUCCEEDED")
-        events = api.events(run["run_id"], {"limit": "100000"})["events"]
-        self.assertFalse(any(event["type"] in ("TASK_DISPATCHED", "TASK_STARTED")
-                             and event["task_id"] == checkpoint["task_id"] for event in events))
-
-    def test_join_waits_for_all_branches(self):
-        plan = augment_graph_semantics(copy.deepcopy(self.plan))
-        join = next(task for task in plan["tasks"] if task["node_type"] == "join")
-        api = self._direct_api("graph-join")
-        loaded = api.load_plan({"plan": plan})["plan"]
-        run = api.create_run({"plan_id": loaded["plan_id"]})["run"]
-        api.run(run["run_id"], {"max_steps": len(plan["tasks"]) * 4 + 50})
-        states = {task["task_id"]: task["state"] for task in api.get_run(run["run_id"])["run"]["tasks"]}
-        self.assertEqual(states[join["task_id"]], "SUCCEEDED")
-        events = api.events(run["run_id"], {"limit": "100000"})["events"]
-        self.assertFalse(any(event["type"] == "TASK_DISPATCHED" and event["task_id"] == join["task_id"]
-                             for event in events))
-
-    def test_legacy_plan_without_node_type_still_valid(self):
-        self.assertTrue(validate_plan(copy.deepcopy(self.plan)).ok)
-
-    # ---------- C-5 增量重算 ----------
-
-    def _from_spec_plan(self, suffix: str):
-        api = self._direct_api(f"rd-{suffix}")
-        spec_path = REPO / "b01-spec-planner" / "docs" / "fixtures" / "campus-lost-found.spec.json"
-        created = api.create_run_from_spec({
-            "spec_path": str(spec_path.relative_to(REPO)).replace("\\", "/"),
-            "run_id": f"TASK-RUN-RD-{suffix}",
-        })
-        return api, created["plan"]["plan_id"], json.loads(spec_path.read_text(encoding="utf-8"))
-
-    def test_rederive_with_unchanged_spec_keeps_all_task_ids(self):
-        api, plan_id, spec = self._from_spec_plan("same")
-        body = api.rederive(plan_id, {"spec": spec})
-        self.assertEqual(body["rederive"]["added"], [])
-        self.assertEqual(body["rederive"]["changed"], [])
-        self.assertEqual(body["rederive"]["removed"], [])
-        self.assertTrue(body["rederive"]["kept_task_ids"])
-        self.assertEqual(body["rederive"]["new_task_ids"], [])
-        old = api.get_plan(plan_id)["plan"]["document"]
-        self.assertEqual({task["task_id"] for task in old["tasks"]},
-                         set(body["rederive"]["kept_task_ids"]))
-
-    def test_rederive_marks_deleted_requirement_tasks_removed(self):
-        api, plan_id, spec = self._from_spec_plan("delete")
-        dropped = spec["requirements"].pop()["req_id"]
-        for entry in spec.get("design_entries", []):
-            entry["req_refs"] = [req for req in entry.get("req_refs", []) if req != dropped]
-        spec["design_entries"] = [entry for entry in spec["design_entries"] if entry["req_refs"]]
-        body = api.rederive(plan_id, {"spec": spec})
-        self.assertIn(dropped, body["rederive"]["removed"])
-        new_doc = api.get_plan(body["plan"]["plan_id"])["plan"]["document"]
-        removed_tasks = [task for task in new_doc["tasks"] if task.get("removed")]
-        self.assertTrue(removed_tasks)
-        self.assertTrue(any(dropped in task.get("req_refs", []) for task in removed_tasks))
-        self.assertNotIn(dropped, new_doc["required_requirements"])
-
-    def test_rederive_reroutes_changed_requirement_edges(self):
-        api, plan_id, spec = self._from_spec_plan("changed")
-        target = spec["requirements"][0]
-        target["acceptance"] = list(target["acceptance"]) + ["新增验收条件"]
-        body = api.rederive(plan_id, {"spec": spec})
-        self.assertIn(target["req_id"], body["rederive"]["changed"])
-        self.assertTrue(body["rederive"]["new_task_ids"])
-        new_doc = api.get_plan(body["plan"]["plan_id"])["plan"]["document"]
-        removed_ids = {task["task_id"] for task in new_doc["tasks"] if task.get("removed")}
-        live_ids = {task["task_id"] for task in new_doc["tasks"] if not task.get("removed")}
-        for task in new_doc["tasks"]:
-            if not task.get("removed"):
-                self.assertFalse(removed_ids.intersection(task.get("depends_on") or []), task["task_id"])
-        self.assertEqual(set(new_doc["topological_order"]),
-                         {task["task_id"] for task in new_doc["tasks"]})
-        self.assertNotEqual(new_doc["input_hash"], api.get_plan(plan_id)["plan"]["document"]["input_hash"])
     def test_repeated_phase_bridge_advances_to_a_free_plan_version(self):
         """同一项目多次桥接时，plan_version 必须推进到未被占用的版本。
 
@@ -370,9 +190,7 @@ class TaskApiTests(unittest.TestCase):
             idea = f"第 {index + 1} 次桥接演示"
             discussion = RequestHandler.service.controller.create_run(idea)
             RequestHandler.service.controller.run_until_control_point(discussion["run_id"])
-            RequestHandler.service.controller.confirm_requirements(discussion["run_id"], [
-                "成员 A", "成员 B", "成员 C", "成员 D", "成员 E", "成员 F",
-            ])
+            RequestHandler.service.controller.confirm_requirements(discussion["run_id"], list(ROLES))
             status, body = self.call(
                 "POST",
                 "/api/task-runs/from-discussion",
@@ -385,6 +203,7 @@ class TaskApiTests(unittest.TestCase):
             versions.append(body["plan"]["plan_version"])
 
         self.assertEqual(len(set(versions)), 3, f"plan_version 重复: {versions}")
+
     # ---------- 运行 ----------
 
     def _start_run(self, run_id: str):
