@@ -148,7 +148,38 @@ class PhaseBridgeTests(unittest.TestCase):
         self.assertEqual(2, second["baseline"]["revision"])
         self.assertEqual(first["baseline"]["baseline_id"], second["baseline"]["parent_baseline_id"])
         self.assertNotEqual(first["baseline"]["sha256"], second["baseline"]["sha256"])
+        self.assertNotEqual(first["baseline"]["r1_sha256"], second["baseline"]["r1_sha256"])
+        self.assertNotEqual(first["baseline"]["r1_id"], second["baseline"]["r1_id"])
+        self.assertEqual(2, second["baseline"]["r1_revision"])
+        self.assertEqual(first["baseline"]["r1_id"], second["baseline"]["parent_r1_id"])
         self.assertEqual(2, self.history.latest(run["run_id"])["revision"])
+        self.assertEqual(2, self.history.latest_r1(run["run_id"])["revision"])
+
+    def test_design_review_separates_structure_from_agent_semantics(self):
+        spec = r1_to_design_spec(self.confirmed_run())
+        review = spec["design_review"]
+        self.assertEqual("PASSED", review["structural_status"])
+        self.assertEqual("PENDING_AGENT_REVIEW", review["semantic_status"])
+        self.assertEqual([], review["failed_checks"])
+        self.assertEqual(6, len(review["checks"]))
+        self.assertTrue(all(item["status"] == "PASS" for item in review["checks"]))
+        self.assertIn("不代表业务合理性已经通过", review["summary"])
+
+    def test_default_field_bounds_are_explicit_assumptions(self):
+        spec = r1_to_design_spec(self.confirmed_run())
+        assumptions = spec["design_review"]["assumptions"]
+        self.assertTrue(assumptions)
+        self.assertTrue(all(item["source"] == "default" for item in assumptions))
+        self.assertTrue(all("需后续设计评审确认" in item["detail"] for item in assumptions))
+
+    def test_baseline_links_content_addressed_r1(self):
+        run = self.confirmed_run()
+        spec = r1_to_design_spec(run)
+        baseline = spec["baseline"]
+        self.assertEqual(run["blackboard"]["r1"]["sha256"], baseline["r1_sha256"])
+        self.assertEqual(run["blackboard"]["r1"]["r1_id"], baseline["r1_id"])
+        self.assertEqual(1, baseline["r1_revision"])
+        self.assertIsNone(baseline["parent_r1_id"])
 
 
 if __name__ == "__main__":

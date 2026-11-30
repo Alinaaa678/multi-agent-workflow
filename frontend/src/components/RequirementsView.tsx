@@ -29,6 +29,15 @@ interface Props {
   onCreateTaskRun: (runId: string) => void;
 }
 
+interface DesignReview {
+  structural_status?: string;
+  semantic_status?: string;
+  checks?: { check_id: string; status: string; detail: string }[];
+  failed_checks?: string[];
+  assumptions?: { field: string; source: string; detail: string }[];
+  summary?: string;
+}
+
 function asText(value: string | string[] | undefined): string {
   if (Array.isArray(value)) return value.join('；');
   return value ?? '';
@@ -106,6 +115,7 @@ export function RequirementsView({
   const board = detail?.blackboard;
   const r1 = board?.r1 ?? null;
   const contract = (designSpec?.contract ?? {}) as Record<string, unknown>;
+  const designReview = (designSpec?.design_review ?? null) as DesignReview | null;
   const contractCount = (key: string) => {
     const value = contract[key];
     if (Array.isArray(value)) return `${value.length} 项`;
@@ -200,6 +210,12 @@ export function RequirementsView({
           <section className="requirement-section">
             <h3>PRD · 需求草案 {r1 ? '（R1 已发布）' : '（R1 未发布）'}</h3>
             {requirementList(r1?.requirements ?? draftRequirements, '讨论尚未产出需求条目；agent 共识确认后才会发布 R1。')}
+            {r1?.r1_id && (
+              <p className="source-note real" title={r1.sha256 ?? ''}>
+                R1 基线：{r1.r1_id} · r{r1.revision ?? 1} · 内容哈希 {r1.sha256?.slice(0, 12) ?? '未记录'}
+                {r1.parent_r1_id ? ` · 父版本 ${r1.parent_r1_id}` : ' · 首版'}
+              </p>
+            )}
           </section>
 
           <section className="requirement-section">
@@ -306,6 +322,39 @@ export function RequirementsView({
                   <div><b>数据模型</b><p>{contractCount('data_model')}</p></div>
                   <div><b>非功能约束</b><p>{contractCount('nonfunctional')}</p></div>
                 </div>
+                {designReview && (
+                  <div className="stage-card" aria-label="设计规格结构审查">
+                    <div className="card-head">
+                      <div>
+                        <h3>机器结构审查</h3>
+                        <p>{designReview.summary}</p>
+                      </div>
+                      <span className={`badge ${designReview.structural_status === 'PASSED' ? 'ready' : 'real offline'}`}>
+                        {designReview.structural_status === 'PASSED' ? '结构通过' : '结构未通过'}
+                      </span>
+                    </div>
+                    <p className="source-note sim">
+                      语义评审：{designReview.semantic_status === 'PENDING_AGENT_REVIEW' ? '待 agent 评审；结构通过不代表业务设计合理' : designReview.semantic_status}
+                    </p>
+                    <ul className="plain-list">
+                      {designReview.checks?.map((item) => (
+                        <li key={item.check_id}>
+                          <strong>{item.status === 'PASS' ? '✓' : '✗'} {item.check_id}</strong> · {item.detail}
+                        </li>
+                      ))}
+                    </ul>
+                    {!!designReview.assumptions?.length && (
+                      <details>
+                        <summary>查看 {designReview.assumptions.length} 项默认边界假设</summary>
+                        <ul className="plain-list">
+                          {designReview.assumptions.map((item) => (
+                            <li key={item.field}><strong>{item.field}</strong>：{item.detail}</li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                  </div>
+                )}
                 <details>
                   <summary>展开原始 JSON（{Object.keys(designSpec).length} 个顶层字段）</summary>
                   <pre className="spec-pre">{JSON.stringify(designSpec, null, 2)}</pre>

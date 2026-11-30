@@ -142,6 +142,21 @@ priority timeout retry_budget escalation_target
     "data_model": [{"entity": "LostItem", "fields": [{"name": "id", "type": "string", "pk": true}],
                     "relations": ["Claim.lost_item_id -> LostItem.id"], "indexes": ["id"]}],
     "nonfunctional": ["响应时间 p95 < 500ms", "所有写接口需鉴权"]
+  },
+  "design_review": {
+    "structural_status": "PASSED|FAILED",
+    "semantic_status": "PENDING_AGENT_REVIEW",
+    "checks": [{"check_id": "REQUIREMENT_OPERATION_COVERAGE", "status": "PASS", "detail": "..."}],
+    "failed_checks": [],
+    "assumptions": [{"field": "payload", "source": "default", "detail": "..."}],
+    "summary": "结构审查不代表业务合理性已经通过"
+  },
+  "baseline": {
+    "baseline_id": "BL-RUN-...", "revision": 1, "parent_baseline_id": null,
+    "r1_version": "R1", "r1_id": "R1-<hash12>", "r1_revision": 1,
+    "parent_r1_id": null, "r1_sha256": "<64hex>", "sha256": "<64hex>",
+    "confirmed_by": ["产品经理", "用户研究员", "技术架构师", "质疑者"],
+    "generation_source": "llm|rules|handwritten"
   }
 }
 ```
@@ -149,6 +164,16 @@ priority timeout retry_budget escalation_target
 `contract` 六块为 `operations / errors / field_bounds / response_envelope / data_model / nonfunctional`。
 由 B02 `phase_bridge` 生成，字段缺省值见 `b01.spec.v1`。桥接只按固定关键词与验收文本做确定性
 结构化转换；无法抽取的边界使用 `source: "default"` 的保守值，不调用模型补写精确约束。
+
+R1 发布时新增 `r1_id / revision / parent_r1_id / sha256`：哈希覆盖版本、已确认需求、来源与
+`decision_refs`，不随角色签名排列变化。设计基线通过 `r1_sha256` 绑定 R1 当前内容；若 R1 内容
+事后漂移，重新桥接必须得到不同的 `r1_id / r1_sha256`，不得沿用旧哈希。`BaselineHistory.record_r1`
+按讨论运行持久化 R1 的 `r1_revision / parent_r1_id`，同一内容重复读取不新增版本，内容变化时
+R1 与设计规格分别形成父链。
+
+`design_review` 是六项机器结构审查，覆盖需求→接口、设计→契约、错误响应、字段边界、数据模型和
+非功能约束。`structural_status=PASSED` 只表示结构完整；`semantic_status=PENDING_AGENT_REVIEW`
+明确表示业务合理性仍需 agent 评审。外部手写规格可以没有 `design_review / baseline`。
 
 校园失物招领仅作为 fixture（`b01-spec-planner/docs/fixtures/campus-lost-found.*`），
 不得写死为核心流程的唯一输入。

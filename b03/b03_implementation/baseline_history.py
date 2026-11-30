@@ -43,6 +43,17 @@ class BaselineHistory:
                 );
                 CREATE INDEX IF NOT EXISTS idx_design_baselines_latest
                     ON design_baselines(run_id, revision DESC);
+                CREATE TABLE IF NOT EXISTS r1_baselines (
+                    run_id TEXT NOT NULL,
+                    revision INTEGER NOT NULL,
+                    r1_id TEXT NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    parent_r1_id TEXT,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (run_id, revision)
+                );
+                CREATE INDEX IF NOT EXISTS idx_r1_baselines_latest
+                    ON r1_baselines(run_id, revision DESC);
                 """
             )
             connection.commit()
@@ -84,11 +95,54 @@ class BaselineHistory:
                 "parent_baseline_id": parent_baseline_id,
             }
 
+    def record_r1(self, run_id: str, sha256: str) -> dict:
+        """保存 R1 当前内容的版本链；相同内容重复读取不追加版本。"""
+        if len(sha256) != 64 or any(character not in "0123456789abcdef" for character in sha256):
+            raise ValueError("R1 sha256 必须是 64 位小写十六进制")
+        with self._lock, self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            latest = connection.execute(
+                """SELECT revision, r1_id, sha256, parent_r1_id
+                   FROM r1_baselines WHERE run_id = ?
+                   ORDER BY revision DESC LIMIT 1""",
+                (run_id,),
+            ).fetchone()
+            if latest is not None and latest["sha256"] == sha256:
+                connection.commit()
+                return {
+                    "revision": latest["revision"],
+                    "r1_id": latest["r1_id"],
+                    "parent_r1_id": latest["parent_r1_id"],
+                }
+
+            revision = 1 if latest is None else int(latest["revision"]) + 1
+            r1_id = f"R1-{sha256[:12]}"
+            parent_r1_id = None if latest is None else latest["r1_id"]
+            created_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+            connection.execute(
+                """INSERT INTO r1_baselines
+                   (run_id, revision, r1_id, sha256, parent_r1_id, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (run_id, revision, r1_id, sha256, parent_r1_id, created_at),
+            )
+            connection.commit()
+            return {"revision": revision, "r1_id": r1_id, "parent_r1_id": parent_r1_id}
+
     def latest(self, run_id: str) -> dict | None:
         with self._connect() as connection:
             row = connection.execute(
                 """SELECT run_id, revision, baseline_id, sha256, parent_baseline_id, created_at
                    FROM design_baselines WHERE run_id = ?
+                   ORDER BY revision DESC LIMIT 1""",
+                (run_id,),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def latest_r1(self, run_id: str) -> dict | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                """SELECT run_id, revision, r1_id, sha256, parent_r1_id, created_at
+                   FROM r1_baselines WHERE run_id = ?
                    ORDER BY revision DESC LIMIT 1""",
                 (run_id,),
             ).fetchone()

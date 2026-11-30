@@ -1,9 +1,8 @@
 /**
  * 设计规格基线卡（任务文档 2.3：阶段一→二衔接对象）
  *
- * 基线 = baseline_id / project_id / revision / parent_baseline_id / r1_version / design_spec / sha256 / confirmed_by / generation_source。
- * 当前后端 design spec 只带 phase1_source（run_id / r1_version / generation_source / confirmed_by），
- * 因此 revision / parent / sha256 先显示为"待后端补齐"的占位，不伪造值。
+ * 基线 = baseline_id / project_id / revision / parent_baseline_id / R1 绑定 / design_spec / sha256 / confirmed_by / generation_source。
+ * 新版直接展示后端实值；只有旧 fixture 缺字段时才显示占位，不伪造版本或哈希。
  */
 
 import { useMemo } from 'react';
@@ -46,7 +45,9 @@ export function BaselineCard({ spec, planVersion, specVersion }: Props) {
             <dt>revision</dt><dd className="mono">{facts?.revision === undefined ? <Placeholder text="待后端补齐" /> : `r${facts.revision}`}</dd>
             <dt>parent_baseline_id</dt><dd className="mono">{facts?.revision === 1 ? '首版（无父基线）' : facts?.parentId ?? <Placeholder text="待后端补齐" />}</dd>
             <dt>r1_version</dt><dd className="mono">{facts?.r1Version ?? <Placeholder text="—" />}</dd>
-            <dt>sha256</dt><dd>{facts?.sha256 ? <span className="hash-chip" title={facts.sha256}><small>规范化内容哈希 · 悬浮查看全量</small>{facts.sha256.slice(0, 12)}</span> : <Placeholder text="待后端补齐" />}</dd>
+            <dt>r1_id / revision</dt><dd className="mono">{facts?.r1Id ?? <Placeholder text="旧规格未记录" />}{facts?.r1Revision !== undefined ? ` · r${facts.r1Revision}` : ''}</dd>
+            <dt>r1_sha256</dt><dd>{facts?.r1Sha256 ? <span className="hash-chip" title={facts.r1Sha256}><small>R1 当前内容哈希 · 悬浮查看全量</small>{facts.r1Sha256.slice(0, 12)}</span> : <Placeholder text="旧规格未记录" />}</dd>
+            <dt>sha256</dt><dd>{facts?.sha256 ? <span className="hash-chip" title={facts.sha256}><small>设计规格内容哈希 · 悬浮查看全量</small>{facts.sha256.slice(0, 12)}</span> : <Placeholder text="待后端补齐" />}</dd>
             <dt>confirmed_by</dt><dd>{facts?.confirmedBy.length ? facts.confirmedBy.join('、') : <Placeholder text="agent 共识确认后写入" />}</dd>
           </dl>
         </div>

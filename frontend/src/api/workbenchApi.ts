@@ -21,6 +21,12 @@ export interface RequirementItem {
 export interface R1Result {
   requirements: RequirementItem[];
   confirmed_by: string[];
+  version?: string;
+  r1_id?: string;
+  revision?: number;
+  parent_r1_id?: string | null;
+  sha256?: string;
+  decision_refs?: string[];
   [key: string]: unknown;
 }
 

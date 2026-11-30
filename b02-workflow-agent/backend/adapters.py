@@ -1,6 +1,14 @@
 from __future__ import annotations
 
 import json
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from workflow_runtime.canonical import canonical_hash
 
 from .errors import AgentExecutionError, WorkflowError
 from .llm import OpenAICompatibleClient
@@ -267,10 +275,25 @@ class RequirementGateway:
         if not requirements or any(not item.get("acceptance") or not item.get("req_id") for item in requirements):
             raise WorkflowError("需求草案缺少编号或验收条件，不能发布 R1。")
         confirmed = [{**item, "status": "CONFIRMED"} for item in requirements]
+        generation_source = str(draft.get("generation_source") or "unknown")
+        decision_refs = [str(item) for item in (draft.get("decision_refs") or [])]
+        # R1 也是内容寻址基线，而不只是一个叫 "R1" 的需求列表。
+        # 角色签名放在哈希外：同一需求内容不会因 signoff 列表顺序变化而漂移。
+        r1_sha256 = canonical_hash({
+            "version": "R1",
+            "requirements": confirmed,
+            "generation_source": generation_source,
+            "decision_refs": decision_refs,
+        })
         return {
             "version": "R1",
+            "r1_id": f"R1-{r1_sha256[:12]}",
+            "revision": 1,
+            "parent_r1_id": None,
+            "sha256": r1_sha256,
             "status": "CONFIRMED",
             "requirements": confirmed,
-            "generation_source": str(draft.get("generation_source") or "unknown"),
+            "generation_source": generation_source,
+            "decision_refs": decision_refs,
             "confirmed_by": list(roles),
         }

@@ -387,7 +387,16 @@ def verify_contract_nonempty(root: Path) -> dict[str, Any]:
     check(all(entry["contract_refs"] for entry in spec["design_entries"]), "contract_refs 不得为空")
     check(contract["field_bounds"]["title"]["max_length"] == 80, "未抽取明确字段边界")
     check(spec["baseline"]["sha256"], "基线缺内容哈希")
-    return {"contract": "nonempty", "operations": len(contract["operations"]), "baseline_revision": 1}
+    check(len(spec["baseline"]["r1_sha256"]) == 64, "基线未绑定 R1 内容哈希")
+    check(spec["design_review"]["structural_status"] == "PASSED", "设计规格结构审查未通过")
+    check(spec["design_review"]["semantic_status"] == "PENDING_AGENT_REVIEW",
+          "结构审查不得冒充 agent 语义评审")
+    return {
+        "contract": "nonempty",
+        "operations": len(contract["operations"]),
+        "baseline_revision": 1,
+        "design_review": spec["design_review"]["structural_status"],
+    }
 
 
 def main() -> int:

@@ -389,6 +389,7 @@ async function verifySpecPage(cdp) {
   check(text.includes('设计规格基线'), '基线卡渲染');
   check(text.includes('baseline_id'), '基线字段渲染');
   check(text.includes('sha256'), '基线哈希字段渲染');
+  check(text.includes('r1_sha256'), 'R1 内容哈希绑定字段渲染');
   check(text.includes('模型 API 配置'), '模型 API 配置入口渲染');
   const modelValue = await page.evaluate(`document.querySelector('input[aria-label="模型名称"]')?.value ?? ''`);
   check(modelValue.includes('deepseek'), `默认模型名称已填入（实际 ${modelValue || '空'}）`);

@@ -208,6 +208,22 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual("CONFIRMED", r1["status"])
         self.assertTrue(all(item["status"] == "CONFIRMED" for item in r1["requirements"]))
 
+    def test_publish_creates_stable_content_addressed_r1_baseline(self):
+        first = RequirementGateway.publish(self._r1_draft(), list(ROLES))
+        second = RequirementGateway.publish(self._r1_draft(), list(reversed(ROLES)))
+        self.assertRegex(first["sha256"], r"^[0-9a-f]{64}$")
+        self.assertEqual(f"R1-{first['sha256'][:12]}", first["r1_id"])
+        self.assertEqual(1, first["revision"])
+        self.assertIsNone(first["parent_r1_id"])
+        self.assertEqual(first["sha256"], second["sha256"])
+        self.assertEqual(first["r1_id"], second["r1_id"])
+
+        changed_draft = self._r1_draft()
+        changed_draft["requirements"][0]["acceptance"] = ["结果必须由浏览器实测验证"]
+        changed = RequirementGateway.publish(changed_draft, list(ROLES))
+        self.assertNotEqual(first["sha256"], changed["sha256"])
+        self.assertNotEqual(first["r1_id"], changed["r1_id"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -242,6 +242,94 @@ def _derive_contract(project_id: str, requirements: list[dict[str, Any]], constr
     }
 
 
+def _r1_content_hash(r1: dict[str, Any]) -> str:
+    """按当前 R1 内容重算哈希，兼容旧运行并识别事后内容漂移。"""
+    return canonical_hash({
+        "version": str(r1.get("version") or "R1"),
+        "requirements": list(r1.get("requirements") or []),
+        "generation_source": str(r1.get("generation_source") or "unknown"),
+        "decision_refs": list(r1.get("decision_refs") or []),
+    })
+
+
+def _review_design_contract(
+    requirements: list[dict[str, Any]],
+    design_entries: list[dict[str, Any]],
+    contract: dict[str, Any],
+) -> dict[str, Any]:
+    """机器结构审查；明确不冒充 agent 的语义设计评审。"""
+    req_ids = {str(item["req_id"]) for item in requirements}
+    operations = list(contract.get("operations") or [])
+    operation_ids = {str(item.get("op_id")) for item in operations}
+    operation_req_ids = {
+        str(ref) for operation in operations for ref in (operation.get("req_refs") or [])
+    }
+    entry_req_ids = {
+        str(ref) for entry in design_entries for ref in (entry.get("req_refs") or [])
+    }
+    model_req_ids = {
+        str(ref) for model in (contract.get("data_model") or []) for ref in (model.get("req_refs") or [])
+    }
+    envelope = contract.get("response_envelope") or {}
+    checks = [
+        {
+            "check_id": "REQUIREMENT_OPERATION_COVERAGE",
+            "status": "PASS" if req_ids and req_ids == operation_req_ids else "FAIL",
+            "detail": "每条需求至少对应一个接口操作，且不存在无需求来源的操作。",
+        },
+        {
+            "check_id": "DESIGN_CONTRACT_REFERENCES",
+            "status": "PASS" if req_ids == entry_req_ids and all(
+                entry.get("contract_refs")
+                and set(entry["contract_refs"]) <= operation_ids
+                for entry in design_entries
+            ) else "FAIL",
+            "detail": "设计条目覆盖全部需求，并引用已登记的接口操作。",
+        },
+        {
+            "check_id": "ERROR_RESPONSE_CONTRACT",
+            "status": "PASS" if contract.get("errors") and {"data", "error", "meta"} <= set(envelope) else "FAIL",
+            "detail": "错误码表和统一响应信封均已定义。",
+        },
+        {
+            "check_id": "FIELD_BOUNDS",
+            "status": "PASS" if contract.get("field_bounds") else "FAIL",
+            "detail": "请求字段具有类型、必填性与边界；默认边界单列为假设。",
+        },
+        {
+            "check_id": "DATA_MODEL_COVERAGE",
+            "status": "PASS" if req_ids == model_req_ids else "FAIL",
+            "detail": "数据模型实体能追溯到全部需求。",
+        },
+        {
+            "check_id": "NONFUNCTIONAL_CONSTRAINTS",
+            "status": "PASS" if contract.get("nonfunctional") else "FAIL",
+            "detail": "性能、安全或用户提供的非功能约束已显式记录。",
+        },
+    ]
+    assumptions = [
+        {
+            "field": name,
+            "source": "default",
+            "detail": "验收条件未给出精确边界；当前值仅为保守默认，需后续设计评审确认。",
+        }
+        for name, bound in sorted((contract.get("field_bounds") or {}).items())
+        if isinstance(bound, dict) and bound.get("source") == "default"
+    ]
+    failed = [item["check_id"] for item in checks if item["status"] == "FAIL"]
+    return {
+        "structural_status": "FAILED" if failed else "PASSED",
+        "semantic_status": "PENDING_AGENT_REVIEW",
+        "checks": checks,
+        "failed_checks": failed,
+        "assumptions": assumptions,
+        "summary": (
+            f"结构审查发现 {len(failed)} 项失败；语义设计仍需 agent 评审，"
+            "本结果不代表业务合理性已经通过。"
+        ),
+    }
+
+
 def r1_to_design_spec(run: dict[str, Any], baseline_history: Any = None) -> dict[str, Any]:
     """把已确认 R1 确定性地转换为带可选持久化父链的设计基线。"""
     board = run.get("blackboard") or {}
@@ -291,9 +379,22 @@ def r1_to_design_spec(run: dict[str, Any], baseline_history: Any = None) -> dict
             "rule": f"实现并验证 {title}；接口行为引用 {', '.join(refs)}，边界与错误响应以 contract 为准。",
         })
 
-    content_hash = canonical_hash({"requirements": requirements, "design_entries": design_entries, "contract": contract})
+    design_review = _review_design_contract(requirements, design_entries, contract)
+    r1_sha256 = _r1_content_hash(r1)
+    content_hash = canonical_hash({
+        "r1_sha256": r1_sha256,
+        "requirements": requirements,
+        "design_entries": design_entries,
+        "contract": contract,
+        "design_review": design_review,
+    })
     history = baseline_history.record(run["run_id"], content_hash) if baseline_history is not None else {
         "revision": 1, "baseline_id": f"BL-{run['run_id']}", "parent_baseline_id": None,
+    }
+    r1_history = baseline_history.record_r1(run["run_id"], r1_sha256) if baseline_history is not None else {
+        "revision": int(r1.get("revision") or 1),
+        "r1_id": f"R1-{r1_sha256[:12]}",
+        "parent_r1_id": r1.get("parent_r1_id"),
     }
     source = str(r1.get("generation_source") or "unknown")
     baseline = {
@@ -302,6 +403,10 @@ def r1_to_design_spec(run: dict[str, Any], baseline_history: Any = None) -> dict
         "revision": history["revision"],
         "parent_baseline_id": history["parent_baseline_id"],
         "r1_version": r1.get("version", "R1"),
+        "r1_id": r1_history["r1_id"],
+        "r1_revision": r1_history["revision"],
+        "parent_r1_id": r1_history["parent_r1_id"],
+        "r1_sha256": r1_sha256,
         "sha256": content_hash,
         "confirmed_by": list(r1.get("confirmed_by") or []),
         "generation_source": "rules" if source == "local-heuristic" else source,
@@ -316,6 +421,7 @@ def r1_to_design_spec(run: dict[str, Any], baseline_history: Any = None) -> dict
         "requirements": requirements,
         "design_entries": design_entries,
         "contract": {"contract_version": contract_version, **contract},
+        "design_review": design_review,
         "baseline": baseline,
         # 兼容一个版本：旧消费方仍可读 phase1_source，新消费方应使用 baseline。
         "phase1_source": {"run_id": run["run_id"], **baseline},

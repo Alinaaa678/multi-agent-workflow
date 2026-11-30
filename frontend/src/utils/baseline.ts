@@ -1,9 +1,6 @@
 /**
  * 设计规格基线相关纯函数（从 BaselineCard 拆出）。
- *
- * 基线 = baseline_id / project_id / revision / parent_baseline_id / r1_version / design_spec / sha256 / confirmed_by / generation_source。
- * 当前后端 design spec 只带 phase1_source（run_id / r1_version / generation_source / confirmed_by），
- * 因此 revision / parent / sha256 先显示为"待后端补齐"的占位，不伪造值。
+ * 同时读取设计基线与其绑定的 R1 内容哈希；旧规格仍走 phase1_source 兼容路径。
  */
 
 export interface BaselineFacts {
@@ -12,6 +9,10 @@ export interface BaselineFacts {
   revision?: number;
   parentId?: string;
   r1Version?: string;
+  r1Id?: string;
+  r1Revision?: number;
+  parentR1Id?: string;
+  r1Sha256?: string;
   sha256?: string;
   confirmedBy: string[];
   generationSource: string;
@@ -32,6 +33,10 @@ export function factsFromDesignSpec(spec: Record<string, unknown> | null): Basel
     revision: typeof source.revision === 'number' ? source.revision : undefined,
     parentId: typeof source.parent_baseline_id === 'string' ? source.parent_baseline_id : undefined,
     r1Version: typeof source.r1_version === 'string' ? source.r1_version : undefined,
+    r1Id: typeof source.r1_id === 'string' ? source.r1_id : undefined,
+    r1Revision: typeof source.r1_revision === 'number' ? source.r1_revision : undefined,
+    parentR1Id: typeof source.parent_r1_id === 'string' ? source.parent_r1_id : undefined,
+    r1Sha256: typeof source.r1_sha256 === 'string' ? source.r1_sha256 : undefined,
     sha256: typeof source.sha256 === 'string' ? source.sha256 : undefined,
     confirmedBy: Array.isArray(source.confirmed_by) ? (source.confirmed_by as string[]) : [],
     generationSource: typeof source.generation_source === 'string'
