@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from backend.adapters import MEMBERS
+from backend.adapters import ROLES
 from backend.controller import DiscussionController
 from backend.errors import WorkflowError
 from backend.phase_bridge import normalize_priority, r1_to_design_spec
@@ -32,7 +32,7 @@ class PhaseBridgeTests(unittest.TestCase):
     def test_confirmed_r1_becomes_b01_design_spec(self):
         run = self.controller.create_run("制作一个通用协作系统", "先完成 MVP")
         run = self.controller.run_until_control_point(run["run_id"])
-        run = self.controller.confirm_requirements(run["run_id"], list(MEMBERS))
+        run = self.controller.confirm_requirements(run["run_id"], list(ROLES))
 
         spec = r1_to_design_spec(run)
 
@@ -55,7 +55,7 @@ class PhaseBridgeTests(unittest.TestCase):
         """
         run = self.controller.create_run("制作短视频软件")
         run = self.controller.run_until_control_point(run["run_id"])
-        run = self.controller.confirm_requirements(run["run_id"], list(MEMBERS))
+        run = self.controller.confirm_requirements(run["run_id"], list(ROLES))
         # 模拟真实模型的优先级写法
         run["blackboard"]["r1"]["requirements"][0]["priority"] = "P0"
         run["blackboard"]["r1"]["requirements"][1]["priority"] = "P1"
