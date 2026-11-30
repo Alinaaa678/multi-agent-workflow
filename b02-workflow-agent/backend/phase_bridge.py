@@ -10,9 +10,41 @@ from __future__ import annotations
 
 import hashlib
 import re
+import sys
+from pathlib import Path
 from typing import Any
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from workflow_runtime.canonical import canonical_hash
+
 from .errors import WorkflowError
+
+
+_HTTP_METHOD_KEYWORDS = (
+    ("DELETE", ("删除", "取消", "delete", "remove", "cancel")),
+    ("PUT", ("修改", "更新", "update", "edit")),
+    ("GET", ("浏览", "查看", "列表", "查询", "搜索", "list", "view", "browse", "search")),
+    ("POST", ("创建", "登记", "提交", "发布", "新增", "create", "register", "submit", "publish")),
+)
+_FIELD_NAMES = {
+    "标题": "title",
+    "名称": "name",
+    "描述": "description",
+    "内容": "content",
+    "图片": "images",
+    "附件": "attachments",
+    "标签": "tags",
+    "人数": "participants",
+    "title": "title",
+    "name": "name",
+    "description": "description",
+    "content": "content",
+    "image": "images",
+    "attachment": "attachments",
+}
 
 
 def _slug(value: str) -> str:
@@ -62,13 +94,156 @@ def normalize_priority(value: Any) -> str:
     return "must"
 
 
-def r1_to_design_spec(run: dict[str, Any]) -> dict[str, Any]:
-    """把已确认的讨论运行转换成 B01 可消费的设计规格。
+def _camel(value: str) -> str:
+    parts = [part for part in re.split(r"[^0-9A-Za-z]+", value) if part]
+    if not parts:
+        return "operation"
+    return parts[0].lower() + "".join(part[:1].upper() + part[1:] for part in parts[1:])
 
-    该转换保留来源运行编号和确认人，便于后续任务追溯到阶段一。
-    未完成 R1 的运行一律拒绝进入第二阶段。
-    """
 
+def _pascal(value: str) -> str:
+    name = _camel(value)
+    return name[:1].upper() + name[1:]
+
+
+def _constant_name(value: str) -> str:
+    snake = re.sub(r"(?<!^)(?=[A-Z])", "_", value).upper()
+    return re.sub(r"[^A-Z0-9]+", "_", snake).strip("_") or "OPERATION"
+
+
+def _method_for(title: str) -> str:
+    normalized = title.lower()
+    for method, keywords in _HTTP_METHOD_KEYWORDS:
+        if any(keyword in normalized for keyword in keywords):
+            return method
+    return "POST"
+
+
+def _field_name(context: str) -> str:
+    lowered = context.lower()
+    for keyword, name in _FIELD_NAMES.items():
+        if keyword.lower() in lowered:
+            return name
+    return "value"
+
+
+def _bounds_for_requirement(requirement: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """只抽取验收条件中明确出现的边界，其余使用可识别的保守默认。"""
+    acceptance = "；".join(str(value) for value in requirement.get("acceptance", []))
+    required = "必填" in acceptance or "不能为空" in acceptance
+    bounds: dict[str, dict[str, Any]] = {}
+    pattern = re.compile(r"([0-9A-Za-z_\u4e00-\u9fff]{0,24}?)(?:不超过|不能超过|至多|最多)\s*(\d+)\s*(字|个|天)")
+    for match in pattern.finditer(acceptance):
+        name = _field_name(match.group(1))
+        limit = int(match.group(2))
+        unit = match.group(3)
+        if unit == "字":
+            bound = {"type": "string", "min_length": 0, "max_length": limit}
+        elif unit == "个":
+            bound = {"type": "array", "max_items": limit}
+        else:
+            bound = {"type": "integer", "minimum": 0, "max_days": limit}
+        bound.update({"required": required, "source": "acceptance"})
+        bounds[name] = bound
+    if not bounds:
+        bounds["payload"] = {
+            "type": "string", "min_length": 1, "max_length": 255,
+            "required": required, "source": "default",
+        }
+    return bounds
+
+
+def _request_fields(bounds: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    fields = []
+    for name, bound in bounds.items():
+        constraint = {key: value for key, value in bound.items() if key not in {"type", "required", "source"}}
+        fields.append({
+            "name": name,
+            "type": bound["type"],
+            "required": bound["required"],
+            "bounds": constraint,
+            "source": bound["source"],
+        })
+    return fields
+
+
+def _derive_contract(project_id: str, requirements: list[dict[str, Any]], constraints: Any) -> dict[str, Any]:
+    """按固定规则把 R1 转为设计级契约；不得在这里调用模型。"""
+    del project_id  # 路径只由需求内容决定，项目标识不参与隐含推断。
+    operations: list[dict[str, Any]] = []
+    errors: dict[str, int] = {}
+    field_bounds: dict[str, dict[str, Any]] = {}
+    data_model: list[dict[str, Any]] = []
+    entity_by_req: dict[str, str] = {}
+
+    for index, requirement in enumerate(requirements):
+        req_id = str(requirement["req_id"])
+        title = str(requirement["title"])
+        op_id = f"OP-{req_id}"
+        name = _camel(_slug(title))
+        method = _method_for(title)
+        op_name = _constant_name(name)
+        local_bounds = _bounds_for_requirement(requirement)
+        normalized_bounds: dict[str, dict[str, Any]] = {}
+        for field_name, bound in local_bounds.items():
+            unique_name = field_name
+            if unique_name in field_bounds and field_bounds[unique_name] != bound:
+                unique_name = f"{_camel(req_id)}{field_name[:1].upper()}{field_name[1:]}"
+            field_bounds[unique_name] = bound
+            normalized_bounds[unique_name] = bound
+        request_fields = _request_fields(normalized_bounds)
+
+        operation = {
+            "op_id": op_id,
+            "name": name,
+            "method": method,
+            "path": f"/api/{_slug(title)}/{op_id.lower()}",
+            "authenticated": True,
+            "req_refs": [req_id],
+            "request_fields": request_fields,
+            "response_fields": [{"name": "id", "type": "string"}],
+            "required": [field["name"] for field in request_fields if field["required"]],
+            "status": 201 if method == "POST" else 200,
+            "data": "object|null",
+        }
+        operations.append(operation)
+        errors[f"{op_name}_NOT_FOUND"] = 404
+        errors[f"{op_name}_INVALID"] = 400
+        acceptance = "；".join(str(value) for value in requirement.get("acceptance", []))
+        if "必填" in acceptance or "不能为空" in acceptance:
+            errors[f"{op_name}_REQUIRED"] = 400
+
+        entity = _pascal(_slug(title))
+        entity_by_req[req_id] = entity
+        fields = [{"name": "id", "type": "string", "pk": True}]
+        fields.extend({"name": field["name"], "type": field["type"], "pk": False} for field in operation["request_fields"])
+        relations = []
+        if index and any(keyword in f"{title}；{acceptance}" for keyword in ("属于", "关联")):
+            previous = entity_by_req[str(requirements[index - 1]["req_id"])]
+            relations.append(f"{entity}.id -> {previous}.id")
+        data_model.append({"entity": entity, "req_refs": [req_id], "fields": fields, "relations": relations, "indexes": ["id"]})
+
+    if isinstance(constraints, str):
+        inherited = [constraints.strip()] if constraints.strip() else []
+    else:
+        inherited = [str(value).strip() for value in (constraints or []) if str(value).strip()]
+    nonfunctional = inherited + ["响应时间 p95 < 500ms", "所有写接口需鉴权"]
+    return {
+        "operations": operations,
+        "errors": errors,
+        "field_bounds": field_bounds,
+        "response_envelope": {
+            "data": "object|null",
+            "error": {"code": "string", "message": "string"},
+            "meta": "object",
+        },
+        "data_model": data_model,
+        "nonfunctional": nonfunctional,
+    }
+
+
+def r1_to_design_spec(run: dict[str, Any], baseline_history: Any = None) -> dict[str, Any]:
+    """把已确认 R1 确定性地转换为带可选持久化父链的设计基线。"""
     board = run.get("blackboard") or {}
     r1 = board.get("r1") or {}
     if run.get("status") != "COMPLETED" or r1.get("status") != "CONFIRMED":
@@ -81,7 +256,6 @@ def r1_to_design_spec(run: dict[str, Any]) -> dict[str, Any]:
     spec_version = f"S1-{run['run_id']}-v1.0"
     contract_version = f"C1-{run['run_id']}-v1.0"
     requirements: list[dict[str, Any]] = []
-    design_entries: list[dict[str, Any]] = []
     for item in raw_requirements:
         req_id = str(item.get("req_id") or "").strip()
         title = str(item.get("description") or req_id).strip()
@@ -101,35 +275,48 @@ def r1_to_design_spec(run: dict[str, Any]) -> dict[str, Any]:
             "acceptance": list(acceptance),
             "constraints": constraints,
         })
+
+    contract = _derive_contract(project_id, requirements, run.get("constraints"))
+    design_entries: list[dict[str, Any]] = []
+    for requirement in requirements:
+        req_id = requirement["req_id"]
+        title = requirement["title"]
+        refs = [operation["op_id"] for operation in contract["operations"] if req_id in operation["req_refs"]]
         design_entries.append({
             "design_id": f"DS-{req_id}",
             "module": f"mvp/{_slug(title)}",
             "req_refs": [req_id],
-            "contract_refs": [],
+            "contract_refs": refs,
             "test_refs": [f"TC-{req_id}-ACCEPTANCE"],
-            "rule": f"实现并验证 {title}；具体技术方案由设计规格评审补充。",
+            "rule": f"实现并验证 {title}；接口行为引用 {', '.join(refs)}，边界与错误响应以 contract 为准。",
         })
 
+    content_hash = canonical_hash({"requirements": requirements, "design_entries": design_entries, "contract": contract})
+    history = baseline_history.record(run["run_id"], content_hash) if baseline_history is not None else {
+        "revision": 1, "baseline_id": f"BL-{run['run_id']}", "parent_baseline_id": None,
+    }
+    source = str(r1.get("generation_source") or "unknown")
+    baseline = {
+        "baseline_id": history["baseline_id"],
+        "project_id": project_id,
+        "revision": history["revision"],
+        "parent_baseline_id": history["parent_baseline_id"],
+        "r1_version": r1.get("version", "R1"),
+        "sha256": content_hash,
+        "confirmed_by": list(r1.get("confirmed_by") or []),
+        "generation_source": "rules" if source == "local-heuristic" else source,
+    }
     return {
         "schema_version": "b01.spec.v1",
-        "generation_source": str(r1.get("generation_source") or "unknown"),
+        "generation_source": source,
         "spec_version": spec_version,
         "contract_version": contract_version,
         "project_id": project_id,
         "title": str(run.get("idea") or project_id),
         "requirements": requirements,
         "design_entries": design_entries,
-        "contract": {
-            "contract_version": contract_version,
-            "operations": [],
-            "errors": {},
-            "field_bounds": {},
-            "response_envelope": {},
-        },
-        "phase1_source": {
-            "run_id": run["run_id"],
-            "r1_version": r1.get("version", "R1"),
-            "generation_source": str(r1.get("generation_source") or "unknown"),
-            "confirmed_by": list(r1.get("confirmed_by") or []),
-        },
+        "contract": {"contract_version": contract_version, **contract},
+        "baseline": baseline,
+        # 兼容一个版本：旧消费方仍可读 phase1_source，新消费方应使用 baseline。
+        "phase1_source": {"run_id": run["run_id"], **baseline},
     }

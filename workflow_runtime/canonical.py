@@ -1,4 +1,4 @@
-"""跨工作块的规范化哈希（C-2）。
+"""跨工作块共用的规范化 JSON 哈希。
 
 同一内容必须得到同一 hash：键排序、无多余空白、UTF-8、不编码中文。
 计划 input_hash 只覆盖 tasks / spec_version / contract_version，
@@ -13,6 +13,7 @@ from typing import Any
 
 
 def canonical_hash(value: Any) -> str:
+    """键排序、无空白、UTF-8 的 JSON SHA-256；不得混入时间戳。"""
     payload = json.dumps(
         value,
         ensure_ascii=False,

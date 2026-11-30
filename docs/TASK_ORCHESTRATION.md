@@ -129,14 +129,26 @@ priority timeout retry_budget escalation_target
      "test_refs": ["..."], "rule": "..."}
   ],
   "contract": {
-    "contract_version": "...",
-    "operations": [{"name": "...", "method": "...", "path": "...", "authenticated": true,
-                    "required": ["..."], "status": 200, "data": "..."}],
-    "errors": {"CODE": 400},
-    "field_bounds": {}
+    "contract_version": "C1-...",
+    "operations": [
+      {"op_id": "OP-001", "name": "createLostItem", "method": "POST", "path": "/api/lost-items",
+       "authenticated": true, "req_refs": ["R-001"],
+       "request_fields": [{"name": "title", "type": "string", "required": true, "bounds": "length:1..80"}],
+       "response_fields": [{"name": "id", "type": "string"}], "status": 201}
+    ],
+    "errors": {"ITEM_NOT_FOUND": 404, "TITLE_TOO_LONG": 400},
+    "field_bounds": {"title": {"type": "string", "min_length": 1, "max_length": 80, "required": true}},
+    "response_envelope": {"data": "object|null", "error": {"code": "string", "message": "string"}, "meta": "object"},
+    "data_model": [{"entity": "LostItem", "fields": [{"name": "id", "type": "string", "pk": true}],
+                    "relations": ["Claim.lost_item_id -> LostItem.id"], "indexes": ["id"]}],
+    "nonfunctional": ["响应时间 p95 < 500ms", "所有写接口需鉴权"]
   }
 }
 ```
+
+`contract` 六块为 `operations / errors / field_bounds / response_envelope / data_model / nonfunctional`。
+由 B02 `phase_bridge` 生成，字段缺省值见 `b01.spec.v1`。桥接只按固定关键词与验收文本做确定性
+结构化转换；无法抽取的边界使用 `source: "default"` 的保守值，不调用模型补写精确约束。
 
 校园失物招领仅作为 fixture（`b01-spec-planner/docs/fixtures/campus-lost-found.*`），
 不得写死为核心流程的唯一输入。

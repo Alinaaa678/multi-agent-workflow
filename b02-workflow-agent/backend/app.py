@@ -50,6 +50,18 @@ class ApplicationService:
         )
         # 任务编排与讨论流程共用同一 HTTP 服务，但状态存于独立的任务库里。
         self.task_api = TaskApi(task_root or (root / "data" / "task-state.db"))
+        from b03_implementation.baseline_history import BaselineHistory  # type: ignore[import-not-found]
+
+        self.baseline_history = BaselineHistory(root / "data" / "baseline-history.db")
+        self.observation_store = None
+        try:
+            from b03_implementation.observation import ObservationStore  # type: ignore[import-not-found]
+
+            self.observation_store = ObservationStore(root / "data" / "observation.db")
+            self.llm_client.set_model_call_recorder(self.observation_store.record_model_call)
+        except (ImportError, AttributeError):
+            # E-2 未合入时保持显式空钩子，不伪造模型工件已落库。
+            pass
 
 
 class RequestHandler(BaseHTTPRequestHandler):
@@ -141,7 +153,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return
             if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "design-spec":
                 run = service.controller.get(parts[2])
-                self._json({"design_spec": r1_to_design_spec(run), "source_run_id": parts[2]})
+                self._json({"design_spec": r1_to_design_spec(run, self.service.baseline_history), "source_run_id": parts[2]})
                 return
             if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "replay":
                 self._json({"replay": service.controller.replay(parts[2])})
@@ -288,7 +300,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return True
         if path == "/api/task-runs/from-discussion":
             run = self.service.controller.get(str(payload.get("discussion_run_id") or ""))
-            spec = r1_to_design_spec(run)
+            spec = r1_to_design_spec(run, self.service.baseline_history)
             self._json(api.create_run_from_spec({
                 **payload,
                 "spec": spec,

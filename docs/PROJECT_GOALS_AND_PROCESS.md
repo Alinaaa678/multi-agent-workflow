@@ -145,6 +145,14 @@ N8 的附加含义：演示基线只能用于演练，不得作为真实运行�
 | C2 | 讨论产出 | 规格由多智能体讨论生成，带 `generation_source=llm` 的基线对象，R1 已确认发布 |
 | C3 | 端到端完整 | 在 C2 基础上叠加真实执行产物与可运行网页 |
 
+**当前案例记录**
+
+| 案例 | 已核验证据 | 级别 |
+|---|---|---|
+| 校园活动报名与签到工具 | 真实 DeepSeek `deepseek-chat` 讨论运行 `RUN-577464C9A0`；基线 `BL-RUN-577464C9A0`，`generation_source=llm`；计划 `PLAN-project-13b8f32d-v1.0`；编排运行 `TASK-RUN-6DD6CBE5`，23/23 任务成功且回放一致 | C2 |
+
+该案例规格见 `b01-spec-planner/docs/fixtures/campus-activity-signup.spec.json`。阶段二验证使用 mock 编排执行，尚无真实执行产物与可运行网页，因此不登记为 C3。
+
 目标要求：**至少有一个 C3 案例**。手写 fixture 只能作为阶段二的输入测试，不能充当端到端案例的证据。
 
 **通用性口径**

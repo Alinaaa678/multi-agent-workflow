@@ -17,14 +17,25 @@ export interface BaselineFacts {
   generationSource: string;
 }
 
-/** 现阶段从 design spec 的 phase1_source 推导可展示的事实；其余字段留空。 */
+/** 优先读取新 baseline，兼容只含 phase1_source 的旧规格。 */
 export function factsFromDesignSpec(spec: Record<string, unknown> | null): BaselineFacts | null {
   if (!spec) return null;
-  const source = (spec.phase1_source ?? {}) as Record<string, unknown>;
+  const legacy = (spec.phase1_source ?? {}) as Record<string, unknown>;
+  const source = (spec.baseline ?? legacy) as Record<string, unknown>;
   return {
-    baselineId: typeof source.run_id === 'string' ? source.run_id : undefined,
+    baselineId: typeof source.baseline_id === 'string'
+      ? source.baseline_id
+      : typeof legacy.run_id === 'string' ? legacy.run_id : undefined,
+    projectId: typeof source.project_id === 'string'
+      ? source.project_id
+      : typeof spec.project_id === 'string' ? spec.project_id : undefined,
+    revision: typeof source.revision === 'number' ? source.revision : undefined,
+    parentId: typeof source.parent_baseline_id === 'string' ? source.parent_baseline_id : undefined,
     r1Version: typeof source.r1_version === 'string' ? source.r1_version : undefined,
+    sha256: typeof source.sha256 === 'string' ? source.sha256 : undefined,
     confirmedBy: Array.isArray(source.confirmed_by) ? (source.confirmed_by as string[]) : [],
-    generationSource: typeof source.generation_source === 'string' ? source.generation_source : 'unknown',
+    generationSource: typeof source.generation_source === 'string'
+      ? source.generation_source
+      : typeof spec.generation_source === 'string' ? spec.generation_source : 'unknown',
   };
 }
