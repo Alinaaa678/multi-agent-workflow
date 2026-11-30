@@ -205,8 +205,11 @@ R1 与设计规格分别形成父链。
 | POST | `/api/task-runs/{run_id}/replay` | 事件回放并与快照比对 |
 | POST | `/api/runs/{run_id}/messages` | 追加用户插话，返回 202 |
 | GET | `/api/runs/{run_id}/messages` | 查看消息及 `consumed_at`/`applied_to` |
+| POST | `/api/runs/{run_id}/clarify` | 基于想法与回答生成下一轮针对性追问 |
 | POST | `/api/runs/{run_id}/roundtable` | 追加圆桌指令，返回 202 |
 | POST | `/api/runs/{run_id}/confirm` | agent 四角色共识确认，body 可空 |
+| POST | `/api/runs/{run_id}/semantic-review` | 执行真实 agent 语义设计评审 |
+| GET | `/api/runs/{run_id}/visualization` | 读取观点/异议 diff、评分维度和澄清历史 |
 
 `POST /api/task-plans/load` 请求：
 
@@ -366,8 +369,8 @@ GET /api/runs/{run_id}/messages
 | mode | 跳过的阶段 | 结果 |
 | --- | --- | --- |
 | `full` | 无 | 完整四角色共识并发布 R1 |
-| `simplified` | `PROPOSAL_REVIEW`、`HUMAN_CONFIRMATION` | EVALUATE 后直接进入 COMPLETED，不生成 R1 |
-| `minimal` | `CRITIQUE`、`EVALUATE`、`PROPOSAL_REVIEW`、`HUMAN_CONFIRMATION` | CLUSTER 后直接进入 COMPLETED，3 步内完成 |
+| `simplified` | `PROPOSAL_REVIEW`、`HUMAN_CONFIRMATION` | EVALUATE 后进入 COMPLETED；自动生成并发布 R1 和生成源证据 |
+| `minimal` | `CRITIQUE`、`EVALUATE`、`PROPOSAL_REVIEW`、`HUMAN_CONFIRMATION` | CLUSTER 后 3 步内进入 COMPLETED；仍发布 R1，可生成设计规格 |
 
 跳阶段只记录 `STAGE_SKIPPED` 事件，不把跳过阶段伪装成已执行：
 
@@ -383,8 +386,61 @@ GET /api/runs/{run_id}/messages
 }
 ```
 
-`run.mode` 会持久化到运行快照。非法 mode 返回 400；简化/极简模式没有确认后的 R1，
-不得调用阶段二桥接接口。
+`run.mode` 会持久化到运行快照。非法 mode 返回 400。按 B 的新要求，简化/极简模式只跳过
+中间讨论阶段，不跳终态产物：`_finalize_fast_mode_r1()` 在 COMPLETED 前准备需求草案、
+补齐四角色 signoff 并发布 `CONFIRMED` R1，因此 `GET /api/runs/{id}/design-spec` 仍可生成
+设计规格。
+
+### 3.6 动态澄清、语义评审与可视化证据
+
+动态澄清：
+
+```json
+POST /api/runs/{run_id}/clarify
+{"answer": "首期只允许校内实名用户使用。"}
+
+{
+  "questions": ["第 2 轮：请确认隐私边界与失败处理要求。"],
+  "history": [{"round": 1, "generation_source": "llm"}]
+}
+```
+
+问题由想法、约束和已回答内容生成；未配置模型时使用离线规则并在
+`generation_sources.clarification` 标记为 `local-offline-fallback`。
+
+用户意见消费后，`decisions[]` 同时包含 `response`、`writeback` 和 `applied_to`；
+`applied_to` 为 `R1-{hash}` 或 `BL-{run_id}`，不再写阶段名。`conversation_messages`
+也同步该 ID，便于前端按产物追踪。
+
+语义评审：
+
+```json
+POST /api/runs/{run_id}/semantic-review
+{"design_spec": {"design_review": {
+  "structural_status": "PASSED",
+  "semantic_status": "PASSED",
+  "semantic_review": {"review_source": "llm", "reviewed_sha256": "..."}
+}}}
+```
+
+`semantic_status` 只有在模型启用、四个角色均给出 Agree/Conditional 且理由完整时才允许
+从 `PENDING_AGENT_REVIEW` 改为 `PASSED`。结构审查 `structural_status=PASSED` 不能替代语义评审。
+
+可视化证据：
+
+```json
+GET /api/runs/{run_id}/visualization
+{
+  "visual_history": [{
+    "change_id": "V001", "action": "claims_added",
+    "added_claims": ["C001"], "removed_claims": [],
+    "added_objections": [], "removed_objections": [],
+    "before": {...}, "after": {...}
+  }],
+  "scorecard": [{"dimension": "证据充分性", "score": 4, "reason": "..."}],
+  "clarification_history": [{"round": 1, "questions": [...]}]
+}
+```
 
 ## 4. B03 状态持久化（D18/D19）
 
