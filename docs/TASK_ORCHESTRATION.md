@@ -3,11 +3,6 @@
 本文是第二阶段（设计规格 → 任务分解 → 编排 → 持久化 → 执行 → 验收 → 可视化 → 发布）
 的唯一接口契约。各工作块实现时必须严格匹配本文字段名与取值，不得自行改名或增删必填字段。
 
-> **机器可读定义见 [`contracts/`](contracts/)**：本文描述的 plan / task / 状态 / 事件 /
-> 错误响应字段以该目录的 JSON Schema 为准。**改字段先改 Schema 再改本文**，并同步
-> `workflow_runtime/check_schemas.py` 比对的代码常量；`python workflow_runtime/verify_contracts.py`
-> 会检查二者是否漂移。
-
 总体流程分为两个阶段：
 
 ```text
@@ -76,10 +71,6 @@ SUCCEEDED      -> （终态，不再迁移）
 | `spec_version` | string | 是 | 规格版本 |
 | `contract_version` | string | 是 | 契约版本 |
 | `plan_version` | string | 是 | 计划版本，格式 `PLAN-<project>-v<n>.<n>` |
-| `plan_id` | string | 否 | 计划登记编号；PATCH 生成的新版本使用新编号 |
-| `revision` | integer | 否 | CAS 版本号，从 1 起；同谱系的 revision 单调递增 |
-| `input_hash` | string | 否 | `canonical_hash({tasks, spec_version, contract_version})`，不含 plan_id/时间戳 |
-| `base_plan_id` | string | 否 | 谱系根编号，CAS 按它定位最新版本 |
 | `generated_by` | string | 是 | 生成者 |
 | `generated_at` | string | 是 | 生成时间 |
 | `required_requirements` | string[] | 是 | 必须全部被覆盖的需求编号 |
@@ -156,21 +147,6 @@ priority timeout retry_budget escalation_target
 - `plan_version` 随输入变化递增；`input_snapshot` 记录输入哈希。
 - 同时输出 `traceability.json`：`design_id → req_refs → contract_refs → test_refs → task_refs`。
 
-### 2.3 分解器契约（C-7）
-
-统一入口 `b01.decomposer.decompose(spec, *, mode="base", llm_client=None)`，返回
-`{tasks, traceability, assumptions, decomposition_meta}`：
-
-| 模式 | 行为 |
-| --- | --- |
-| `base`（缺省） | 就是原 `build_tasks_from_spec` 的逐字节输出；pipeline/fixture/CI 一律走它 |
-| `enhanced` | 应用 `split_api_impl` / `split_acceptance` / `infer_write_scope` 三条确定性规则 |
-| `hybrid` | 在 enhanced 骨架上让模型只补 `estimates` 与 `extra_dependencies`；非法或失败时回落 enhanced 并记 assumption |
-
-`base`/`enhanced` 必须确定性（同一输入两次输出 JSON 相等），否则 `input_hash` 与回放一致性失效。
-`POST /api/task-runs/from-spec` 的 `decomposition_mode` 可显式选择模式，非 `base` 时响应带
-`decomposition_meta`。
-
 ## 3. B02 任务编排 API
 
 前缀与现有讨论控制器一致：同一 HTTP 服务，路径以 `/api/` 开头。
@@ -182,8 +158,6 @@ priority timeout retry_budget escalation_target
 | POST | `/api/task-runs/from-discussion` | 已确认 R1 → 设计规格 → 创建任务运行 |
 | GET | `/api/task-plans` | 已载入计划列表 |
 | GET | `/api/task-plans/{plan_id}` | 计划详情（含 DAG） |
-| PATCH | `/api/task-plans/{plan_id}` | 整份提交 tasks，CAS 通过后生成新计划版本 |
-| POST | `/api/task-plans/{plan_id}/rederive` | 按新规格增量重算受影响需求，未变任务保留编号 |
 | POST | `/api/task-runs` | 由计划创建任务运行 |
 | GET | `/api/task-runs` | 运行列表 |
 | GET | `/api/task-runs/{run_id}` | 运行快照 |
@@ -192,15 +166,10 @@ priority timeout retry_budget escalation_target
 | GET | `/api/task-runs/{run_id}/events` | 事件列表（`after`/`limit`） |
 | GET | `/api/task-runs/{run_id}/dag` | DAG 视图（节点+边） |
 | POST | `/api/task-runs/{run_id}/replay` | 事件回放并与快照比对 |
-
-`PATCH /api/task-plans/{plan_id}` 请求：
-```json
-{"expected_revision": 3, "tasks": [ ...完整任务列表... ], "reason": "用户调整依赖"}
-```
-响应 `{"plan": {新版本摘要}, "previous_plan_id": "...", "revision": 4}`。
-revision 不匹配返回 `409 {"error": {"code": "REVISION_CONFLICT", "message": "...", "current_revision": 4}}`；
-校验失败返回 `422 {"error": {"code": "VALIDATION_FAILED", "message": "...", "details": {"findings": [...]}}}`。
-旧计划与已绑定旧版本 run 保持不变。
+| POST | `/api/runs/{run_id}/messages` | 追加用户插话，返回 202 |
+| GET | `/api/runs/{run_id}/messages` | 查看消息及 `consumed_at`/`applied_to` |
+| POST | `/api/runs/{run_id}/roundtable` | 追加圆桌指令，返回 202 |
+| POST | `/api/runs/{run_id}/confirm` | agent 四角色共识确认，body 可空 |
 
 `POST /api/task-plans/load` 请求：
 
@@ -303,6 +272,82 @@ TASK_ACCEPTED TASK_REJECTED TASK_RETRY_SCHEDULED TASK_BLOCKED TASK_COMPLETED TAS
   "counts": {"...": 0}, "topological_order": ["..."]
 }
 ```
+
+### 3.4 阶段边界消息与圆桌指令（A-3/A-5）
+
+用户插话与圆桌指令都只写入 `conversation_messages`，返回 202，不推进阶段、不产生等待态。
+消息在下一阶段执行开头被消费（`_consume_user_messages`），写入 `consumed_at` 和
+`applied_to`，并把内容注入 `extra_context` 供角色适配器使用。
+
+追加用户插话：
+
+```json
+POST /api/runs/{run_id}/messages
+{"content": "首期优先隐私与可控成本。"}
+
+202 {"message": {"message_id": "MSG-...", "kind": "user", "content": "...", "consumed_at": null}}
+```
+
+追加圆桌指令：
+
+```json
+POST /api/runs/{run_id}/roundtable
+{"action": "call_on", "target_role": "技术架构师", "content": "请说明失败路径边界。", "role": "产品经理"}
+
+202 {"message": {"message_id": "MSG-...", "kind": "roundtable", "action": "call_on", "target_role": "技术架构师"}}
+```
+
+`action` 仅允许四种：
+
+| action | 目标 | 阶段边界行为 |
+| --- | --- | --- |
+| `call_on` | `target_role` | 指定角色以 `Conditional` 立场发言，写入 `stances` |
+| `follow_up` | `target_role` | 追问写入 `open_questions`，标记 `[圆桌追问->角色]` |
+| `demand_evidence` | `target_role` | 写入 `category=fact, severity=high` 的开放异议 |
+| `debate` | `target_role` | 写入 `Disagree` 立场；若有开放异议则关联 `objection_ref` |
+
+正文也支持前缀 `[圆桌:action]`，后端会解析前缀并去掉它，避免前端必须显式传 `action`。
+
+消费后查询：
+
+```json
+GET /api/runs/{run_id}/messages
+{"messages": [{"message_id": "...", "consumed_at": "...", "applied_to": "INTAKE"}]}
+```
+
+约束：四种指令都不改变 `stage/status`；`demand_evidence` 产生的高影响异议仍走
+`AUTO_DEBATE` 或有限修订路径，不恢复人工审批门。
+
+### 3.5 运行模式（A-4）
+
+`POST /api/runs` 支持可选 `mode`，缺省 `full`：
+
+```json
+{"idea": "构建一个可验证的协作流程", "constraints": "...", "mode": "simplified"}
+```
+
+| mode | 跳过的阶段 | 结果 |
+| --- | --- | --- |
+| `full` | 无 | 完整四角色共识并发布 R1 |
+| `simplified` | `PROPOSAL_REVIEW`、`HUMAN_CONFIRMATION` | EVALUATE 后直接进入 COMPLETED，不生成 R1 |
+| `minimal` | `CRITIQUE`、`EVALUATE`、`PROPOSAL_REVIEW`、`HUMAN_CONFIRMATION` | CLUSTER 后直接进入 COMPLETED，3 步内完成 |
+
+跳阶段只记录 `STAGE_SKIPPED` 事件，不把跳过阶段伪装成已执行：
+
+```json
+{
+  "type": "STAGE_SKIPPED",
+  "payload": {
+    "from": "EVALUATE",
+    "skipped": ["PROPOSAL_REVIEW", "HUMAN_CONFIRMATION"],
+    "to": "COMPLETED",
+    "mode": "simplified"
+  }
+}
+```
+
+`run.mode` 会持久化到运行快照。非法 mode 返回 400；简化/极简模式没有确认后的 R1，
+不得调用阶段二桥接接口。
 
 ## 4. B03 状态持久化（D18/D19）
 
