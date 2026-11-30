@@ -105,6 +105,13 @@ export function RequirementsView({
 
   const board = detail?.blackboard;
   const r1 = board?.r1 ?? null;
+  const contract = (designSpec?.contract ?? {}) as Record<string, unknown>;
+  const contractCount = (key: string) => {
+    const value = contract[key];
+    if (Array.isArray(value)) return `${value.length} 项`;
+    if (value && typeof value === 'object') return `${Object.keys(value).length} 项`;
+    return '待补全';
+  };
   const draftRequirements = useMemo(
     () => board?.requirements_draft?.requirements ?? [],
     [board],
@@ -260,6 +267,11 @@ export function RequirementsView({
             ) : (
               <p className="empty-state">尚无角色表态。需求确认由 agent 角色互相确认完成，不设人工勾选。</p>
             )}
+            {r1 && (
+              <p className="source-note real">
+                R1 确认角色：{r1.confirmed_by?.length ? r1.confirmed_by.join('、') : '尚未记录'}
+              </p>
+            )}
             {board?.decisions?.length ? (
               <div style={{ marginTop: 12 }}>
                 <b style={{ fontSize: 12, color: 'var(--muted)' }}>讨论中形成的决定</b>
@@ -285,10 +297,20 @@ export function RequirementsView({
           <section className="requirement-section">
             <h3>设计规格</h3>
             {designSpec ? (
-              <details>
-                <summary>查看由 R1 生成的设计规格（{Object.keys(designSpec).length} 个顶层字段）</summary>
-                <pre className="spec-pre">{JSON.stringify(designSpec, null, 2)}</pre>
-              </details>
+              <>
+                <div className="requirement-grid" aria-label="设计规格六块摘要">
+                  <div><b>接口操作</b><p>{contractCount('operations')}</p></div>
+                  <div><b>错误码</b><p>{contractCount('errors')}</p></div>
+                  <div><b>字段边界</b><p>{contractCount('field_bounds')}</p></div>
+                  <div><b>响应结构</b><p>{contractCount('response_envelope')}</p></div>
+                  <div><b>数据模型</b><p>{contractCount('data_model')}</p></div>
+                  <div><b>非功能约束</b><p>{contractCount('nonfunctional')}</p></div>
+                </div>
+                <details>
+                  <summary>展开原始 JSON（{Object.keys(designSpec).length} 个顶层字段）</summary>
+                  <pre className="spec-pre">{JSON.stringify(designSpec, null, 2)}</pre>
+                </details>
+              </>
             ) : (
               <p className="empty-state">该讨论尚无 R1，设计规格未生成。</p>
             )}

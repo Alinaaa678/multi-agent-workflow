@@ -11,17 +11,31 @@ import { DISCUSSION_PHASES, SEATS, phaseIndexForStage } from '../constants/discu
 
 interface Props {
   discussion: DiscussionRun | null;
+  designSpec: Record<string, unknown> | null;
   /** 用户在圆桌输入的文字；由 App 持有，便于阶段三接入时直接读取。 */
   chatDraft: string;
   onChatDraftChange: (value: string) => void;
   onOpenRequirements: () => void;
 }
 
-export function RoundTableView({ discussion, chatDraft, onChatDraftChange, onOpenRequirements }: Props) {
-  const phase = phaseIndexForStage(discussion?.stage);
+const EXECUTION_STAGES = new Set([
+  'INTAKE', 'DIVERGE', 'CLUSTER', 'CRITIQUE', 'EVALUATE', 'PROPOSAL_REVIEW',
+  'HUMAN_CONFIRMATION', 'DESIGN_SPEC', 'COMPLETED',
+]);
+
+export function RoundTableView({ discussion, designSpec, chatDraft, onChatDraftChange, onOpenRequirements }: Props) {
+  const isExecutionStage = Boolean(discussion && EXECUTION_STAGES.has(discussion.stage));
+  // 空讨论与 WAITING_* / STOPPED 等控制态保持“非阶段”状态，不能回退成阶段 A。
+  const phase = isExecutionStage ? phaseIndexForStage(discussion?.stage) : { current: -1, done: 0 };
   const signoffs = discussion?.blackboard?.signoffs ?? [];
   const claims = discussion?.blackboard?.claims ?? [];
   const objections = discussion?.blackboard?.objections ?? [];
+  const contract = (designSpec?.contract ?? {}) as Record<string, unknown>;
+  const count = (key: string) => {
+    const value = contract[key];
+    if (Array.isArray(value)) return value.length;
+    return value && typeof value === 'object' ? Object.keys(value).length : 0;
+  };
 
   return (
     <>
@@ -164,9 +178,9 @@ export function RoundTableView({ discussion, chatDraft, onChatDraftChange, onOpe
             </div>
             <dl className="kv">
               <dt>需求条目</dt><dd>{discussion?.blackboard?.requirements_draft?.requirements?.length ?? discussion?.blackboard?.r1?.requirements.length ?? 0} 条</dd>
-              <dt>接口 / 错误码</dt><dd>待设计规格阶段补全</dd>
-              <dt>字段边界 / 数据模型</dt><dd>待设计规格阶段补全</dd>
-              <dt>非功能约束</dt><dd>待设计规格阶段补全</dd>
+              <dt>接口 / 错误码</dt><dd>{designSpec ? `${count('operations')} 项 / ${count('errors')} 项` : '待补全'}</dd>
+              <dt>字段边界 / 数据模型</dt><dd>{designSpec ? `${count('field_bounds')} 项 / ${count('data_model')} 项` : '待补全'}</dd>
+              <dt>响应结构 / 非功能</dt><dd>{designSpec ? `${count('response_envelope')} 块 / ${count('nonfunctional')} 项` : '待补全'}</dd>
             </dl>
           </section>
         </aside>

@@ -106,6 +106,24 @@ export interface CreateDiscussionPayload {
   max_rounds?: number;
 }
 
+export interface ConversationMessage {
+  message_id: string;
+  run_id: string;
+  stage?: string | null;
+  role: string;
+  content: string;
+  created_at: string;
+  consumed_at?: string | null;
+  applied_to?: string | null;
+}
+
+export interface SendMessageResult {
+  queued?: boolean;
+  message_id?: string;
+  pending_count: number;
+  message?: ConversationMessage;
+}
+
 async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(url, { signal, headers: { Accept: 'application/json' } });
   if (!response.ok) {
@@ -193,6 +211,20 @@ export function confirmDiscussionByConsensus(
   roles: string[],
 ): Promise<{ run: DiscussionRun }> {
   return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/confirm`, { members: roles });
+}
+
+/** A-3 对话记忆：读取真实消息；后端未合入时由调用方展示空态。 */
+export function listMessages(
+  baseUrl: string,
+  runId: string,
+  signal?: AbortSignal,
+): Promise<{ messages: ConversationMessage[] }> {
+  return fetchJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/messages`, signal);
+}
+
+/** 非阻塞插话：202 仅表示已接收，阶段边界消费后由 consumed_at/applied_to 标记。 */
+export function sendMessage(baseUrl: string, runId: string, content: string): Promise<SendMessageResult> {
+  return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/messages`, { content });
 }
 
 /** 任务运行列表：展示项目阶段与完成进度的真实来源。 */

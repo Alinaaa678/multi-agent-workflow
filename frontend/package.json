@@ -8,8 +8,9 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint src",
     "preview": "vite preview",
-    "test": "node tests/ui_smoke.mjs http://localhost:4321",
+    "test": "vitest run",
     "test:unit": "vitest run",
+    "test:ui": "node tests/ui_smoke.mjs http://localhost:4321",
     "ui_layout": "node tests/ui_smoke.mjs http://localhost:4321 --layout-only"
   },
   "dependencies": {

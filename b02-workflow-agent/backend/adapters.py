@@ -170,7 +170,15 @@ class RequirementGateway:
             "objections": blackboard.get("objections", []),
             "open_questions": blackboard.get("open_questions", []),
         }
-        result = self.llm_client.complete_json(system=system, user=json.dumps(user, ensure_ascii=False))
+        result = self.llm_client.complete_json(
+            system=system,
+            user=json.dumps(user, ensure_ascii=False),
+            context={
+                "run_id": str(blackboard.get("run_id") or "unknown"),
+                "node_id": str(blackboard.get("stage") or "PROPOSAL_REVIEW"),
+                "role": "产品经理",
+            },
+        )
         requirements = self._normalize_requirements(result.get("requirements"))
         return self._draft(requirements, blackboard, source="llm")
 
