@@ -6,21 +6,22 @@ from .errors import AgentExecutionError, WorkflowError
 from .llm import OpenAICompatibleClient
 
 ROLES = ("产品经理", "用户研究员", "技术架构师", "质疑者")
-MEMBERS = ("成员 A", "成员 B", "成员 C", "成员 D", "成员 E", "成员 F")
 
 
 class LocalAgentGateway:
     """B04 test adapter. It supplies role outputs but never controls stage transitions."""
 
-    def frame(self, idea: str, constraints: str) -> dict:
+    def frame(self, idea: str, constraints: str, extra_context: list[str] | None = None) -> dict:
+        questions = ["哪些价值取舍需要显式记录并由角色共识确认？"]
+        questions.extend(f"用户补充：{item}" for item in (extra_context or []))
         return {
             "problem": f"围绕“{idea}”形成可评审的 MVP 建设方案。",
             "assumptions": ["目标用户与真实使用频率尚待验证", "团队优先实现可验证的最小流程"],
-            "open_questions": ["哪些价值取舍需要由六名成员最终确认？"],
+            "open_questions": questions,
             "constraints": constraints,
         }
 
-    def independent(self, idea: str, constraints: str, scenario: str) -> list[dict]:
+    def independent(self, idea: str, constraints: str, scenario: str, extra_context: list[str] | None = None) -> list[dict]:
         if scenario == "agent_failure":
             raise AgentExecutionError("B04 角色调用失败：已模拟模型超时，未生成任何观点。")
         content = {
@@ -31,13 +32,16 @@ class LocalAgentGateway:
         }
         return [{
             "role": role, "claim": content[role],
-            "reason": f"该观点只来自{role}的专业职责，首轮未读取其他角色答案。",
+            "reason": (
+                f"该观点只来自{role}的专业职责，首轮未读取其他角色答案。"
+                + (f" 已纳入 {len(extra_context or [])} 条阶段边界用户补充。" if extra_context else "")
+            ),
             "evidence": "当前仅有用户输入，无外部事实证据。",
             "assumptions": ["输入想法具有进一步评审价值"],
             "impact": "影响 Proposal 的范围、风险与验证计划。",
         } for role in ROLES]
 
-    def critique(self, blackboard: dict, round_number: int, scenario: str) -> dict:
+    def critique(self, blackboard: dict, round_number: int, scenario: str, extra_context: list[str] | None = None) -> dict:
         objections = blackboard["objections"]
         stances = []
         new_objections = []
@@ -50,7 +54,7 @@ class LocalAgentGateway:
             if scenario == "value_conflict":
                 new_objections.append({
                     "raised_by": "质疑者", "target_id": claims[0]["claim_id"], "category": "value",
-                    "content": "功能完整性与隐私、成本之间存在需要人类选择的价值冲突，不能由模型投票代替。",
+                    "content": "功能完整性与隐私、成本之间存在需要显式取舍的价值冲突，不能由模型投票代替。",
                     "severity": "high", "evidence": "当前规格没有给出团队的价值优先级。", "status": "open",
                 })
             elif scenario == "budget_exhaustion":
@@ -75,7 +79,10 @@ class LocalAgentGateway:
             stances = [{"role": role, "stance": "Disagree" if role == "质疑者" else "Conditional", "reason": "需要回应本轮具体异议并补充验证条件。"} for role in ROLES]
         return {"objections": new_objections, "stances": stances}
 
-    def draft_proposal(self, blackboard: dict) -> str:
+    def draft_proposal(self, blackboard: dict, extra_context: list[str] | None = None) -> str:
+        supplement = ""
+        if extra_context:
+            supplement = "\n\n## 阶段边界用户补充\n" + "\n".join(f"- {item}" for item in extra_context)
         return (
             f"# Proposal：{blackboard['idea']}\n\n"
             "## 背景与问题\n形成范围明确、可验证、保留分歧的最小建设方案。\n\n"
@@ -83,14 +90,15 @@ class LocalAgentGateway:
             "## MVP 范围与非目标\n仅纳入经评审的核心能力；证据不足或未经确认的功能不进入基线。\n\n"
             "## 技术方案概要\n使用职责明确的角色适配器、结构化黑板和受控 Workflow；模型输出不代替质量证据。\n\n"
             "## 风险与成功指标\n重点检查隐私、权限、成本、失败路径；以规定用例和人工评审记录作为阶段证据。"
+            + supplement
         )
 
-    def review_proposal(self, blackboard: dict) -> list[dict]:
+    def review_proposal(self, blackboard: dict, extra_context: list[str] | None = None) -> list[dict]:
         unresolved_high = any(item["status"] == "open" and item["severity"] == "high" for item in blackboard["objections"])
         return [{
             "role": role,
             "stance": "Pending" if unresolved_high else "Agree",
-            "reason": "仍有高影响异议，暂不审阅通过。" if unresolved_high else "已阅读 Proposal、未决项和保留分歧，同意提交人类需求确认。",
+            "reason": "仍有高影响异议，暂不审阅通过。" if unresolved_high else "已阅读 Proposal、未决项和保留分歧，同意提交 agent 共识确认。",
         } for role in ROLES]
 
 
@@ -105,7 +113,7 @@ class ConsensusEvaluator:
         return {
             "open_count": len(open_items), "high_count": len(high), "new_count": len(current),
             "needs_human": needs_human, "can_proceed": not open_items,
-            "reason": "存在需要人类裁决的高影响价值分歧。" if needs_human else (f"仍有 {len(open_items)} 项开放异议。" if open_items else "开放异议均已处理，可进入 Proposal 审阅。"),
+            "reason": "存在需要 agent 自动辩论的高影响价值分歧。" if needs_human else (f"仍有 {len(open_items)} 项开放异议。" if open_items else "开放异议均已处理，可进入 Proposal 审阅。"),
             "stance_counts": self._stance_counts(blackboard["stances"]),
         }
 
@@ -135,7 +143,7 @@ class RequirementGateway:
     The fallback is intentionally domain-sensitive so the prototype remains
     useful without credentials.  When an OpenAI-compatible API is configured,
     the model supplies the requirements and the same validation gate still
-    requires six independent human confirmations.
+    requires all four agent roles to sign off.
     """
 
     def __init__(self, llm_client: OpenAICompatibleClient | None = None):
@@ -236,19 +244,25 @@ class RequirementGateway:
         }
 
     @staticmethod
-    def publish(draft: dict, members: list[str]) -> dict:
-        if len(members) != 6 or set(members) != set(MEMBERS):
-            raise WorkflowError("R1 发布必须由六名成员分别确认，沉默或 Pending 不算赞同。")
+    def publish(draft: dict, roles: list[str]) -> dict:
+        if not isinstance(roles, list) or set(roles) != set(ROLES):
+            raise WorkflowError("R1 发布必须由四个 agent 角色分别确认，沉默或 Pending 不算赞同。")
+        signoffs = draft.get("signoffs")
+        if not isinstance(signoffs, list) or {item.get("role") for item in signoffs if isinstance(item, dict)} != set(ROLES):
+            raise WorkflowError("四个角色必须逐一给出 signoff，缺角色不能发布 R1。")
+        for item in signoffs:
+            if not isinstance(item, dict) or item.get("stance") not in ("Agree", "Conditional"):
+                raise WorkflowError("角色表态必须是 Agree 或 Conditional，Disagree 不能发布 R1。")
+            if not str(item.get("reason") or "").strip():
+                raise WorkflowError("角色表态必须附带理由，空理由不能发布 R1。")
         requirements = draft.get("requirements", [])
         if not requirements or any(not item.get("acceptance") or not item.get("req_id") for item in requirements):
             raise WorkflowError("需求草案缺少编号或验收条件，不能发布 R1。")
-        confirmed = list(requirements)
-        for item in confirmed:
-            item["status"] = "CONFIRMED"
+        confirmed = [{**item, "status": "CONFIRMED"} for item in requirements]
         return {
             "version": "R1",
             "status": "CONFIRMED",
             "requirements": confirmed,
             "generation_source": str(draft.get("generation_source") or "unknown"),
-            "confirmed_by": list(members),
+            "confirmed_by": list(roles),
         }
