@@ -90,8 +90,9 @@
 | 案例 | 真实来源与基线 | 阶段二验证 | 当前级别 |
 | --- | --- | --- | --- |
 | 校园活动报名与签到工具 | DeepSeek `deepseek-chat` 多智能体讨论；运行 `RUN-577464C9A0`；基线 `BL-RUN-577464C9A0`；`generation_source=llm` | 计划 `PLAN-project-13b8f32d-v1.0`；运行 `TASK-RUN-6DD6CBE5`；23/23 任务 `SUCCEEDED`；177 个事件；DAG 23 节点 / 127 边；回放一致 | **C2** |
+| 校园二手教材交换平台 | DeepSeek `deepseek-chat` 四角色讨论；运行 `RUN-71011FF33D`；基线 `BL-RUN-71011FF33D`；R1 `R1-9a279b38511a` 已确认；两条用户插话分别在 INTAKE、DIVERGE 边界消费 | 计划 `PLAN-project-730252bd-v1.0`；运行 `TASK-RUN-D1B6D0F6`；23/23 任务 `SUCCEEDED`；177 个事件；DAG 23 节点 / 127 边；回放一致 | **C2** |
 
-规格证据保存在 `b01-spec-planner/docs/fixtures/campus-activity-signup.spec.json`，包含 7 条需求、7 个接口操作、版本与 sha256 基线。该案例的阶段二验证使用 mock 编排执行，尚无真实执行网页，因此不构成 C3。
+两个案例的规格证据分别保存在 `b01-spec-planner/docs/fixtures/campus-activity-signup.spec.json` 与 `campus-textbook-exchange.spec.json`。教材交换案例另有 `campus-textbook-exchange.evidence.json`，保存真实观点、异议、四角色签核、语义评审及两条消息的消费事件；其语义评审结论为 `PENDING_AGENT_REVIEW`，未伪装为通过。两个案例的阶段二验证均使用 mock 编排执行，尚无真实执行网页，因此不构成 C3。
 
 ## 快速开始
 

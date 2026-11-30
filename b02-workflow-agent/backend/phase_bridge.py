@@ -340,19 +340,30 @@ def apply_semantic_review(design_spec: dict[str, Any], review: dict[str, Any]) -
     if semantic == "PASSED":
         signoffs = review_copy.get("signoffs") or []
         roles = {item.get("role") for item in signoffs if isinstance(item, dict)}
+        expected_sha256 = canonical_hash({
+            "requirements": result.get("requirements", []),
+            "design_entries": result.get("design_entries", []),
+            "contract": result.get("contract", {}),
+        })
         valid = (
-            roles == set(ROLES)
+            isinstance(signoffs, list)
+            and len(signoffs) == len(ROLES)
+            and roles == set(ROLES)
             and all(
-                item.get("stance") in ("Agree", "Conditional")
+                isinstance(item, dict)
+                and item.get("stance") in ("Agree", "Conditional")
                 and bool(str(item.get("reason") or "").strip())
                 for item in signoffs
             )
             and review_copy.get("review_source") == "llm"
-            and bool(review_copy.get("reviewed_sha256"))
+            and result.get("design_review", {}).get("structural_status") == "PASSED"
+            and review_copy.get("reviewed_sha256") == expected_sha256
         )
         if not valid:
             semantic = "PENDING_AGENT_REVIEW"
-            review_copy["summary"] = "语义评审 signoff 不完整或缺少模型来源证据；不能标记为通过。"
+            review_copy["summary"] = (
+                "语义评审签核、模型来源、结构状态或被评审内容哈希不匹配；不能标记为通过。"
+            )
     result["design_review"]["semantic_status"] = semantic
     result["design_review"]["semantic_review"] = review_copy
     return result

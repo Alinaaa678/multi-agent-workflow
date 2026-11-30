@@ -1,0 +1,777 @@
+{
+  "schema_version": "b01.spec.v1",
+  "generation_source": "llm",
+  "spec_version": "S1-RUN-71011FF33D-v1.0",
+  "contract_version": "C1-RUN-71011FF33D-v1.0",
+  "project_id": "project-730252bd",
+  "title": "校园二手教材交换平台",
+  "requirements": [
+    {
+      "req_id": "R1",
+      "title": "校内实名用户通过统一登录进入平台，平台仅保存内部用户标识与实名认证状态，不保存或展示学号明文。",
+      "description": "校内实名用户通过统一登录进入平台，平台仅保存内部用户标识与实名认证状态，不保存或展示学号明文。",
+      "priority": "must",
+      "acceptance": [
+        "未登录用户访问任意教材页面被重定向至统一登录；登录成功后平台数据库用户表中不存在学号明文字段，仅存在内部UID与认证状态；公开接口返回的用户信息中不含学号。"
+      ],
+      "constraints": [
+        "来源于阶段一已确认 R1",
+        "移动端、隐私、成本可控、复用统一登录"
+      ]
+    },
+    {
+      "req_id": "R2",
+      "title": "实名用户可发布教材信息，必填书名、ISBN、成色、图片、描述与联系方式可见范围，发布前对自由文本做敏感信息检测。",
+      "description": "实名用户可发布教材信息，必填书名、ISBN、成色、图片、描述与联系方式可见范围，发布前对自由文本做敏感信息检测。",
+      "priority": "must",
+      "acceptance": [
+        "缺少任一必填项时发布被阻止并提示具体缺失字段；描述或书名中包含手机号、学号或精确宿舍号格式时发布被拦截并提示修改；发布成功后该教材出现在发布者的我的发布列表中。"
+      ],
+      "constraints": [
+        "来源于阶段一已确认 R1",
+        "移动端、隐私、成本可控、复用统一登录"
+      ]
+    },
+    {
+      "req_id": "R3",
+      "title": "用户可在移动端列表页按书名、ISBN、成色筛选教材，公开列表仅展示脱敏字段与校区级模糊位置。",
+      "description": "用户可在移动端列表页按书名、ISBN、成色筛选教材，公开列表仅展示脱敏字段与校区级模糊位置。",
+      "priority": "must",
+      "acceptance": [
+        "按ISBN精确检索能返回对应教材；列表接口响应中不含手机号、学号、楼栋或宿舍号字段；位置字段仅显示校区名称；未登录或身份断言无效的请求被拒绝并限流。"
+      ],
+      "constraints": [
+        "来源于阶段一已确认 R1",
+        "移动端、隐私、成本可控、复用统一登录"
+      ]
+    },
+    {
+      "req_id": "R4",
+      "title": "提供站内私信作为意向表达与约见载体，联系方式默认隐藏，发布者可显式授权可见范围，授权限时有效且可撤回。",
+      "description": "提供站内私信作为意向表达与约见载体，联系方式默认隐藏，发布者可显式授权可见范围，授权限时有效且可撤回。",
+      "priority": "must",
+      "acceptance": [
+        "教材详情页默认不展示任何联系方式；用户可向发布者发起站内私信并收到会话记录；发布者授权后对方在有效期内可见联系方式，过期后自动隐藏；发布者可随时撤回授权且撤回后对方立即不可见。"
+      ],
+      "constraints": [
+        "来源于阶段一已确认 R1",
+        "移动端、隐私、成本可控、复用统一登录"
+      ]
+    },
+    {
+      "req_id": "R5",
+      "title": "提供举报与下架治理闭环，运营可对违规教材下架并处置账号，全过程记录审计日志。",
+      "description": "提供举报与下架治理闭环，运营可对违规教材下架并处置账号，全过程记录审计日志。",
+      "priority": "must",
+      "acceptance": [
+        "任意登录用户可对教材提交举报并选择原因；运营后台可将教材状态改为下架，下架后该教材不再出现在公开列表与详情页；每次下架与账号处置操作在审计日志中可查询到操作人、时间与对象。"
+      ],
+      "constraints": [
+        "来源于阶段一已确认 R1",
+        "移动端、隐私、成本可控、复用统一登录"
+      ]
+    },
+    {
+      "req_id": "R6",
+      "title": "交换双方可对撮合结果标记完成，该标记仅表示撮合完成，不作为交易凭证，平台文案明确不承担交易担保责任。",
+      "description": "交换双方可对撮合结果标记完成，该标记仅表示撮合完成，不作为交易凭证，平台文案明确不承担交易担保责任。",
+      "priority": "should",
+      "acceptance": [
+        "双方均点击完成后教材状态显示为已完成；仅一方点击时状态显示为待对方确认；详情页与完成提示中展示平台不承担交易担保责任的说明文案。"
+      ],
+      "constraints": [
+        "来源于阶段一已确认 R1",
+        "移动端、隐私、成本可控、复用统一登录"
+      ]
+    },
+    {
+      "req_id": "R7",
+      "title": "平台以单体轻量架构交付，复用统一登录与托管数据库、对象存储，首期支撑千级用户且成本可控。",
+      "description": "平台以单体轻量架构交付，复用统一登录与托管数据库、对象存储，首期支撑千级用户且成本可控。",
+      "priority": "should",
+      "acceptance": [
+        "教材图片存储于对象存储且不经过应用服务器中转；应用为单体部署，无独立消息队列或微服务组件；压测下千级注册用户规模的核心接口（列表、详情、发布）响应时间在可接受阈值内。"
+      ],
+      "constraints": [
+        "来源于阶段一已确认 R1",
+        "移动端、隐私、成本可控、复用统一登录"
+      ]
+    }
+  ],
+  "design_entries": [
+    {
+      "design_id": "DS-R1",
+      "module": "mvp/project-06f1c037",
+      "req_refs": [
+        "R1"
+      ],
+      "contract_refs": [
+        "OP-R1"
+      ],
+      "test_refs": [
+        "TC-R1-ACCEPTANCE"
+      ],
+      "rule": "实现并验证 校内实名用户通过统一登录进入平台，平台仅保存内部用户标识与实名认证状态，不保存或展示学号明文。；接口行为引用 OP-R1，边界与错误响应以 contract 为准。"
+    },
+    {
+      "design_id": "DS-R2",
+      "module": "mvp/isbn-bc9d0720",
+      "req_refs": [
+        "R2"
+      ],
+      "contract_refs": [
+        "OP-R2"
+      ],
+      "test_refs": [
+        "TC-R2-ACCEPTANCE"
+      ],
+      "rule": "实现并验证 实名用户可发布教材信息，必填书名、ISBN、成色、图片、描述与联系方式可见范围，发布前对自由文本做敏感信息检测。；接口行为引用 OP-R2，边界与错误响应以 contract 为准。"
+    },
+    {
+      "design_id": "DS-R3",
+      "module": "mvp/isbn-3c07e618",
+      "req_refs": [
+        "R3"
+      ],
+      "contract_refs": [
+        "OP-R3"
+      ],
+      "test_refs": [
+        "TC-R3-ACCEPTANCE"
+      ],
+      "rule": "实现并验证 用户可在移动端列表页按书名、ISBN、成色筛选教材，公开列表仅展示脱敏字段与校区级模糊位置。；接口行为引用 OP-R3，边界与错误响应以 contract 为准。"
+    },
+    {
+      "design_id": "DS-R4",
+      "module": "mvp/project-46bfd00c",
+      "req_refs": [
+        "R4"
+      ],
+      "contract_refs": [
+        "OP-R4"
+      ],
+      "test_refs": [
+        "TC-R4-ACCEPTANCE"
+      ],
+      "rule": "实现并验证 提供站内私信作为意向表达与约见载体，联系方式默认隐藏，发布者可显式授权可见范围，授权限时有效且可撤回。；接口行为引用 OP-R4，边界与错误响应以 contract 为准。"
+    },
+    {
+      "design_id": "DS-R5",
+      "module": "mvp/project-eb239bf0",
+      "req_refs": [
+        "R5"
+      ],
+      "contract_refs": [
+        "OP-R5"
+      ],
+      "test_refs": [
+        "TC-R5-ACCEPTANCE"
+      ],
+      "rule": "实现并验证 提供举报与下架治理闭环，运营可对违规教材下架并处置账号，全过程记录审计日志。；接口行为引用 OP-R5，边界与错误响应以 contract 为准。"
+    },
+    {
+      "design_id": "DS-R6",
+      "module": "mvp/project-be5c3cef",
+      "req_refs": [
+        "R6"
+      ],
+      "contract_refs": [
+        "OP-R6"
+      ],
+      "test_refs": [
+        "TC-R6-ACCEPTANCE"
+      ],
+      "rule": "实现并验证 交换双方可对撮合结果标记完成，该标记仅表示撮合完成，不作为交易凭证，平台文案明确不承担交易担保责任。；接口行为引用 OP-R6，边界与错误响应以 contract 为准。"
+    },
+    {
+      "design_id": "DS-R7",
+      "module": "mvp/project-479acfca",
+      "req_refs": [
+        "R7"
+      ],
+      "contract_refs": [
+        "OP-R7"
+      ],
+      "test_refs": [
+        "TC-R7-ACCEPTANCE"
+      ],
+      "rule": "实现并验证 平台以单体轻量架构交付，复用统一登录与托管数据库、对象存储，首期支撑千级用户且成本可控。；接口行为引用 OP-R7，边界与错误响应以 contract 为准。"
+    }
+  ],
+  "contract": {
+    "contract_version": "C1-RUN-71011FF33D-v1.0",
+    "operations": [
+      {
+        "op_id": "OP-R1",
+        "name": "project06f1c037",
+        "method": "POST",
+        "path": "/api/project-06f1c037/op-r1",
+        "authenticated": true,
+        "req_refs": [
+          "R1"
+        ],
+        "request_fields": [
+          {
+            "name": "payload",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 255
+            },
+            "source": "default"
+          }
+        ],
+        "response_fields": [
+          {
+            "name": "id",
+            "type": "string"
+          }
+        ],
+        "required": [],
+        "status": 201,
+        "data": "object|null"
+      },
+      {
+        "op_id": "OP-R2",
+        "name": "isbnBc9d0720",
+        "method": "POST",
+        "path": "/api/isbn-bc9d0720/op-r2",
+        "authenticated": true,
+        "req_refs": [
+          "R2"
+        ],
+        "request_fields": [
+          {
+            "name": "r2Payload",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 255
+            },
+            "source": "default"
+          }
+        ],
+        "response_fields": [
+          {
+            "name": "id",
+            "type": "string"
+          }
+        ],
+        "required": [
+          "r2Payload"
+        ],
+        "status": 201,
+        "data": "object|null"
+      },
+      {
+        "op_id": "OP-R3",
+        "name": "isbn3c07e618",
+        "method": "GET",
+        "path": "/api/isbn-3c07e618/op-r3",
+        "authenticated": true,
+        "req_refs": [
+          "R3"
+        ],
+        "request_fields": [
+          {
+            "name": "payload",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 255
+            },
+            "source": "default"
+          }
+        ],
+        "response_fields": [
+          {
+            "name": "id",
+            "type": "string"
+          }
+        ],
+        "required": [],
+        "status": 200,
+        "data": "object|null"
+      },
+      {
+        "op_id": "OP-R4",
+        "name": "project46bfd00c",
+        "method": "POST",
+        "path": "/api/project-46bfd00c/op-r4",
+        "authenticated": true,
+        "req_refs": [
+          "R4"
+        ],
+        "request_fields": [
+          {
+            "name": "payload",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 255
+            },
+            "source": "default"
+          }
+        ],
+        "response_fields": [
+          {
+            "name": "id",
+            "type": "string"
+          }
+        ],
+        "required": [],
+        "status": 201,
+        "data": "object|null"
+      },
+      {
+        "op_id": "OP-R5",
+        "name": "projectEb239bf0",
+        "method": "POST",
+        "path": "/api/project-eb239bf0/op-r5",
+        "authenticated": true,
+        "req_refs": [
+          "R5"
+        ],
+        "request_fields": [
+          {
+            "name": "payload",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 255
+            },
+            "source": "default"
+          }
+        ],
+        "response_fields": [
+          {
+            "name": "id",
+            "type": "string"
+          }
+        ],
+        "required": [],
+        "status": 201,
+        "data": "object|null"
+      },
+      {
+        "op_id": "OP-R6",
+        "name": "projectBe5c3cef",
+        "method": "POST",
+        "path": "/api/project-be5c3cef/op-r6",
+        "authenticated": true,
+        "req_refs": [
+          "R6"
+        ],
+        "request_fields": [
+          {
+            "name": "payload",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 255
+            },
+            "source": "default"
+          }
+        ],
+        "response_fields": [
+          {
+            "name": "id",
+            "type": "string"
+          }
+        ],
+        "required": [],
+        "status": 201,
+        "data": "object|null"
+      },
+      {
+        "op_id": "OP-R7",
+        "name": "project479acfca",
+        "method": "POST",
+        "path": "/api/project-479acfca/op-r7",
+        "authenticated": true,
+        "req_refs": [
+          "R7"
+        ],
+        "request_fields": [
+          {
+            "name": "payload",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 255
+            },
+            "source": "default"
+          }
+        ],
+        "response_fields": [
+          {
+            "name": "id",
+            "type": "string"
+          }
+        ],
+        "required": [],
+        "status": 201,
+        "data": "object|null"
+      }
+    ],
+    "errors": {
+      "PROJECT06F1C037_NOT_FOUND": 404,
+      "PROJECT06F1C037_INVALID": 400,
+      "ISBN_BC9D0720_NOT_FOUND": 404,
+      "ISBN_BC9D0720_INVALID": 400,
+      "ISBN_BC9D0720_REQUIRED": 400,
+      "ISBN3C07E618_NOT_FOUND": 404,
+      "ISBN3C07E618_INVALID": 400,
+      "PROJECT46BFD00C_NOT_FOUND": 404,
+      "PROJECT46BFD00C_INVALID": 400,
+      "PROJECT_EB239BF0_NOT_FOUND": 404,
+      "PROJECT_EB239BF0_INVALID": 400,
+      "PROJECT_BE5C3CEF_NOT_FOUND": 404,
+      "PROJECT_BE5C3CEF_INVALID": 400,
+      "PROJECT479ACFCA_NOT_FOUND": 404,
+      "PROJECT479ACFCA_INVALID": 400
+    },
+    "field_bounds": {
+      "payload": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 255,
+        "required": false,
+        "source": "default"
+      },
+      "r2Payload": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 255,
+        "required": true,
+        "source": "default"
+      }
+    },
+    "response_envelope": {
+      "data": "object|null",
+      "error": {
+        "code": "string",
+        "message": "string"
+      },
+      "meta": "object"
+    },
+    "data_model": [
+      {
+        "entity": "Project06f1c037",
+        "req_refs": [
+          "R1"
+        ],
+        "fields": [
+          {
+            "name": "id",
+            "type": "string",
+            "pk": true
+          },
+          {
+            "name": "payload",
+            "type": "string",
+            "pk": false
+          }
+        ],
+        "relations": [],
+        "indexes": [
+          "id"
+        ]
+      },
+      {
+        "entity": "IsbnBc9d0720",
+        "req_refs": [
+          "R2"
+        ],
+        "fields": [
+          {
+            "name": "id",
+            "type": "string",
+            "pk": true
+          },
+          {
+            "name": "r2Payload",
+            "type": "string",
+            "pk": false
+          }
+        ],
+        "relations": [],
+        "indexes": [
+          "id"
+        ]
+      },
+      {
+        "entity": "Isbn3c07e618",
+        "req_refs": [
+          "R3"
+        ],
+        "fields": [
+          {
+            "name": "id",
+            "type": "string",
+            "pk": true
+          },
+          {
+            "name": "payload",
+            "type": "string",
+            "pk": false
+          }
+        ],
+        "relations": [],
+        "indexes": [
+          "id"
+        ]
+      },
+      {
+        "entity": "Project46bfd00c",
+        "req_refs": [
+          "R4"
+        ],
+        "fields": [
+          {
+            "name": "id",
+            "type": "string",
+            "pk": true
+          },
+          {
+            "name": "payload",
+            "type": "string",
+            "pk": false
+          }
+        ],
+        "relations": [],
+        "indexes": [
+          "id"
+        ]
+      },
+      {
+        "entity": "ProjectEb239bf0",
+        "req_refs": [
+          "R5"
+        ],
+        "fields": [
+          {
+            "name": "id",
+            "type": "string",
+            "pk": true
+          },
+          {
+            "name": "payload",
+            "type": "string",
+            "pk": false
+          }
+        ],
+        "relations": [],
+        "indexes": [
+          "id"
+        ]
+      },
+      {
+        "entity": "ProjectBe5c3cef",
+        "req_refs": [
+          "R6"
+        ],
+        "fields": [
+          {
+            "name": "id",
+            "type": "string",
+            "pk": true
+          },
+          {
+            "name": "payload",
+            "type": "string",
+            "pk": false
+          }
+        ],
+        "relations": [],
+        "indexes": [
+          "id"
+        ]
+      },
+      {
+        "entity": "Project479acfca",
+        "req_refs": [
+          "R7"
+        ],
+        "fields": [
+          {
+            "name": "id",
+            "type": "string",
+            "pk": true
+          },
+          {
+            "name": "payload",
+            "type": "string",
+            "pk": false
+          }
+        ],
+        "relations": [],
+        "indexes": [
+          "id"
+        ]
+      }
+    ],
+    "nonfunctional": [
+      "移动端、隐私、成本可控、复用统一登录",
+      "响应时间 p95 < 500ms",
+      "所有写接口需鉴权"
+    ]
+  },
+  "design_review": {
+    "structural_status": "PASSED",
+    "semantic_status": "PENDING_AGENT_REVIEW",
+    "checks": [
+      {
+        "check_id": "REQUIREMENT_OPERATION_COVERAGE",
+        "status": "PASS",
+        "detail": "每条需求至少对应一个接口操作，且不存在无需求来源的操作。"
+      },
+      {
+        "check_id": "DESIGN_CONTRACT_REFERENCES",
+        "status": "PASS",
+        "detail": "设计条目覆盖全部需求，并引用已登记的接口操作。"
+      },
+      {
+        "check_id": "ERROR_RESPONSE_CONTRACT",
+        "status": "PASS",
+        "detail": "错误码表和统一响应信封均已定义。"
+      },
+      {
+        "check_id": "FIELD_BOUNDS",
+        "status": "PASS",
+        "detail": "请求字段具有类型、必填性与边界；默认边界单列为假设。"
+      },
+      {
+        "check_id": "DATA_MODEL_COVERAGE",
+        "status": "PASS",
+        "detail": "数据模型实体能追溯到全部需求。"
+      },
+      {
+        "check_id": "NONFUNCTIONAL_CONSTRAINTS",
+        "status": "PASS",
+        "detail": "性能、安全或用户提供的非功能约束已显式记录。"
+      }
+    ],
+    "failed_checks": [],
+    "assumptions": [
+      {
+        "field": "payload",
+        "source": "default",
+        "detail": "验收条件未给出精确边界；当前值仅为保守默认，需后续设计评审确认。"
+      },
+      {
+        "field": "r2Payload",
+        "source": "default",
+        "detail": "验收条件未给出精确边界；当前值仅为保守默认，需后续设计评审确认。"
+      }
+    ],
+    "summary": "结构审查发现 0 项失败；语义设计仍需 agent 评审，本结果不代表业务合理性已经通过。",
+    "semantic_review": {
+      "semantic_status": "PENDING_AGENT_REVIEW",
+      "status": "PENDING_AGENT_REVIEW",
+      "summary": "产品经理：结构审查通过但语义不通过：7 条需求与 7 个操作虽一一对应，但操作字段、响应字段与数据模型均为占位式 payload/id，未承载任何业务语义；R1 的“不存学号明文”在数据模型中无法验证，R2 的必填校验与敏感信息拦截无对应字段，R3 的筛选与脱敏无对应参数/响应，R4 的限时授权与撤回无状态字段，R5 的审计日志无实体，R6 的双方完成状态无字段，R7 的对象存储与单体约束无接口体现。；用户研究员：结构审查通过，但语义评审不通过：需求条目清晰可验收，而设计条目仅做需求复述并引用空壳契约，接口字段、数据模型与验收条件之间缺乏可验证的语义映射，当前无法判定可实施与可验收。；技术架构师：结构审查通过但语义不通过：需求覆盖在形式上成立，契约与数据模型过于抽象，缺少承载各需求关键属性的字段、状态与规则，设计条目未提供可实施语义映射，需补充后再评审。；质疑者：结构审查通过仅表示引用完整；语义层面契约字段与数据模型过于泛化，与七条需求的必填项、脱敏、授权时效、审计、双向状态及非功能验收均不对应，判定语义不通过，需补充具体字段、状态与错误语义后重审。",
+      "signoffs": [
+        {
+          "role": "产品经理",
+          "stance": "Disagree",
+          "reason": "接口契约与数据模型仅以通用 payload/r2Payload 字符串和 id 字段承载，无法表达 R2 要求的书名、ISBN、成色、图片、描述、联系方式可见范围等必填项，也无法表达 R3 的筛选参数与脱敏响应字段、R4 的授权范围与有效期、R5 的举报原因与审计字段、R6 的双方完成状态。契约语义与需求验收条件不一致，按当前契约无法实施也无法验收。",
+          "generation_source": "llm"
+        },
+        {
+          "role": "用户研究员",
+          "stance": "Disagree",
+          "reason": "设计条目与接口契约在语义上无法支撑需求的可实施与可验收：OP-R1 至 OP-R7 的请求/响应字段均为通用 payload/id，未体现 R1 的内部UID与认证状态、R2 的书名/ISBN/成色/图片/描述/联系方式可见范围及敏感信息检测、R3 的按书名/ISBN/成色筛选与脱敏字段、R4 的私信会话与限时授权撤回、R5 的举报原因/下架状态/审计日志、R6 的双方完成状态与免责文案、R7 的对象存储直传与单体架构约束；数据模型每个实体仅含 id 与 payload，无法追溯验收条件中的具体字段与状态机。",
+          "generation_source": "llm"
+        },
+        {
+          "role": "技术架构师",
+          "stance": "Disagree",
+          "reason": "设计条目与接口契约在语义上无法支撑已确认需求：契约中每个操作仅有一个通用字符串字段 payload/r2Payload，响应仅返回 id，数据模型实体也只有 id+payload，无法表达 R2 的书名、ISBN、成色、图片、描述、联系方式可见范围等必填项，也无法表达 R3 的按书名/ISBN/成色筛选与脱敏字段、校区级位置，R4 的私信会话、授权范围与有效期、撤回，R5 的举报原因、下架状态与审计日志字段，R6 的双方完成状态与免责文案，R1 的内部 UID 与实名认证状态。设计条目 rule 仅复述需求原文并指向契约，未给出可实施的字段映射、状态机、鉴权与脱敏规则，因此语义一致性不成立，无法据契约验收。",
+          "generation_source": "llm"
+        },
+        {
+          "role": "质疑者",
+          "stance": "Disagree",
+          "reason": "设计条目与接口契约在语义上无法支撑需求验收：所有操作仅接收一个通用字符串字段（payload/r2Payload），响应仅返回 id，数据模型每条需求仅有一个 payload 字段，无法表达 R2 的书名、ISBN、成色、图片、描述、联系方式可见范围等必填项，也无法表达 R3 的筛选参数与脱敏字段、R4 的授权范围与有效期、R5 的举报原因与审计字段、R6 的双向完成状态。R1 要求不保存学号明文，但契约未定义内部 UID 与认证状态的字段与来源，无法验证。R3 验收要求未登录或身份断言无效请求被拒绝并限流，而契约仅标注 authenticated 且无 401/429 错误码与限流语义。R7 要求图片直传对象存储、单体部署与千级压测阈值，契约无对应操作与可验收指标。设计条目 rule 仅为需求原文复述加引用，未给出可实施的字段映射、状态机与校验规则，语义不可实施、不可验收。",
+          "generation_source": "llm"
+        }
+      ],
+      "risks": [
+        "产品经理：按当前契约实现将无法通过 R2、R3、R4、R5、R6 的验收条件，存在返工风险",
+        "产品经理：R1 隐私要求（不保存学号明文）在数据模型中不可验证，存在合规风险",
+        "产品经理：R3 公开列表脱敏字段未在响应契约中定义，可能泄露手机号、学号或精确位置",
+        "产品经理：R4 授权有效期与撤回缺少状态字段，过期自动隐藏与立即不可见无法验收",
+        "产品经理：R5 审计日志无数据实体，下架与账号处置不可追溯",
+        "产品经理：R7 对象存储直传与单体架构约束未在接口或数据模型中体现，成本与性能目标不可验收",
+        "产品经理：payload 边界为默认假设，未与业务字段对齐，后续设计评审可能推翻",
+        "用户研究员：契约字段为通用 payload，无法验证 R1 不保存学号明文、R3 不返回手机号/学号/楼栋等隐私验收条件，存在隐私合规不可验收风险。",
+        "用户研究员：R2 敏感信息检测、R4 授权限时与撤回、R5 审计日志、R6 双方完成状态等关键行为在契约中无对应字段或状态定义，开发实现将依赖各自假设，易产生语义分歧。",
+        "用户研究员：R7 对象存储直传与单体架构属于部署/架构约束，无法通过当前 POST 接口契约表达，验收缺少可观测证据。",
+        "用户研究员：字段边界均为默认假设（payload 1-255），与 ISBN、图片、描述等真实数据形态不匹配，可能导致实现后返工。",
+        "用户研究员：R3 筛选接口为 GET 但请求字段为 payload 字符串，筛选语义（书名/ISBN/成色）未定义，检索验收无法执行。",
+        "技术架构师：契约字段 payload 为通用字符串，无法承载 R2 必填项校验与敏感信息检测的输入语义，验收条件不可测。",
+        "技术架构师：响应仅返回 id，R3 列表筛选结果、脱敏字段与校区位置无法在契约中体现，公开列表隐私约束无法验证。",
+        "技术架构师：数据模型无用户、教材、私信会话、授权、举报、审计日志等实体及关系，R1/R4/R5/R6 的状态与审计要求无法落地。",
+        "技术架构师：R4 授权限时有效与可撤回缺少有效期字段和撤回操作语义，过期自动隐藏无法实现。",
+        "技术架构师：R5 审计日志要求操作人、时间、对象，契约与数据模型均无对应字段，治理闭环不可验收。",
+        "技术架构师：R6 双方完成状态机（待对方确认/已完成）与免责文案展示无字段与状态定义。",
+        "技术架构师：R7 对象存储直传、单体部署与压测阈值属非功能约束，但契约未体现图片上传凭证或存储引用字段，验收路径不明确。",
+        "技术架构师：payload 与 r2Payload 边界为默认假设，未与验收条件对齐，存在后续变更风险。",
+        "质疑者：通用 payload 字段导致敏感信息检测、脱敏与授权可见性无法在接口层落地，隐私约束存在被绕过的风险。",
+        "质疑者：缺少 401/403/429 等鉴权与限流错误语义，R3 的未登录拒绝与限流验收无法验证。",
+        "质疑者：数据模型无审计日志、授权有效期、完成状态等实体字段，R4/R5/R6 的验收条件不可测。",
+        "质疑者：R7 的对象存储直传与压测阈值无对应契约与指标，成本与性能承诺无法验收。",
+        "质疑者：字段边界为默认假设（1-255），与 ISBN、图片、描述等真实长度语义不符，可能造成误拦截或校验失效。"
+      ],
+      "review_source": "llm",
+      "reviewed_at": "2026-11-30T10:21:11+00:00",
+      "reviewed_sha256": "c506c6d203a62fbae19924710dcb5beba268eb169ee24c10dd17297405e249bb"
+    }
+  },
+  "baseline": {
+    "baseline_id": "BL-RUN-71011FF33D",
+    "project_id": "project-730252bd",
+    "revision": 1,
+    "parent_baseline_id": null,
+    "r1_version": "R1",
+    "r1_id": "R1-9a279b38511a",
+    "r1_revision": 1,
+    "parent_r1_id": null,
+    "r1_sha256": "9a279b38511a774b23efefd2b34d6e7f5b73ee5099cae75b69954a2af34b6a22",
+    "sha256": "718f2569181d88ca66230fa6b6b6cf49fc052dfaf61e989ae432ab0c0c48d784",
+    "confirmed_by": [
+      "产品经理",
+      "用户研究员",
+      "技术架构师",
+      "质疑者"
+    ],
+    "generation_source": "llm"
+  },
+  "phase1_source": {
+    "run_id": "RUN-71011FF33D",
+    "baseline_id": "BL-RUN-71011FF33D",
+    "project_id": "project-730252bd",
+    "revision": 1,
+    "parent_baseline_id": null,
+    "r1_version": "R1",
+    "r1_id": "R1-9a279b38511a",
+    "r1_revision": 1,
+    "parent_r1_id": null,
+    "r1_sha256": "9a279b38511a774b23efefd2b34d6e7f5b73ee5099cae75b69954a2af34b6a22",
+    "sha256": "718f2569181d88ca66230fa6b6b6cf49fc052dfaf61e989ae432ab0c0c48d784",
+    "confirmed_by": [
+      "产品经理",
+      "用户研究员",
+      "技术架构师",
+      "质疑者"
+    ],
+    "generation_source": "llm"
+  }
+}

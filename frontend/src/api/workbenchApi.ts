@@ -57,6 +57,38 @@ export interface DiscussionSignoff {
   reason?: string;
 }
 
+export interface VisualHistoryEntry {
+  change_id: string;
+  action: string;
+  reason?: string;
+  time?: string;
+  added_claims?: string[];
+  removed_claims?: string[];
+  added_objections?: string[];
+  removed_objections?: string[];
+}
+
+export interface ScorecardItem {
+  dimension: string;
+  score: number;
+  reason: string;
+  stage: string;
+}
+
+export interface ClarificationHistoryItem {
+  round: number;
+  answer?: string | null;
+  questions: string[];
+  generation_source?: string;
+  time?: string;
+}
+
+export interface VisualizationData {
+  visual_history: VisualHistoryEntry[];
+  scorecard: ScorecardItem[];
+  clarification_history: ClarificationHistoryItem[];
+}
+
 export interface Blackboard {
   idea?: string;
   constraints?: string;
@@ -64,12 +96,23 @@ export interface Blackboard {
   assumptions?: string[];
   claims?: DiscussionClaim[];
   objections?: DiscussionObjection[];
-  decisions?: { decision_id?: string; decided_by?: string; content?: string; time?: string }[];
+  decisions?: {
+    decision_id?: string;
+    decided_by?: string;
+    content?: string;
+    response?: string;
+    writeback?: string;
+    applied_to?: string;
+    time?: string;
+  }[];
   open_questions?: string[];
   proposal_draft?: string;
   signoffs?: DiscussionSignoff[];
   requirements_draft?: { requirements?: RequirementItem[] } | null;
   r1?: R1Result | null;
+  visual_history?: VisualHistoryEntry[];
+  scorecard?: ScorecardItem[];
+  clarification_history?: ClarificationHistoryItem[];
 }
 
 export interface DiscussionRun {
@@ -231,6 +274,23 @@ export function listMessages(
 /** 非阻塞插话：202 仅表示已接收，阶段边界消费后由 consumed_at/applied_to 标记。 */
 export function sendMessage(baseUrl: string, runId: string, content: string): Promise<SendMessageResult> {
   return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/messages`, { content });
+}
+
+/** 讨论变化、评分和澄清历史，全部来自后端已记录的黑板证据。 */
+export function getVisualization(
+  baseUrl: string,
+  runId: string,
+  signal?: AbortSignal,
+): Promise<VisualizationData> {
+  return fetchJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/visualization`, signal);
+}
+
+/** 对已发布 R1 对应的设计规格执行四角色真实语义评审。 */
+export function reviewDesignSemantics(
+  baseUrl: string,
+  runId: string,
+): Promise<{ design_spec: Record<string, unknown> }> {
+  return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/semantic-review`, {});
 }
 
 /** 任务运行列表：展示项目阶段与完成进度的真实来源。 */

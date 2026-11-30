@@ -384,7 +384,7 @@ def default_stack(db_path, *, execution_mode: str = "mock", ...):
 
 > **不要针对某个具体的案例**，先做通用框架，再用各个案例进行测试优化。
 
-### 3.4.1 ⚠️ 现有案例都不完整（用户重要提示）
+### 3.4.1 ⚠️ 早期手写案例不完整（用户重要提示）
 
 用户指出：
 
@@ -407,7 +407,7 @@ def default_stack(db_path, *, execution_mode: str = "mock", ...):
 }
 ```
 
-**结论**：现有 fixture 只能做**阶段 2 的输入测试**，不能作为端到端案例的证明。
+**结论**：上述手写 fixture 只能做**阶段 2 的输入测试**，不能作为端到端案例的证明；后来生成的真实讨论案例单独按下节口径登记。
 
 ### 3.4.2 案例成熟度分级
 
@@ -415,8 +415,12 @@ def default_stack(db_path, *, execution_mode: str = "mock", ...):
 |---|---|---|---|
 | **C0** | 手写规格 | 有 spec，无 `phase1_source` | ✅ campus、lab |
 | **C1** | 单块可用 | 能驱动阶段 2 分解编排 | ⚠️ 部分 |
-| **C2** | 讨论产出 | 有多智能体讨论 + `phase1_source` | ❌ 无 |
+| **C2** | 讨论产出 | 有多智能体讨论 + `phase1_source` | ✅ 活动报名、教材交换 |
 | **C3** | 端到端完整 | C2 + 真实执行 + 可运行网页 | ❌ 无 |
+
+2026-11-30 新增校园二手教材交换平台 C2 证据：真实 DeepSeek 运行 `RUN-71011FF33D`，R1 `R1-9a279b38511a` 经四角色确认并绑定基线 `BL-RUN-71011FF33D`；消息 `MSG-1D08B39D2168`、`MSG-40E8B82AAEE7` 分别在 INTAKE、DIVERGE 边界消费。规格与完整过程证据保存在 `b01-spec-planner/docs/fixtures/campus-textbook-exchange.spec.json` 和 `campus-textbook-exchange.evidence.json`。语义评审来自真实模型且有四角色签核，但结论为 `PENDING_AGENT_REVIEW`，需继续细化接口字段、状态与审计契约。
+
+该规格的 mock 阶段二计划为 `PLAN-project-730252bd-v1.0`，运行 `TASK-RUN-D1B6D0F6`，23/23 任务成功、177 个事件回放一致。这只证明规格可被下游消费，不构成 C3。
 
 **目标**：至少一个 C3 案例。
 

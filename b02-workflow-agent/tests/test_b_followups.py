@@ -29,25 +29,76 @@ class FakeLLM:
         return True
 
     def complete_json(self, *, system, user, context=None):
-        self.calls.append({"system": system, "user": user, "context": context})
-        if "需求分析 Agent" in system:
-            import json
+        import json
 
-            answers = json.loads(user).get("answers") or []
+        payload = json.loads(user)
+        role = (context or {}).get("role")
+        self.calls.append({"system": system, "user": user, "context": context})
+        if "软件工程需求分析 Agent" in system:
+            return {
+                "requirements": [
+                    {
+                        "req_id": "REQ-01",
+                        "description": "用户可以发布并查询物品信息。",
+                        "priority": "Must",
+                        "acceptance": ["标题不超过 80 字且必填", "发布后可以按编号查询"],
+                    },
+                    {
+                        "req_id": "REQ-02",
+                        "description": "用户可以提交认领申请并保护联系方式。",
+                        "priority": "Must",
+                        "acceptance": ["未授权用户不能查看联系方式", "申请状态变化可追踪"],
+                    },
+                ],
+                "open_questions": [],
+            }
+        if "需求分析 Agent" in system:
+            answers = payload.get("answers") or []
             return {
                 "problem": "围绕校园失物招领形成可评审 MVP",
                 "assumptions": ["使用频率待验证"],
                 "open_questions": [f"第 {len(answers) + 1} 轮：请确认隐私边界与失败处理要求。"],
                 "needs_more_context": len(answers) < 1,
             }
-        if "语义评审 Agent" in system:
+        if "独立发散" in system:
+            return {
+                "claim": f"{role} 的独立范围建议",
+                "reason": "只依据输入和本角色职责形成观点。",
+                "evidence": "当前只有用户输入，没有外部事实证据。",
+                "assumptions": ["首期范围仍需验证"],
+                "impact": "影响 Proposal 的范围和验证计划。",
+            }
+        if "结构化批判" in system:
+            round_number = int(payload.get("round") or 1)
+            resolving = round_number > 1
+            return {
+                "objections": [] if resolving or role != "质疑者" else [{
+                    "target_id": "C001",
+                    "category": "fact",
+                    "content": "目标用户与使用频率缺少事实证据。",
+                    "severity": "medium",
+                    "evidence": "当前没有用户调研记录。",
+                    "status": "open",
+                }],
+                "resolved_ids": [
+                    item["objection_id"] for item in payload.get("objections", [])
+                    if item.get("status") in ("open", "responded")
+                ] if resolving else [],
+                "stance": {
+                    "stance": "Agree" if resolving else "Conditional",
+                    "reason": "上一轮异议已回应。" if resolving else "需要补充验证条件。",
+                },
+            }
+        if "Proposal 起草 Agent" in system:
+            return {"proposal": "背景与目标：形成可验证的校园失物招领最小流程。MVP：发布、查询和认领。风险：隐私、越权与错误状态。验证计划：以验收条件、角色评审和失败用例核对结果，保留未验证假设。"}
+        if "独立审阅 Proposal" in system:
+            return {"stance": "Agree", "reason": f"{role} 已阅读方案、异议和决定，确认满足本角色审阅要求。"}
+        if "设计语义评审" in system:
             return {
                 "status": "PASSED",
-                "summary": "四角色完成语义评审，需求与设计条目一致。",
-                "signoffs": [
-                    {"role": role, "stance": "Agree", "reason": f"{role} 已复核语义一致性。"}
-                    for role in ROLES
-                ],
+                "stance": "Agree",
+                "reason": f"{role} 已复核语义一致性。",
+                "summary": "需求、设计条目与接口契约一致。",
                 "risks": [],
             }
         raise AssertionError(f"未预期的模型调用：{system[:40]}")
@@ -102,6 +153,9 @@ class BFollowUpTests(unittest.TestCase):
             decision["applied_to"],
             self.conversation.list(run["run_id"])[0]["applied_to"],
         )
+        run = self.controller.run_until_control_point(run["run_id"])
+        spec = r1_to_design_spec(run, self.history)
+        self.assertEqual(spec["baseline"]["baseline_id"], decision["applied_to"])
 
     def test_fast_modes_publish_r1_and_design_spec(self):
         for mode in ("simplified", "minimal"):
@@ -120,6 +174,10 @@ class BFollowUpTests(unittest.TestCase):
         reviewed = self.controller.semantic_review(run["run_id"])
         self.assertEqual("PASSED", reviewed["design_review"]["semantic_status"])
         self.assertTrue(reviewed["design_review"]["semantic_review"]["reviewed_sha256"])
+        stale = r1_to_design_spec(run, self.history)
+        stale["requirements"][0]["title"] = "评审后被改写的需求"
+        stale_review = apply_semantic_review(stale, reviewed["design_review"]["semantic_review"])
+        self.assertEqual("PENDING_AGENT_REVIEW", stale_review["design_review"]["semantic_status"])
 
     def test_incomplete_semantic_review_cannot_pass(self):
         spec = r1_to_design_spec(self.completed_run(), self.history)
@@ -130,6 +188,38 @@ class BFollowUpTests(unittest.TestCase):
             "reviewed_sha256": "abc",
         })
         self.assertEqual("PENDING_AGENT_REVIEW", reviewed["design_review"]["semantic_status"])
+
+    def test_real_model_path_uses_four_isolated_calls_and_run_ids(self):
+        run = self.completed_run()
+        self.assertEqual("COMPLETED", run["status"])
+        divergence = [call for call in self.llm.calls if "独立发散" in call["system"]]
+        self.assertEqual(set(ROLES), {call["context"]["role"] for call in divergence})
+        self.assertEqual(4, len(divergence))
+        self.assertTrue(all("claims" not in call["user"] for call in divergence))
+        self.assertTrue(all(call["context"].get("run_id") == run["run_id"] for call in self.llm.calls))
+        self.assertTrue(all(item["generation_source"] == "llm" for item in run["blackboard"]["claims"]))
+        self.assertTrue(all(item["generation_source"] == "llm" for item in run["blackboard"]["signoffs"]))
+
+    def test_enabled_model_failure_blocks_instead_of_fallback(self):
+        class FailingLLM(FakeLLM):
+            def complete_json(self, *, system, user, context=None):
+                if "独立发散" in system:
+                    raise RuntimeError("模拟真实模型连接失败")
+                return super().complete_json(system=system, user=user, context=context)
+
+        data_dir = Path(self.temporary.name) / "failed-data"
+        controller = DiscussionController(
+            BlackboardStore(data_dir),
+            agents=LocalAgentGateway(FailingLLM()),
+            conversation=ConversationStore(data_dir / "conversation.db"),
+        )
+        run = controller.create_run("真实失败不得回退")
+        controller.step(run["run_id"])
+        run = controller.step(run["run_id"])
+        self.assertEqual("BLOCKED", run["status"])
+        self.assertEqual("DIVERGE", run["stage"])
+        self.assertEqual([], run["blackboard"]["claims"])
+        self.assertIn("模拟真实模型连接失败", run["failure"]["message"])
 
     def test_visual_history_and_scorecard_are_available(self):
         run = self.completed_run()

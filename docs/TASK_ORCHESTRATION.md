@@ -175,6 +175,16 @@ R1 与设计规格分别形成父链。
 非功能约束。`structural_status=PASSED` 只表示结构完整；`semantic_status=PENDING_AGENT_REVIEW`
 明确表示业务合理性仍需 agent 评审。外部手写规格可以没有 `design_review / baseline`。
 
+模型未配置时，讨论可以使用明确标记为 `local-offline-fallback` / `local-heuristic` 的离线规则；
+模型已配置并启用后，网络错误、超时或结构校验失败必须使当前阶段 `BLOCKED`，不得静默回退并
+冒充真实模型结果。独立发散、结构化批判、Proposal 审阅和语义评审均按四个角色分别调用并记录
+`run_id / node_id / role`；独立发散的输入不包含其他角色答案。Proposal 起草由方案整合者单次完成。
+
+语义评审只有四角色分别给出带理由的 Agree/Conditional、来源为 `llm`、结构审查已通过且
+`reviewed_sha256` 与当前需求、设计条目和契约的重算哈希一致时才可标记 `PASSED`。规格内容变化后，
+旧评审自动失效为 `PENDING_AGENT_REVIEW`。前端直接展示真实 diff、评分、澄清历史、用户回应和
+写回目标；没有记录的字段保持空态，不用演示数据补齐。
+
 校园失物招领仅作为 fixture（`b01-spec-planner/docs/fixtures/campus-lost-found.*`），
 不得写死为核心流程的唯一输入。
 

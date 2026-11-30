@@ -127,7 +127,9 @@ class DiscussionController:
         board = run["blackboard"]
         extra_context = list(board.get("user_context") or [])
         if stage == "INTAKE":
-            framed = self.agents.frame(run["idea"], run["constraints"], extra_context)
+            framed = self.agents.frame(
+                run["idea"], run["constraints"], extra_context, run_id=run["run_id"]
+            )
             boundary_questions = list(board.get("open_questions") or [])
             board.setdefault("generation_sources", {})["request_framing"] = framed.get(
                 "generation_source", "unknown"
@@ -140,7 +142,9 @@ class DiscussionController:
             self._complete(run, "IDEA_FRAMED", "DIVERGE", {"assumptions": len(board["assumptions"])})
         elif stage == "DIVERGE":
             before = self._visual_snapshot(board)
-            claims = self.agents.independent(run["idea"], run["constraints"], run["scenario"], extra_context)
+            claims = self.agents.independent(
+                run["idea"], run["constraints"], run["scenario"], extra_context, run_id=run["run_id"]
+            )
             self._validate_claims(claims)
             board["claims"] = []
             for claim in claims:
@@ -227,7 +231,9 @@ class DiscussionController:
             })
             context.append(answer)
             board["user_context"] = context
-        framed = self.agents.frame(run["idea"], run["constraints"], context)
+        framed = self.agents.frame(
+            run["idea"], run["constraints"], context, run_id=run["run_id"]
+        )
         board.setdefault("generation_sources", {})["clarification"] = framed.get(
             "generation_source", "unknown"
         )

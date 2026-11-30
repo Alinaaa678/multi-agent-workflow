@@ -50,9 +50,9 @@ class ControllerTests(unittest.TestCase):
         calls = []
         original = gateway.independent
 
-        def observe(idea, constraints, scenario, extra_context=None):
+        def observe(idea, constraints, scenario, extra_context=None, run_id=""):
             calls.append((idea, constraints, scenario))
-            return original(idea, constraints, scenario, extra_context)
+            return original(idea, constraints, scenario, extra_context, run_id=run_id)
 
         gateway.independent = observe
         controller = DiscussionController(self.store, agents=gateway)
@@ -112,8 +112,8 @@ class ControllerTests(unittest.TestCase):
 
     def test_invalid_role_output_is_blocked(self):
         class BrokenGateway(LocalAgentGateway):
-            def independent(self, idea, constraints, scenario, extra_context=None):
-                return super().independent(idea, constraints, "normal", extra_context)[:3]
+            def independent(self, idea, constraints, scenario, extra_context=None, run_id=""):
+                return super().independent(idea, constraints, "normal", extra_context, run_id=run_id)[:3]
 
         controller = DiscussionController(self.store, agents=BrokenGateway())
         run = controller.create_run("任意产品想法")
