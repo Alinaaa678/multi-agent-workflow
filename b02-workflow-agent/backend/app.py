@@ -8,7 +8,7 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from .adapters import ROLES, LocalAgentGateway, RequirementGateway
 from .controller import DiscussionController
@@ -33,6 +33,9 @@ class ApplicationService:
         root: Path,
         task_root: Path | None = None,
         frontend_root: Path | None = None,
+        *,
+        execution_mode: str = "mock",
+        deliverables_root: Path | None = None,
     ):
         self.root = root
         # B02 is the single HTTP origin for the integrated demo.  The built
@@ -45,10 +48,19 @@ class ApplicationService:
         from b03_implementation.baseline_history import BaselineHistory  # type: ignore[import-not-found]
 
         self.baseline_history = BaselineHistory(root / "data" / "baseline-history.db")
-        # 任务编排与讨论流程共用同一 HTTP 服务；观测表与任务状态共用同一数据库。
-        self.task_api = TaskApi(task_root or (root / "data" / "task-state.db"))
+        # runner 与讨论共用同一个模型客户端；Key 仍可由页面在启动后启用。
+        self.task_api = TaskApi(
+            task_root or (root / "data" / "task-state.db"),
+            execution_mode=execution_mode,
+            llm_client=self.llm_client,
+            deliverables_root=deliverables_root,
+        )
         self.observation_store = self.task_api.observation
         self.llm_client.set_model_call_recorder(self.observation_store.record_model_call)
+        # 服务刚启动，旧进程留下的 RUNNING/REVIEWING 已没有执行者；只在此处
+        # 回收，避免正常 step 把正在同步执行的任务误判为孤儿。
+        for persisted_run in self.task_api.store.list_runs():
+            self.task_api.orchestrator.recover_interrupted(persisted_run["run_id"])
 
         # 复用 A 的 on_event 钩子：同一事件既推 WebSocket，也写观测投影。
         from .observation_bridge import make_discussion_observer
@@ -148,6 +160,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/runs":
                 self._json({"runs": service.controller.store.list()})
+                return
+            if path.startswith("/preview/"):
+                self._preview(path)
                 return
             parts = path.strip("/").split("/")
             if len(parts) == 3 and parts[:2] == ["ws", "runs"]:
@@ -275,6 +290,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                         "history": run["blackboard"].get("clarification_history", []),
                     })
                     return
+                if action == "refine-design":
+                    self._json({"design_spec": controller.refine_design(run_id)})
+                    return
                 if action == "semantic-review":
                     self._json({"design_spec": controller.semantic_review(run_id)})
                     return
@@ -356,7 +374,34 @@ class RequestHandler(BaseHTTPRequestHandler):
             if action == "replay":
                 self._json(api.replay(run_id))
                 return True
+            if action == "recover":
+                self._json(api.recover(run_id, payload))
+                return True
         return False
+
+    def _preview(self, path: str) -> None:
+        """在同一端口提供真实 runner 产物；拒绝伪造 run_id 与目录穿越。"""
+        decoded = unquote(path)
+        parts = decoded.split("/", 3)
+        run_id = parts[2] if len(parts) >= 3 else ""
+        relative = parts[3] if len(parts) == 4 and parts[3] else "index.html"
+        if not re.fullmatch(r"[A-Z0-9-]+", run_id):
+            self._json({"error": "Resource not found"}, 404)
+            return
+        self.service.task_api.get_run(run_id)
+        deliverables = self.service.task_api.deliverables_root
+        run_root = (deliverables / run_id).resolve()
+        try:
+            run_root.relative_to(deliverables)
+            file_path = (run_root / relative).resolve()
+            file_path.relative_to(run_root)
+        except ValueError:
+            self._json({"error": "Resource not found"}, 404)
+            return
+        if not file_path.is_file():
+            self._json({"error": "Resource not found"}, 404)
+            return
+        self._send_file(file_path)
 
     def _static(self, path: str) -> None:
         relative = "index.html" if path in ("", "/") else path.lstrip("/")
@@ -389,7 +434,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         if file_path is None:
             self._json({"error": "Resource not found"}, 404)
             return
+        self._send_file(file_path)
 
+    def _send_file(self, file_path: Path) -> None:
         body = file_path.read_bytes()
         self.send_response(200)
         content_type = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
@@ -410,6 +457,8 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=7100)
     parser.add_argument("--task-db", default=None, help="任务编排状态库路径，默认 <root>/data/task-state.db")
+    parser.add_argument("--execution-mode", choices=("mock", "runner"), default="mock", help="任务执行模式，默认确定性 mock")
+    parser.add_argument("--deliverables-root", default=None, help="runner 产物根目录，默认 <repo>/work/deliverables")
     parser.add_argument(
         "--frontend-dir",
         default=None,
@@ -419,7 +468,14 @@ def main() -> None:
     root = Path(__file__).resolve().parent.parent
     task_db = Path(args.task_db) if args.task_db else root / "data" / "task-state.db"
     frontend_dir = Path(args.frontend_dir) if args.frontend_dir else None
-    RequestHandler.service = ApplicationService(root, task_db, frontend_dir)
+    deliverables_root = Path(args.deliverables_root) if args.deliverables_root else None
+    RequestHandler.service = ApplicationService(
+        root,
+        task_db,
+        frontend_dir,
+        execution_mode=args.execution_mode,
+        deliverables_root=deliverables_root,
+    )
     server = ThreadingHTTPServer((args.host, args.port), RequestHandler)
     server.daemon_threads = True
     print(f"B02 WorkflowAgent: http://{args.host}:{args.port}/")

@@ -169,11 +169,15 @@ class OpenAICompatibleClient:
         try:
             if not self.enabled():
                 raise AgentExecutionError("大模型 API 未启用或缺少 API Key。")
+            try:
+                max_tokens = max(256, min(int(call_context.get("max_tokens", 1800)), 8192))
+            except (TypeError, ValueError) as error:
+                raise AgentExecutionError("模型调用的 max_tokens 上下文必须是整数。") from error
             payload = {
                 "model": self.config.model,
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
                 "temperature": 0.2,
-                "max_tokens": 1800,
+                "max_tokens": max_tokens,
                 "response_format": {"type": "json_object"},
             }
             request = Request(
@@ -198,7 +202,12 @@ class OpenAICompatibleClient:
                 raise AgentExecutionError("大模型 API 返回的不是合法 JSON。") from error
 
             try:
-                content = body["choices"][0]["message"]["content"]
+                choice = body["choices"][0]
+                content = choice["message"]["content"]
+                if choice.get("finish_reason") == "length":
+                    raise AgentExecutionError(
+                        "大模型输出达到 max_tokens 上限，JSON 不完整；请缩小批次或提高输出额度。"
+                    )
             except (KeyError, IndexError, TypeError) as error:
                 raise AgentExecutionError("大模型 API 响应缺少 choices[0].message.content。") from error
             if isinstance(content, list):

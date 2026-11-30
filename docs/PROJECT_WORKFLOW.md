@@ -416,13 +416,15 @@ def default_stack(db_path, *, execution_mode: str = "mock", ...):
 | **C0** | 手写规格 | 有 spec，无 `phase1_source` | ✅ campus、lab |
 | **C1** | 单块可用 | 能驱动阶段 2 分解编排 | ⚠️ 部分 |
 | **C2** | 讨论产出 | 有多智能体讨论 + `phase1_source` | ✅ 活动报名、教材交换 |
-| **C3** | 端到端完整 | C2 + 真实执行 + 可运行网页 | ❌ 无 |
+| **C3** | 端到端完整 | C2 + 真实执行 + 可运行网页 + 浏览器核心交互实测 | ✅ 活动报名 |
 
-2026-11-30 新增校园二手教材交换平台 C2 证据：真实 DeepSeek 运行 `RUN-71011FF33D`，R1 `R1-9a279b38511a` 经四角色确认并绑定基线 `BL-RUN-71011FF33D`；消息 `MSG-1D08B39D2168`、`MSG-40E8B82AAEE7` 分别在 INTAKE、DIVERGE 边界消费。规格与完整过程证据保存在 `b01-spec-planner/docs/fixtures/campus-textbook-exchange.spec.json` 和 `campus-textbook-exchange.evidence.json`。语义评审来自真实模型且有四角色签核，但结论为 `PENDING_AGENT_REVIEW`，需继续细化接口字段、状态与审计契约。
+2026-11-30 新增校园二手教材交换平台 C2 证据：真实 DeepSeek 运行 `RUN-71011FF33D`，R1 `R1-9a279b38511a` 经四角色确认；细化后生成第二版基线 `BL-RUN-71011FF33D-r2`，父基线为 `BL-RUN-71011FF33D`，内容哈希为 `7098ed9066dfde167028ea5a0f70ec0b885735301fe15a6df9f109c64f033488`。消息 `MSG-1D08B39D2168`、`MSG-40E8B82AAEE7` 分别在 INTAKE、DIVERGE 边界消费。规格与完整过程证据保存在 `b01-spec-planner/docs/fixtures/campus-textbook-exchange.spec.json` 和 `campus-textbook-exchange.evidence.json`。真实细化已补齐接口、错误码、操作级字段边界、响应信封、数据模型和非功能约束，结构评审通过；四角色语义签核仍为 `PENDING_AGENT_REVIEW`，敏感信息错误语义、联系方式授权来源、撮合创建和审计模型一致性等风险保留在证据中。
 
-该规格的 mock 阶段二计划为 `PLAN-project-730252bd-v1.0`，运行 `TASK-RUN-D1B6D0F6`，23/23 任务成功、177 个事件回放一致。这只证明规格可被下游消费，不构成 C3。
+细化后规格的 mock 阶段二计划为 `PLAN-project-730252bd-v1.0`，运行 `TASK-RUN-DEBAFC05`，36/36 任务成功、281 个事件回放一致，DAG 为 36 节点 / 322 边。这只证明新版规格可被下游消费，不构成 C3。
 
-**目标**：至少一个 C3 案例。
+校园活动案例已由真实 runner `TASK-RUN-C3-20261130151957` 达成 C3：23/23 任务成功、182 个事件、24 次模型调用、回放一致，R1—R7 核心交互实测通过。首次验收发现的未登录越权通过明确登记的 runner 后集成补丁修复；原始与补丁后网页哈希分别保存。该结论仅覆盖本地单页核心交互，不代表真实 SSO、持久化或性能通过。
+
+**至少一个 C3 案例的目标已达成**；教材案例仍为 C2。
 
 ### 3.4.3 案例分层与来源
 
@@ -582,7 +584,7 @@ Observation
 |---|---|---|
 | 增量分解 | 一次性分解 | 需支持重新分解 |
 | 编辑节点关系 | 不可编辑（编辑会被覆盖） | **需新增编辑 + 回写 API** → 分工 **C-1a**（前端可编辑，第 1 周）+ **C-1b**（PATCH 回写，第 2 周），见 `TEAM_DIVISION.md` G6 |
-| 推到执行 | mock | **需接真实 runner** |
+| 推到执行 | 已接 `ModelFileRunner`：真实模型生成文件，本地做范围/语法/检查/哈希与原子写入，失败不回退 mock | C3 仍须逐案例完成真实执行与浏览器核心交互验收 |
 | 案例项目 | 有 campus/lab fixture | 需补四则混合运算案例 |
 
 ### 6.3 阶段 3

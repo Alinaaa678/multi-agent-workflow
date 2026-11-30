@@ -39,7 +39,10 @@ class TaskApiTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory(dir=ROOT)
         base = Path(cls.temporary.name)
         cls.plan = json.loads(PLAN_FIXTURE.read_text(encoding="utf-8"))
-        RequestHandler.service = ApplicationService(base / "root", base / "task.db")
+        cls.deliverables = base / "deliverables"
+        RequestHandler.service = ApplicationService(
+            base / "root", base / "task.db", deliverables_root=cls.deliverables
+        )
         cls.port = free_port()
         cls.server = ThreadingHTTPServer(("127.0.0.1", cls.port), RequestHandler)
         cls.server.daemon_threads = True
@@ -303,10 +306,116 @@ class TaskApiTests(unittest.TestCase):
         _, run = self._start_run("TASK-RUN-T06")
         self.assertEqual(self.call("POST", f"/api/task-runs/{run['run_id']}/run", {"max_steps": 0})[0], 400)
 
+    def test_technical_recovery_route_requires_task_and_reopens_only_failed_task(self):
+        _, run = self._start_run("TASK-RUN-TECHNICAL-RECOVERY")
+        orchestrator = RequestHandler.service.task_api.orchestrator
+        store = orchestrator.store
+        first = self.plan["tasks"][0]["task_id"]
+        second = next(
+            task["task_id"] for task in self.plan["tasks"] if first in task["depends_on"]
+        )
+        store.update_task_state(
+            run["run_id"], first, state="FAILED", retry_count=1,
+            error="MODEL_OUTPUT_INVALID: 大模型 API 连接失败: The read operation timed out",
+        )
+        store.update_task_state(
+            run["run_id"], second, state="BLOCKED", blocked_reason=f"upstream_failed:{first}",
+        )
+        self.assertEqual(self.call("POST", f"/api/task-runs/{run['run_id']}/recover", {})[0], 400)
+        status, body = self.call(
+            "POST", f"/api/task-runs/{run['run_id']}/recover", {"task_id": first},
+        )
+        self.assertEqual(status, 200, body)
+        self.assertEqual(1, body["recovery"]["retry_count"])
+        self.assertIn(second, body["recovery"]["resumed_downstream"])
+        self.assertEqual("READY", body["recovery"]["run"]["tasks"][0]["state"])
+        self.assertEqual(
+            self.call("POST", f"/api/task-runs/{run['run_id']}/recover", {"task_id": first})[0],
+            409,
+        )
+
     def test_invalid_event_limit_is_bad_request(self):
         _, run = self._start_run("TASK-RUN-T07")
         status, _ = self.call("GET", f"/api/task-runs/{run['run_id']}/events?limit=999999")
         self.assertEqual(status, 400)
+
+    def test_runner_mode_allows_startup_before_key_is_enabled(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
+            base = Path(temporary)
+            service = ApplicationService(
+                base / "root", base / "task.db", execution_mode="runner",
+                deliverables_root=base / "deliverables",
+            )
+            self.assertEqual(service.task_api.describe()["execution_mode"], "runner")
+            self.assertFalse(service.llm_client.enabled())
+
+    def test_application_startup_recovers_only_orphaned_active_attempt(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
+            base = Path(temporary)
+            first = ApplicationService(base / "root", base / "task.db")
+            orchestrator = first.task_api.orchestrator
+            stored = orchestrator.load_plan(self.plan)
+            orchestrator.create_run(stored["plan_id"], run_id="TASK-RUN-RESTART")
+            run = orchestrator._require_run("TASK-RUN-RESTART")
+            orchestrator._transition(
+                run, "T01", "RUNNING", event_type="TASK_DISPATCHED", attempt_id=1
+            )
+
+            restarted = ApplicationService(base / "root", base / "task.db")
+            snapshot = restarted.task_api.orchestrator.snapshot("TASK-RUN-RESTART")
+            task = next(item for item in snapshot["tasks"] if item["task_id"] == "T01")
+            self.assertEqual("READY", task["state"])
+            self.assertEqual(1, task["attempt_id"])
+            self.assertEqual(0, task["retry_count"])
+            self.assertEqual("INTERRUPTED", task["attempts"][-1]["state"])
+            self.assertTrue(restarted.task_api.orchestrator.replay("TASK-RUN-RESTART")["consistent"])
+
+    def test_runner_mode_without_client_has_clear_error(self):
+        api_type = type(RequestHandler.service.task_api)
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
+            with self.assertRaisesRegex(Exception, "llm_client"):
+                api_type(Path(temporary) / "task.db", execution_mode="runner")
+
+    def test_runner_missing_gateway_never_falls_back_to_simulation(self):
+        import builtins
+        from unittest.mock import patch
+
+        from backend.errors import WorkflowError
+        from backend.task_api import default_stack
+
+        original_import = builtins.__import__
+
+        def missing_gateway(name, *args, **kwargs):
+            if name == "b04.gateway":
+                raise ModuleNotFoundError("No module named 'b04.gateway'")
+            return original_import(name, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
+            with patch("builtins.__import__", side_effect=missing_gateway):
+                with self.assertRaisesRegex(WorkflowError, "B04.*禁止回退模拟执行"):
+                    default_stack(
+                        Path(temporary) / "runner.db", execution_mode="runner", llm_client=object()
+                    )
+                _, orchestrator, _ = default_stack(Path(temporary) / "mock.db")
+                self.assertIsNotNone(orchestrator.executor)
+
+    def test_real_deliverable_url_and_safe_preview(self):
+        _, run = self._start_run("TASK-RUN-PREVIEW")
+        run_root = self.deliverables / run["run_id"]
+        run_root.mkdir(parents=True)
+        (run_root / "index.html").write_text("<html><body>真实活动报名</body></html>", encoding="utf-8")
+        (self.deliverables / "secret.txt").write_text("不可预览", encoding="utf-8")
+
+        status, body = self.call("GET", f"/api/task-runs/{run['run_id']}")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["run"]["deliverable_url"], f"/preview/{run['run_id']}/")
+        with urllib.request.urlopen(
+            f"http://127.0.0.1:{self.port}/preview/{run['run_id']}/", timeout=5
+        ) as response:
+            self.assertEqual(response.status, 200)
+            self.assertIn("真实活动报名", response.read().decode("utf-8"))
+        status, _ = self.call("GET", f"/preview/{run['run_id']}/%2e%2e/secret.txt")
+        self.assertEqual(status, 404)
 
     def test_health_reports_both_controllers(self):
         status, body = self.call("GET", "/api/health")

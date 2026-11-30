@@ -329,6 +329,14 @@ export function getVisualization(
   return fetchJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/visualization`, signal);
 }
 
+/** 由方案整合者细化业务契约并生成带父链的新设计基线。 */
+export function refineDesignContract(
+  baseUrl: string,
+  runId: string,
+): Promise<{ design_spec: Record<string, unknown> }> {
+  return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/refine-design`, {});
+}
+
 /** 对已发布 R1 对应的设计规格执行四角色真实语义评审。 */
 export function reviewDesignSemantics(
   baseUrl: string,

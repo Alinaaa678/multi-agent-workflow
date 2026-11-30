@@ -22,7 +22,9 @@ class StaticBundleTests(unittest.TestCase):
         (cls.frontend / "assets").mkdir(parents=True)
         (cls.frontend / "index.html").write_text("<main>B05 bundle</main>", encoding="utf-8")
         (cls.frontend / "assets" / "app.js").write_text("console.log('B05');", encoding="utf-8")
-        RequestHandler.service = ApplicationService(base / "b02", base / "task.db", cls.frontend)
+        RequestHandler.service = ApplicationService(
+            base / "b02", base / "task.db", cls.frontend, deliverables_root=base / "deliverables"
+        )
         cls.server = ThreadingHTTPServer(("127.0.0.1", 0), RequestHandler)
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
@@ -60,6 +62,11 @@ class StaticBundleTests(unittest.TestCase):
     def test_missing_asset_does_not_fall_back_to_index(self):
         status, _, _ = self.get("/assets/missing.js")
         self.assertEqual(404, status)
+
+    def test_preview_rejects_invalid_or_unknown_run(self):
+        self.assertEqual(404, self.get("/preview/not-valid/")[0])
+        self.assertEqual(404, self.get("/preview/RUN-UNKNOWN/")[0])
+        self.assertEqual(404, self.get("/preview/RUN-UNKNOWN/%2e%2e/%2e%2e/etc/passwd")[0])
 
 
 if __name__ == "__main__":

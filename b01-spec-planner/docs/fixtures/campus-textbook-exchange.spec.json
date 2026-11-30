@@ -106,12 +106,13 @@
         "R1"
       ],
       "contract_refs": [
-        "OP-R1"
+        "OP-R1",
+        "OP-R1-ME"
       ],
       "test_refs": [
         "TC-R1-ACCEPTANCE"
       ],
-      "rule": "实现并验证 校内实名用户通过统一登录进入平台，平台仅保存内部用户标识与实名认证状态，不保存或展示学号明文。；接口行为引用 OP-R1，边界与错误响应以 contract 为准。"
+      "rule": "实现并验证 校内实名用户通过统一登录进入平台，平台仅保存内部用户标识与实名认证状态，不保存或展示学号明文。；接口行为引用 OP-R1, OP-R1-ME，边界与错误响应以 contract 为准。"
     },
     {
       "design_id": "DS-R2",
@@ -120,12 +121,13 @@
         "R2"
       ],
       "contract_refs": [
-        "OP-R2"
+        "OP-R2",
+        "OP-R2-MINE"
       ],
       "test_refs": [
         "TC-R2-ACCEPTANCE"
       ],
-      "rule": "实现并验证 实名用户可发布教材信息，必填书名、ISBN、成色、图片、描述与联系方式可见范围，发布前对自由文本做敏感信息检测。；接口行为引用 OP-R2，边界与错误响应以 contract 为准。"
+      "rule": "实现并验证 实名用户可发布教材信息，必填书名、ISBN、成色、图片、描述与联系方式可见范围，发布前对自由文本做敏感信息检测。；接口行为引用 OP-R2, OP-R2-MINE，边界与错误响应以 contract 为准。"
     },
     {
       "design_id": "DS-R3",
@@ -134,12 +136,12 @@
         "R3"
       ],
       "contract_refs": [
-        "OP-R3"
+        "OP-R3-LIST"
       ],
       "test_refs": [
         "TC-R3-ACCEPTANCE"
       ],
-      "rule": "实现并验证 用户可在移动端列表页按书名、ISBN、成色筛选教材，公开列表仅展示脱敏字段与校区级模糊位置。；接口行为引用 OP-R3，边界与错误响应以 contract 为准。"
+      "rule": "实现并验证 用户可在移动端列表页按书名、ISBN、成色筛选教材，公开列表仅展示脱敏字段与校区级模糊位置。；接口行为引用 OP-R3-LIST，边界与错误响应以 contract 为准。"
     },
     {
       "design_id": "DS-R4",
@@ -148,12 +150,17 @@
         "R4"
       ],
       "contract_refs": [
-        "OP-R4"
+        "OP-R4-SEND",
+        "OP-R4-CONVERSATIONS",
+        "OP-R4-MESSAGES",
+        "OP-R4-GRANT",
+        "OP-R4-REVOKE",
+        "OP-R4-CONTACT"
       ],
       "test_refs": [
         "TC-R4-ACCEPTANCE"
       ],
-      "rule": "实现并验证 提供站内私信作为意向表达与约见载体，联系方式默认隐藏，发布者可显式授权可见范围，授权限时有效且可撤回。；接口行为引用 OP-R4，边界与错误响应以 contract 为准。"
+      "rule": "实现并验证 提供站内私信作为意向表达与约见载体，联系方式默认隐藏，发布者可显式授权可见范围，授权限时有效且可撤回。；接口行为引用 OP-R4-SEND, OP-R4-CONVERSATIONS, OP-R4-MESSAGES, OP-R4-GRANT, OP-R4-REVOKE, OP-R4-CONTACT，边界与错误响应以 contract 为准。"
     },
     {
       "design_id": "DS-R5",
@@ -162,12 +169,16 @@
         "R5"
       ],
       "contract_refs": [
-        "OP-R5"
+        "OP-R5-REPORT",
+        "OP-R5-REPORTS",
+        "OP-R5-TAKEDOWN",
+        "OP-R5-ACCOUNT-ACTION",
+        "OP-R5-AUDIT-LOGS"
       ],
       "test_refs": [
         "TC-R5-ACCEPTANCE"
       ],
-      "rule": "实现并验证 提供举报与下架治理闭环，运营可对违规教材下架并处置账号，全过程记录审计日志。；接口行为引用 OP-R5，边界与错误响应以 contract 为准。"
+      "rule": "实现并验证 提供举报与下架治理闭环，运营可对违规教材下架并处置账号，全过程记录审计日志。；接口行为引用 OP-R5-REPORT, OP-R5-REPORTS, OP-R5-TAKEDOWN, OP-R5-ACCOUNT-ACTION, OP-R5-AUDIT-LOGS，边界与错误响应以 contract 为准。"
     },
     {
       "design_id": "DS-R6",
@@ -176,12 +187,13 @@
         "R6"
       ],
       "contract_refs": [
-        "OP-R6"
+        "OP-R6-COMPLETE",
+        "OP-R6-MATCH"
       ],
       "test_refs": [
         "TC-R6-ACCEPTANCE"
       ],
-      "rule": "实现并验证 交换双方可对撮合结果标记完成，该标记仅表示撮合完成，不作为交易凭证，平台文案明确不承担交易担保责任。；接口行为引用 OP-R6，边界与错误响应以 contract 为准。"
+      "rule": "实现并验证 交换双方可对撮合结果标记完成，该标记仅表示撮合完成，不作为交易凭证，平台文案明确不承担交易担保责任。；接口行为引用 OP-R6-COMPLETE, OP-R6-MATCH，边界与错误响应以 contract 为准。"
     },
     {
       "design_id": "DS-R7",
@@ -190,106 +202,122 @@
         "R7"
       ],
       "contract_refs": [
-        "OP-R7"
+        "OP-R7-ARCH",
+        "OP-R7-HEALTH"
       ],
       "test_refs": [
         "TC-R7-ACCEPTANCE"
       ],
-      "rule": "实现并验证 平台以单体轻量架构交付，复用统一登录与托管数据库、对象存储，首期支撑千级用户且成本可控。；接口行为引用 OP-R7，边界与错误响应以 contract 为准。"
+      "rule": "实现并验证 平台以单体轻量架构交付，复用统一登录与托管数据库、对象存储，首期支撑千级用户且成本可控。；接口行为引用 OP-R7-ARCH, OP-R7-HEALTH，边界与错误响应以 contract 为准。"
     }
   ],
   "contract": {
-    "contract_version": "C1-RUN-71011FF33D-v1.0",
     "operations": [
       {
         "op_id": "OP-R1",
-        "name": "project06f1c037",
+        "name": "校内统一登录回调",
         "method": "POST",
-        "path": "/api/project-06f1c037/op-r1",
-        "authenticated": true,
+        "path": "/api/auth/unified-login/callback",
+        "authenticated": false,
         "req_refs": [
           "R1"
         ],
         "request_fields": [
           {
-            "name": "payload",
+            "name": "login_ticket",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 16,
+              "max_length": 512
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R1.request.login_ticket"
+          },
+          {
+            "name": "redirect_uri",
             "type": "string",
             "required": false,
             "bounds": {
               "min_length": 1,
-              "max_length": 255
+              "max_length": 512
             },
-            "source": "default"
+            "source": "requirement",
+            "bound_ref": "OP-R1.request.redirect_uri"
           }
         ],
         "response_fields": [
           {
-            "name": "id",
-            "type": "string"
-          }
-        ],
-        "required": [],
-        "status": 201,
-        "data": "object|null"
-      },
-      {
-        "op_id": "OP-R2",
-        "name": "isbnBc9d0720",
-        "method": "POST",
-        "path": "/api/isbn-bc9d0720/op-r2",
-        "authenticated": true,
-        "req_refs": [
-          "R2"
-        ],
-        "request_fields": [
-          {
-            "name": "r2Payload",
+            "name": "internal_uid",
             "type": "string",
             "required": true,
             "bounds": {
               "min_length": 1,
-              "max_length": 255
+              "max_length": 64
             },
-            "source": "default"
-          }
-        ],
-        "response_fields": [
+            "source": "requirement"
+          },
           {
-            "name": "id",
-            "type": "string"
+            "name": "realname_status",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "enum": [
+                "verified",
+                "unverified"
+              ]
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "session_token",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 16,
+              "max_length": 512
+            },
+            "source": "requirement"
           }
         ],
         "required": [
-          "r2Payload"
+          "login_ticket"
         ],
-        "status": 201,
+        "status": 200,
         "data": "object|null"
       },
       {
-        "op_id": "OP-R3",
-        "name": "isbn3c07e618",
+        "op_id": "OP-R1-ME",
+        "name": "获取当前用户公开信息",
         "method": "GET",
-        "path": "/api/isbn-3c07e618/op-r3",
+        "path": "/api/users/me",
         "authenticated": true,
         "req_refs": [
-          "R3"
+          "R1"
         ],
-        "request_fields": [
-          {
-            "name": "payload",
-            "type": "string",
-            "required": false,
-            "bounds": {
-              "min_length": 1,
-              "max_length": 255
-            },
-            "source": "default"
-          }
-        ],
+        "request_fields": [],
         "response_fields": [
           {
-            "name": "id",
-            "type": "string"
+            "name": "internal_uid",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "realname_status",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "enum": [
+                "verified",
+                "unverified"
+              ]
+            },
+            "source": "requirement"
           }
         ],
         "required": [],
@@ -297,161 +325,2446 @@
         "data": "object|null"
       },
       {
-        "op_id": "OP-R4",
-        "name": "project46bfd00c",
+        "op_id": "OP-R2",
+        "name": "发布教材",
         "method": "POST",
-        "path": "/api/project-46bfd00c/op-r4",
+        "path": "/api/textbooks",
+        "authenticated": true,
+        "req_refs": [
+          "R2"
+        ],
+        "request_fields": [
+          {
+            "name": "title",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 120
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R2.request.title"
+          },
+          {
+            "name": "isbn",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 10,
+              "max_length": 17,
+              "pattern": "^[0-9Xx-]+$"
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R2.request.isbn"
+          },
+          {
+            "name": "condition",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "enum": [
+                "new",
+                "like_new",
+                "good",
+                "fair",
+                "poor"
+              ]
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R2.request.condition"
+          },
+          {
+            "name": "image_urls",
+            "type": "array",
+            "required": true,
+            "bounds": {
+              "min_items": 1,
+              "max_items": 9,
+              "item_type": "string",
+              "item_min_length": 1,
+              "item_max_length": 512
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R2.request.image_urls"
+          },
+          {
+            "name": "description",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 2000
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R2.request.description"
+          },
+          {
+            "name": "contact_visibility",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "enum": [
+                "logged_in",
+                "realname_only",
+                "private"
+              ]
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R2.request.contact_visibility"
+          }
+        ],
+        "response_fields": [
+          {
+            "name": "textbook_id",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "status",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "enum": [
+                "published",
+                "blocked"
+              ]
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "created_at",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "format": "date-time"
+            },
+            "source": "requirement"
+          }
+        ],
+        "required": [
+          "title",
+          "isbn",
+          "condition",
+          "image_urls",
+          "description",
+          "contact_visibility"
+        ],
+        "status": 201,
+        "data": "object|null"
+      },
+      {
+        "op_id": "OP-R2-MINE",
+        "name": "我的发布列表",
+        "method": "GET",
+        "path": "/api/textbooks/mine",
+        "authenticated": true,
+        "req_refs": [
+          "R2"
+        ],
+        "request_fields": [
+          {
+            "name": "page",
+            "type": "integer",
+            "required": false,
+            "bounds": {
+              "min": 1,
+              "max": 10000
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R2-MINE.request.page"
+          },
+          {
+            "name": "page_size",
+            "type": "integer",
+            "required": false,
+            "bounds": {
+              "min": 1,
+              "max": 50
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R2-MINE.request.page_size"
+          },
+          {
+            "name": "status",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "enum": [
+                "published",
+                "blocked"
+              ]
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R2-MINE.request.status"
+          }
+        ],
+        "response_fields": [
+          {
+            "name": "items",
+            "type": "array",
+            "required": true,
+            "bounds": {
+              "item_type": "object"
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "items[].textbook_id",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "items[].title",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 120
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "items[].isbn",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 10,
+              "max_length": 17
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "items[].condition",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "enum": [
+                "new",
+                "like_new",
+                "good",
+                "fair",
+                "poor"
+              ]
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "items[].status",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "enum": [
+                "published",
+                "blocked"
+              ]
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "items[].created_at",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "format": "date-time"
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "total",
+            "type": "integer",
+            "required": true,
+            "bounds": {
+              "min": 0
+            },
+            "source": "requirement"
+          }
+        ],
+        "required": [],
+        "status": 200,
+        "data": "object|null"
+      },
+      {
+        "op_id": "OP-R3-LIST",
+        "name": "listTextbooks",
+        "method": "GET",
+        "path": "/api/textbooks",
+        "authenticated": true,
+        "req_refs": [
+          "R3"
+        ],
+        "request_fields": [
+          {
+            "name": "title",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 120
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R3-LIST.request.title"
+          },
+          {
+            "name": "isbn",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "min_length": 10,
+              "max_length": 17,
+              "pattern": "^[0-9Xx-]+$"
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R3-LIST.request.isbn"
+          },
+          {
+            "name": "condition",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "enum": [
+                "new",
+                "like_new",
+                "good",
+                "fair",
+                "poor"
+              ]
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R3-LIST.request.condition"
+          },
+          {
+            "name": "page",
+            "type": "integer",
+            "required": false,
+            "bounds": {
+              "min": 1,
+              "max": 10000
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R3-LIST.request.page"
+          },
+          {
+            "name": "page_size",
+            "type": "integer",
+            "required": false,
+            "bounds": {
+              "min": 1,
+              "max": 50
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R3-LIST.request.page_size"
+          }
+        ],
+        "response_fields": [
+          {
+            "name": "items",
+            "type": "array",
+            "required": true,
+            "bounds": {
+              "item_type": "object"
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "items[].textbook_id",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "items[].title",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 120
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "items[].isbn",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 10,
+              "max_length": 17
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "items[].condition",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "enum": [
+                "new",
+                "like_new",
+                "good",
+                "fair",
+                "poor"
+              ]
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "items[].campus_name",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "items[].cover_image_url",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 512
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "page",
+            "type": "integer",
+            "required": true,
+            "bounds": {
+              "min": 1,
+              "max": 10000
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "page_size",
+            "type": "integer",
+            "required": true,
+            "bounds": {
+              "min": 1,
+              "max": 50
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "total",
+            "type": "integer",
+            "required": true,
+            "bounds": {
+              "min": 0
+            },
+            "source": "requirement"
+          }
+        ],
+        "required": [],
+        "status": 200,
+        "data": "object|null"
+      },
+      {
+        "op_id": "OP-R4-SEND",
+        "name": "sendMessage",
+        "method": "POST",
+        "path": "/api/textbooks/{textbook_id}/messages",
         "authenticated": true,
         "req_refs": [
           "R4"
         ],
         "request_fields": [
           {
-            "name": "payload",
+            "name": "textbook_id",
             "type": "string",
-            "required": false,
+            "required": true,
             "bounds": {
               "min_length": 1,
-              "max_length": 255
+              "max_length": 64
             },
-            "source": "default"
+            "source": "requirement",
+            "bound_ref": "OP-R4-SEND.request.textbook_id"
+          },
+          {
+            "name": "content",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 1000
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R4-SEND.request.content"
           }
         ],
         "response_fields": [
           {
-            "name": "id",
-            "type": "string"
+            "name": "conversation_id",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "message_id",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "created_at",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "format": "date-time"
+            },
+            "source": "requirement"
           }
         ],
-        "required": [],
+        "required": [
+          "textbook_id",
+          "content"
+        ],
         "status": 201,
         "data": "object|null"
       },
       {
-        "op_id": "OP-R5",
-        "name": "projectEb239bf0",
+        "op_id": "OP-R4-CONVERSATIONS",
+        "name": "listConversations",
+        "method": "GET",
+        "path": "/api/conversations",
+        "authenticated": true,
+        "req_refs": [
+          "R4"
+        ],
+        "request_fields": [
+          {
+            "name": "page",
+            "type": "integer",
+            "required": false,
+            "bounds": {
+              "min": 1,
+              "max": 10000
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R4-CONVERSATIONS.request.page"
+          },
+          {
+            "name": "page_size",
+            "type": "integer",
+            "required": false,
+            "bounds": {
+              "min": 1,
+              "max": 50
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R4-CONVERSATIONS.request.page_size"
+          }
+        ],
+        "response_fields": [
+          {
+            "name": "items",
+            "type": "array",
+            "required": true,
+            "bounds": {
+              "item_type": "object"
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "items[].conversation_id",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "items[].textbook_id",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "items[].textbook_title",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 120
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "items[].peer_display_name",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "items[].last_message_preview",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "min_length": 0,
+              "max_length": 100
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "items[].last_message_at",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "format": "date-time"
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "page",
+            "type": "integer",
+            "required": true,
+            "bounds": {
+              "min": 1,
+              "max": 10000
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "page_size",
+            "type": "integer",
+            "required": true,
+            "bounds": {
+              "min": 1,
+              "max": 50
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "total",
+            "type": "integer",
+            "required": true,
+            "bounds": {
+              "min": 0
+            },
+            "source": "requirement"
+          }
+        ],
+        "required": [],
+        "status": 200,
+        "data": "object|null"
+      },
+      {
+        "op_id": "OP-R4-MESSAGES",
+        "name": "listConversationMessages",
+        "method": "GET",
+        "path": "/api/conversations/{conversation_id}/messages",
+        "authenticated": true,
+        "req_refs": [
+          "R4"
+        ],
+        "request_fields": [
+          {
+            "name": "conversation_id",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R4-MESSAGES.request.conversation_id"
+          },
+          {
+            "name": "page",
+            "type": "integer",
+            "required": false,
+            "bounds": {
+              "min": 1,
+              "max": 10000
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R4-MESSAGES.request.page"
+          },
+          {
+            "name": "page_size",
+            "type": "integer",
+            "required": false,
+            "bounds": {
+              "min": 1,
+              "max": 50
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R4-MESSAGES.request.page_size"
+          }
+        ],
+        "response_fields": [
+          {
+            "name": "items",
+            "type": "array",
+            "required": true,
+            "bounds": {
+              "item_type": "object"
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "items[].message_id",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "items[].sender_id",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "items[].content",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 1000
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "items[].created_at",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "format": "date-time"
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "page",
+            "type": "integer",
+            "required": true,
+            "bounds": {
+              "min": 1,
+              "max": 10000
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "page_size",
+            "type": "integer",
+            "required": true,
+            "bounds": {
+              "min": 1,
+              "max": 50
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "total",
+            "type": "integer",
+            "required": true,
+            "bounds": {
+              "min": 0
+            },
+            "source": "requirement"
+          }
+        ],
+        "required": [
+          "conversation_id"
+        ],
+        "status": 200,
+        "data": "object|null"
+      },
+      {
+        "op_id": "OP-R4-GRANT",
+        "name": "grantContactVisibility",
         "method": "POST",
-        "path": "/api/project-eb239bf0/op-r5",
+        "path": "/api/textbooks/{textbook_id}/contact-grants",
+        "authenticated": true,
+        "req_refs": [
+          "R4"
+        ],
+        "request_fields": [
+          {
+            "name": "textbook_id",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R4-GRANT.request.textbook_id"
+          },
+          {
+            "name": "grantee_id",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R4-GRANT.request.grantee_id"
+          },
+          {
+            "name": "expires_at",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "format": "date-time"
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R4-GRANT.request.expires_at"
+          }
+        ],
+        "response_fields": [
+          {
+            "name": "grant_id",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "expires_at",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "format": "date-time"
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "status",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "enum": [
+                "active",
+                "revoked",
+                "expired"
+              ]
+            },
+            "source": "requirement"
+          }
+        ],
+        "required": [
+          "textbook_id",
+          "grantee_id",
+          "expires_at"
+        ],
+        "status": 201,
+        "data": "object|null"
+      },
+      {
+        "op_id": "OP-R4-REVOKE",
+        "name": "revokeContactGrant",
+        "method": "POST",
+        "path": "/api/textbooks/{textbook_id}/contact-grants/{grant_id}/revoke",
+        "authenticated": true,
+        "req_refs": [
+          "R4"
+        ],
+        "request_fields": [
+          {
+            "name": "textbook_id",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R4-REVOKE.request.textbook_id"
+          },
+          {
+            "name": "grant_id",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R4-REVOKE.request.grant_id"
+          }
+        ],
+        "response_fields": [
+          {
+            "name": "grant_id",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "status",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "enum": [
+                "active",
+                "revoked",
+                "expired"
+              ]
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "revoked_at",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "format": "date-time"
+            },
+            "source": "requirement"
+          }
+        ],
+        "required": [
+          "textbook_id",
+          "grant_id"
+        ],
+        "status": 200,
+        "data": "object|null"
+      },
+      {
+        "op_id": "OP-R4-CONTACT",
+        "name": "getVisibleContact",
+        "method": "GET",
+        "path": "/api/textbooks/{textbook_id}/contact",
+        "authenticated": true,
+        "req_refs": [
+          "R4"
+        ],
+        "request_fields": [
+          {
+            "name": "textbook_id",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R4-CONTACT.request.textbook_id"
+          }
+        ],
+        "response_fields": [
+          {
+            "name": "visible",
+            "type": "boolean",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "contact_type",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "enum": [
+                "phone",
+                "wechat"
+              ]
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "contact_value",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 128
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "expires_at",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "format": "date-time"
+            },
+            "source": "requirement"
+          }
+        ],
+        "required": [
+          "textbook_id"
+        ],
+        "status": 200,
+        "data": "object|null"
+      },
+      {
+        "op_id": "OP-R5-REPORT",
+        "name": "提交教材举报",
+        "method": "POST",
+        "path": "/api/textbooks/{textbook_id}/reports",
         "authenticated": true,
         "req_refs": [
           "R5"
         ],
         "request_fields": [
           {
-            "name": "payload",
+            "name": "textbook_id",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R5-REPORT.request.textbook_id"
+          },
+          {
+            "name": "reason",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "enum": [
+                "prohibited_content",
+                "fraud",
+                "wrong_category",
+                "offensive",
+                "other"
+              ]
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R5-REPORT.request.reason"
+          },
+          {
+            "name": "detail",
             "type": "string",
             "required": false,
             "bounds": {
               "min_length": 1,
-              "max_length": 255
+              "max_length": 500
             },
-            "source": "default"
+            "source": "requirement",
+            "bound_ref": "OP-R5-REPORT.request.detail"
           }
         ],
         "response_fields": [
           {
-            "name": "id",
-            "type": "string"
+            "name": "report_id",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "textbook_id",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "status",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "created_at",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
           }
         ],
-        "required": [],
+        "required": [
+          "textbook_id",
+          "reason"
+        ],
         "status": 201,
         "data": "object|null"
       },
       {
-        "op_id": "OP-R6",
-        "name": "projectBe5c3cef",
+        "op_id": "OP-R5-REPORTS",
+        "name": "查询举报列表",
+        "method": "GET",
+        "path": "/api/admin/reports",
+        "authenticated": true,
+        "req_refs": [
+          "R5"
+        ],
+        "request_fields": [
+          {
+            "name": "status",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "enum": [
+                "pending",
+                "resolved",
+                "rejected"
+              ]
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R5-REPORTS.request.status"
+          },
+          {
+            "name": "textbook_id",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R5-REPORTS.request.textbook_id"
+          },
+          {
+            "name": "page",
+            "type": "integer",
+            "required": false,
+            "bounds": {
+              "min": 1,
+              "max": 10000
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R5-REPORTS.request.page"
+          },
+          {
+            "name": "page_size",
+            "type": "integer",
+            "required": false,
+            "bounds": {
+              "min": 1,
+              "max": 50
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R5-REPORTS.request.page_size"
+          }
+        ],
+        "response_fields": [
+          {
+            "name": "items",
+            "type": "array",
+            "required": true,
+            "bounds": {
+              "item_type": "object"
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "items[].report_id",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "items[].textbook_id",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "items[].reason",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "items[].status",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "items[].reporter_id",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "items[].created_at",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "page",
+            "type": "integer",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "page_size",
+            "type": "integer",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "total",
+            "type": "integer",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          }
+        ],
+        "required": [],
+        "status": 200,
+        "data": "object|null"
+      },
+      {
+        "op_id": "OP-R5-TAKEDOWN",
+        "name": "下架违规教材",
         "method": "POST",
-        "path": "/api/project-be5c3cef/op-r6",
+        "path": "/api/admin/textbooks/{textbook_id}/takedown",
+        "authenticated": true,
+        "req_refs": [
+          "R5"
+        ],
+        "request_fields": [
+          {
+            "name": "textbook_id",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R5-TAKEDOWN.request.textbook_id"
+          },
+          {
+            "name": "reason",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 500
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R5-TAKEDOWN.request.reason"
+          },
+          {
+            "name": "report_id",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R5-TAKEDOWN.request.report_id"
+          }
+        ],
+        "response_fields": [
+          {
+            "name": "textbook_id",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "status",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "audit_log_id",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "operated_at",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          }
+        ],
+        "required": [
+          "textbook_id",
+          "reason"
+        ],
+        "status": 200,
+        "data": "object|null"
+      },
+      {
+        "op_id": "OP-R5-ACCOUNT-ACTION",
+        "name": "处置违规账号",
+        "method": "POST",
+        "path": "/api/admin/users/{user_id}/actions",
+        "authenticated": true,
+        "req_refs": [
+          "R5"
+        ],
+        "request_fields": [
+          {
+            "name": "user_id",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R5-ACCOUNT-ACTION.request.user_id"
+          },
+          {
+            "name": "action",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "enum": [
+                "warn",
+                "suspend",
+                "ban"
+              ]
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R5-ACCOUNT-ACTION.request.action"
+          },
+          {
+            "name": "reason",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 500
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R5-ACCOUNT-ACTION.request.reason"
+          },
+          {
+            "name": "textbook_id",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R5-ACCOUNT-ACTION.request.textbook_id"
+          }
+        ],
+        "response_fields": [
+          {
+            "name": "user_id",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "action",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "audit_log_id",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "operated_at",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          }
+        ],
+        "required": [
+          "user_id",
+          "action",
+          "reason"
+        ],
+        "status": 200,
+        "data": "object|null"
+      },
+      {
+        "op_id": "OP-R5-AUDIT-LOGS",
+        "name": "查询治理审计日志",
+        "method": "GET",
+        "path": "/api/admin/audit-logs",
+        "authenticated": true,
+        "req_refs": [
+          "R5"
+        ],
+        "request_fields": [
+          {
+            "name": "object_type",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "enum": [
+                "textbook",
+                "user"
+              ]
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R5-AUDIT-LOGS.request.object_type"
+          },
+          {
+            "name": "object_id",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R5-AUDIT-LOGS.request.object_id"
+          },
+          {
+            "name": "operator_id",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R5-AUDIT-LOGS.request.operator_id"
+          },
+          {
+            "name": "action",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "enum": [
+                "takedown",
+                "warn",
+                "suspend",
+                "ban"
+              ]
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R5-AUDIT-LOGS.request.action"
+          },
+          {
+            "name": "from",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "format": "date-time"
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R5-AUDIT-LOGS.request.from"
+          },
+          {
+            "name": "to",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "format": "date-time"
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R5-AUDIT-LOGS.request.to"
+          },
+          {
+            "name": "page",
+            "type": "integer",
+            "required": false,
+            "bounds": {
+              "min": 1,
+              "max": 10000
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R5-AUDIT-LOGS.request.page"
+          },
+          {
+            "name": "page_size",
+            "type": "integer",
+            "required": false,
+            "bounds": {
+              "min": 1,
+              "max": 50
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R5-AUDIT-LOGS.request.page_size"
+          }
+        ],
+        "response_fields": [
+          {
+            "name": "items",
+            "type": "array",
+            "required": true,
+            "bounds": {
+              "item_type": "object"
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "items[].audit_log_id",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "items[].operator_id",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "items[].action",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "items[].object_type",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "items[].object_id",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "items[].reason",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "items[].operated_at",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "page",
+            "type": "integer",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "page_size",
+            "type": "integer",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "total",
+            "type": "integer",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          }
+        ],
+        "required": [],
+        "status": 200,
+        "data": "object|null"
+      },
+      {
+        "op_id": "OP-R6-COMPLETE",
+        "name": "标记撮合完成",
+        "method": "POST",
+        "path": "/api/matches/{match_id}/complete",
         "authenticated": true,
         "req_refs": [
           "R6"
         ],
         "request_fields": [
           {
-            "name": "payload",
+            "name": "match_id",
             "type": "string",
-            "required": false,
+            "required": true,
             "bounds": {
               "min_length": 1,
-              "max_length": 255
+              "max_length": 64
             },
-            "source": "default"
+            "source": "requirement",
+            "bound_ref": "OP-R6-COMPLETE.request.match_id"
           }
         ],
         "response_fields": [
           {
-            "name": "id",
-            "type": "string"
+            "name": "match_id",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "textbook_id",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "status",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "completed_by",
+            "type": "array",
+            "required": true,
+            "bounds": {
+              "item_type": "string"
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "disclaimer",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
           }
         ],
-        "required": [],
-        "status": 201,
+        "required": [
+          "match_id"
+        ],
+        "status": 200,
         "data": "object|null"
       },
       {
-        "op_id": "OP-R7",
-        "name": "project479acfca",
-        "method": "POST",
-        "path": "/api/project-479acfca/op-r7",
+        "op_id": "OP-R6-MATCH",
+        "name": "查询撮合完成状态",
+        "method": "GET",
+        "path": "/api/matches/{match_id}",
+        "authenticated": true,
+        "req_refs": [
+          "R6"
+        ],
+        "request_fields": [
+          {
+            "name": "match_id",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R6-MATCH.request.match_id"
+          }
+        ],
+        "response_fields": [
+          {
+            "name": "match_id",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "textbook_id",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "status",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "completed_by",
+            "type": "array",
+            "required": true,
+            "bounds": {
+              "item_type": "string"
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "disclaimer",
+            "type": "string",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          }
+        ],
+        "required": [
+          "match_id"
+        ],
+        "status": 200,
+        "data": "object|null"
+      },
+      {
+        "op_id": "OP-R7-ARCH",
+        "name": "getPlatformArchitectureProfile",
+        "method": "GET",
+        "path": "/api/platform/architecture-profile",
         "authenticated": true,
         "req_refs": [
           "R7"
         ],
         "request_fields": [
           {
-            "name": "payload",
+            "name": "include",
             "type": "string",
             "required": false,
             "bounds": {
-              "min_length": 1,
-              "max_length": 255
+              "enum": [
+                "storage",
+                "database",
+                "auth",
+                "all"
+              ]
             },
-            "source": "default"
+            "source": "requirement",
+            "bound_ref": "OP-R7-ARCH.request.include"
           }
         ],
         "response_fields": [
           {
-            "name": "id",
-            "type": "string"
+            "name": "deployment_mode",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "enum": [
+                "monolith"
+              ]
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "auth_provider",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "database_provider",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "object_storage_provider",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "image_upload_mode",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "enum": [
+                "direct_to_object_storage"
+              ]
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "message_queue_enabled",
+            "type": "boolean",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "microservice_count",
+            "type": "integer",
+            "required": true,
+            "bounds": {
+              "min": 0,
+              "max": 0
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "capacity_target_users",
+            "type": "integer",
+            "required": true,
+            "bounds": {
+              "min": 1000,
+              "max": 10000
+            },
+            "source": "requirement"
           }
         ],
         "required": [],
-        "status": 201,
+        "status": 200,
+        "data": "object|null"
+      },
+      {
+        "op_id": "OP-R7-HEALTH",
+        "name": "getPlatformHealthMetrics",
+        "method": "GET",
+        "path": "/api/platform/health-metrics",
+        "authenticated": true,
+        "req_refs": [
+          "R7"
+        ],
+        "request_fields": [
+          {
+            "name": "window",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "enum": [
+                "1m",
+                "5m",
+                "15m"
+              ]
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R7-HEALTH.request.window"
+          }
+        ],
+        "response_fields": [
+          {
+            "name": "list_p95_ms",
+            "type": "integer",
+            "required": true,
+            "bounds": {
+              "min": 0,
+              "max": 500
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "detail_p95_ms",
+            "type": "integer",
+            "required": true,
+            "bounds": {
+              "min": 0,
+              "max": 500
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "publish_p95_ms",
+            "type": "integer",
+            "required": true,
+            "bounds": {
+              "min": 0,
+              "max": 500
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "registered_users",
+            "type": "integer",
+            "required": true,
+            "bounds": {
+              "min": 0,
+              "max": 100000
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "object_storage_direct_upload",
+            "type": "boolean",
+            "required": true,
+            "bounds": {},
+            "source": "requirement"
+          },
+          {
+            "name": "app_server_image_bytes_relayed",
+            "type": "integer",
+            "required": true,
+            "bounds": {
+              "min": 0,
+              "max": 0
+            },
+            "source": "requirement"
+          }
+        ],
+        "required": [],
+        "status": 200,
         "data": "object|null"
       }
     ],
     "errors": {
-      "PROJECT06F1C037_NOT_FOUND": 404,
-      "PROJECT06F1C037_INVALID": 400,
-      "ISBN_BC9D0720_NOT_FOUND": 404,
-      "ISBN_BC9D0720_INVALID": 400,
-      "ISBN_BC9D0720_REQUIRED": 400,
-      "ISBN3C07E618_NOT_FOUND": 404,
-      "ISBN3C07E618_INVALID": 400,
-      "PROJECT46BFD00C_NOT_FOUND": 404,
-      "PROJECT46BFD00C_INVALID": 400,
-      "PROJECT_EB239BF0_NOT_FOUND": 404,
-      "PROJECT_EB239BF0_INVALID": 400,
-      "PROJECT_BE5C3CEF_NOT_FOUND": 404,
-      "PROJECT_BE5C3CEF_INVALID": 400,
-      "PROJECT479ACFCA_NOT_FOUND": 404,
-      "PROJECT479ACFCA_INVALID": 400
+      "AUTH_TICKET_INVALID": 401,
+      "AUTH_REQUIRED": 401,
+      "REALNAME_REQUIRED": 403,
+      "TEXTBOOK_FIELD_REQUIRED": 400,
+      "TEXTBOOK_SENSITIVE_CONTENT": 422,
+      "TEXTBOOK_IMAGE_INVALID": 400,
+      "TEXTBOOK_NOT_FOUND": 404,
+      "TEXTBOOK_LIST_RATE_LIMITED": 429,
+      "CONVERSATION_NOT_FOUND": 404,
+      "CONVERSATION_FORBIDDEN": 403,
+      "MESSAGE_CONTENT_INVALID": 400,
+      "CONTACT_GRANT_NOT_FOUND": 404,
+      "CONTACT_GRANT_FORBIDDEN": 403,
+      "CONTACT_GRANT_EXPIRED": 410,
+      "REPORT_NOT_FOUND": 404,
+      "REPORT_DUPLICATE": 409,
+      "REPORT_REASON_INVALID": 400,
+      "ADMIN_FORBIDDEN": 403,
+      "TAKEDOWN_STATE_INVALID": 409,
+      "ACCOUNT_ACTION_INVALID": 400,
+      "AUDIT_LOG_NOT_FOUND": 404,
+      "MATCH_NOT_FOUND": 404,
+      "MATCH_FORBIDDEN": 403,
+      "MATCH_STATE_INVALID": 409
     },
     "field_bounds": {
-      "payload": {
+      "OP-R1.request.login_ticket": {
         "type": "string",
-        "min_length": 1,
-        "max_length": 255,
-        "required": false,
-        "source": "default"
-      },
-      "r2Payload": {
-        "type": "string",
-        "min_length": 1,
-        "max_length": 255,
+        "min_length": 16,
+        "max_length": 512,
         "required": true,
-        "source": "default"
+        "source": "requirement",
+        "operation_ref": "OP-R1"
+      },
+      "OP-R1.request.redirect_uri": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 512,
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R1"
+      },
+      "OP-R2.request.title": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 120,
+        "required": true,
+        "source": "requirement",
+        "operation_ref": "OP-R2"
+      },
+      "OP-R2.request.isbn": {
+        "type": "string",
+        "min_length": 10,
+        "max_length": 17,
+        "pattern": "^[0-9Xx-]+$",
+        "required": true,
+        "source": "requirement",
+        "operation_ref": "OP-R2"
+      },
+      "OP-R2.request.condition": {
+        "type": "string",
+        "enum": [
+          "new",
+          "like_new",
+          "good",
+          "fair",
+          "poor"
+        ],
+        "required": true,
+        "source": "requirement",
+        "operation_ref": "OP-R2"
+      },
+      "OP-R2.request.image_urls": {
+        "type": "array",
+        "min_items": 1,
+        "max_items": 9,
+        "item_type": "string",
+        "item_min_length": 1,
+        "item_max_length": 512,
+        "required": true,
+        "source": "requirement",
+        "operation_ref": "OP-R2"
+      },
+      "OP-R2.request.description": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 2000,
+        "required": true,
+        "source": "requirement",
+        "operation_ref": "OP-R2"
+      },
+      "OP-R2.request.contact_visibility": {
+        "type": "string",
+        "enum": [
+          "logged_in",
+          "realname_only",
+          "private"
+        ],
+        "required": true,
+        "source": "requirement",
+        "operation_ref": "OP-R2"
+      },
+      "OP-R2-MINE.request.page": {
+        "type": "integer",
+        "min": 1,
+        "max": 10000,
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R2-MINE"
+      },
+      "OP-R2-MINE.request.page_size": {
+        "type": "integer",
+        "min": 1,
+        "max": 50,
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R2-MINE"
+      },
+      "OP-R2-MINE.request.status": {
+        "type": "string",
+        "enum": [
+          "published",
+          "blocked"
+        ],
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R2-MINE"
+      },
+      "OP-R3-LIST.request.title": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 120,
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R3-LIST"
+      },
+      "OP-R3-LIST.request.isbn": {
+        "type": "string",
+        "min_length": 10,
+        "max_length": 17,
+        "pattern": "^[0-9Xx-]+$",
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R3-LIST"
+      },
+      "OP-R3-LIST.request.condition": {
+        "type": "string",
+        "enum": [
+          "new",
+          "like_new",
+          "good",
+          "fair",
+          "poor"
+        ],
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R3-LIST"
+      },
+      "OP-R3-LIST.request.page": {
+        "type": "integer",
+        "min": 1,
+        "max": 10000,
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R3-LIST"
+      },
+      "OP-R3-LIST.request.page_size": {
+        "type": "integer",
+        "min": 1,
+        "max": 50,
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R3-LIST"
+      },
+      "OP-R4-SEND.request.textbook_id": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 64,
+        "required": true,
+        "source": "requirement",
+        "operation_ref": "OP-R4-SEND"
+      },
+      "OP-R4-SEND.request.content": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 1000,
+        "required": true,
+        "source": "requirement",
+        "operation_ref": "OP-R4-SEND"
+      },
+      "OP-R4-CONVERSATIONS.request.page": {
+        "type": "integer",
+        "min": 1,
+        "max": 10000,
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R4-CONVERSATIONS"
+      },
+      "OP-R4-CONVERSATIONS.request.page_size": {
+        "type": "integer",
+        "min": 1,
+        "max": 50,
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R4-CONVERSATIONS"
+      },
+      "OP-R4-MESSAGES.request.conversation_id": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 64,
+        "required": true,
+        "source": "requirement",
+        "operation_ref": "OP-R4-MESSAGES"
+      },
+      "OP-R4-MESSAGES.request.page": {
+        "type": "integer",
+        "min": 1,
+        "max": 10000,
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R4-MESSAGES"
+      },
+      "OP-R4-MESSAGES.request.page_size": {
+        "type": "integer",
+        "min": 1,
+        "max": 50,
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R4-MESSAGES"
+      },
+      "OP-R4-GRANT.request.textbook_id": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 64,
+        "required": true,
+        "source": "requirement",
+        "operation_ref": "OP-R4-GRANT"
+      },
+      "OP-R4-GRANT.request.grantee_id": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 64,
+        "required": true,
+        "source": "requirement",
+        "operation_ref": "OP-R4-GRANT"
+      },
+      "OP-R4-GRANT.request.expires_at": {
+        "type": "string",
+        "format": "date-time",
+        "required": true,
+        "source": "requirement",
+        "operation_ref": "OP-R4-GRANT"
+      },
+      "OP-R4-REVOKE.request.textbook_id": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 64,
+        "required": true,
+        "source": "requirement",
+        "operation_ref": "OP-R4-REVOKE"
+      },
+      "OP-R4-REVOKE.request.grant_id": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 64,
+        "required": true,
+        "source": "requirement",
+        "operation_ref": "OP-R4-REVOKE"
+      },
+      "OP-R4-CONTACT.request.textbook_id": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 64,
+        "required": true,
+        "source": "requirement",
+        "operation_ref": "OP-R4-CONTACT"
+      },
+      "OP-R5-REPORT.request.textbook_id": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 64,
+        "required": true,
+        "source": "requirement",
+        "operation_ref": "OP-R5-REPORT"
+      },
+      "OP-R5-REPORT.request.reason": {
+        "type": "string",
+        "enum": [
+          "prohibited_content",
+          "fraud",
+          "wrong_category",
+          "offensive",
+          "other"
+        ],
+        "required": true,
+        "source": "requirement",
+        "operation_ref": "OP-R5-REPORT"
+      },
+      "OP-R5-REPORT.request.detail": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 500,
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R5-REPORT"
+      },
+      "OP-R5-REPORTS.request.status": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "resolved",
+          "rejected"
+        ],
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R5-REPORTS"
+      },
+      "OP-R5-REPORTS.request.textbook_id": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 64,
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R5-REPORTS"
+      },
+      "OP-R5-REPORTS.request.page": {
+        "type": "integer",
+        "min": 1,
+        "max": 10000,
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R5-REPORTS"
+      },
+      "OP-R5-REPORTS.request.page_size": {
+        "type": "integer",
+        "min": 1,
+        "max": 50,
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R5-REPORTS"
+      },
+      "OP-R5-TAKEDOWN.request.textbook_id": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 64,
+        "required": true,
+        "source": "requirement",
+        "operation_ref": "OP-R5-TAKEDOWN"
+      },
+      "OP-R5-TAKEDOWN.request.reason": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 500,
+        "required": true,
+        "source": "requirement",
+        "operation_ref": "OP-R5-TAKEDOWN"
+      },
+      "OP-R5-TAKEDOWN.request.report_id": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 64,
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R5-TAKEDOWN"
+      },
+      "OP-R5-ACCOUNT-ACTION.request.user_id": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 64,
+        "required": true,
+        "source": "requirement",
+        "operation_ref": "OP-R5-ACCOUNT-ACTION"
+      },
+      "OP-R5-ACCOUNT-ACTION.request.action": {
+        "type": "string",
+        "enum": [
+          "warn",
+          "suspend",
+          "ban"
+        ],
+        "required": true,
+        "source": "requirement",
+        "operation_ref": "OP-R5-ACCOUNT-ACTION"
+      },
+      "OP-R5-ACCOUNT-ACTION.request.reason": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 500,
+        "required": true,
+        "source": "requirement",
+        "operation_ref": "OP-R5-ACCOUNT-ACTION"
+      },
+      "OP-R5-ACCOUNT-ACTION.request.textbook_id": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 64,
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R5-ACCOUNT-ACTION"
+      },
+      "OP-R5-AUDIT-LOGS.request.object_type": {
+        "type": "string",
+        "enum": [
+          "textbook",
+          "user"
+        ],
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R5-AUDIT-LOGS"
+      },
+      "OP-R5-AUDIT-LOGS.request.object_id": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 64,
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R5-AUDIT-LOGS"
+      },
+      "OP-R5-AUDIT-LOGS.request.operator_id": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 64,
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R5-AUDIT-LOGS"
+      },
+      "OP-R5-AUDIT-LOGS.request.action": {
+        "type": "string",
+        "enum": [
+          "takedown",
+          "warn",
+          "suspend",
+          "ban"
+        ],
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R5-AUDIT-LOGS"
+      },
+      "OP-R5-AUDIT-LOGS.request.from": {
+        "type": "string",
+        "format": "date-time",
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R5-AUDIT-LOGS"
+      },
+      "OP-R5-AUDIT-LOGS.request.to": {
+        "type": "string",
+        "format": "date-time",
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R5-AUDIT-LOGS"
+      },
+      "OP-R5-AUDIT-LOGS.request.page": {
+        "type": "integer",
+        "min": 1,
+        "max": 10000,
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R5-AUDIT-LOGS"
+      },
+      "OP-R5-AUDIT-LOGS.request.page_size": {
+        "type": "integer",
+        "min": 1,
+        "max": 50,
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R5-AUDIT-LOGS"
+      },
+      "OP-R6-COMPLETE.request.match_id": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 64,
+        "required": true,
+        "source": "requirement",
+        "operation_ref": "OP-R6-COMPLETE"
+      },
+      "OP-R6-MATCH.request.match_id": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 64,
+        "required": true,
+        "source": "requirement",
+        "operation_ref": "OP-R6-MATCH"
+      },
+      "OP-R7-ARCH.request.include": {
+        "type": "string",
+        "enum": [
+          "storage",
+          "database",
+          "auth",
+          "all"
+        ],
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R7-ARCH"
+      },
+      "OP-R7-HEALTH.request.window": {
+        "type": "string",
+        "enum": [
+          "1m",
+          "5m",
+          "15m"
+        ],
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R7-HEALTH"
       }
     },
     "response_envelope": {
@@ -464,139 +2777,699 @@
     },
     "data_model": [
       {
-        "entity": "Project06f1c037",
+        "entity": "User",
         "req_refs": [
           "R1"
         ],
         "fields": [
           {
-            "name": "id",
+            "name": "internal_uid",
             "type": "string",
             "pk": true
           },
           {
-            "name": "payload",
+            "name": "realname_status",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "created_at",
             "type": "string",
             "pk": false
           }
         ],
         "relations": [],
         "indexes": [
-          "id"
+          "internal_uid"
         ]
       },
       {
-        "entity": "IsbnBc9d0720",
+        "entity": "Textbook",
         "req_refs": [
           "R2"
         ],
         "fields": [
           {
-            "name": "id",
+            "name": "textbook_id",
             "type": "string",
             "pk": true
           },
           {
-            "name": "r2Payload",
+            "name": "owner_uid",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "title",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "isbn",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "condition",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "image_urls",
+            "type": "array",
+            "pk": false
+          },
+          {
+            "name": "description",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "contact_visibility",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "status",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "created_at",
             "type": "string",
             "pk": false
           }
         ],
-        "relations": [],
+        "relations": [
+          {
+            "type": "many_to_one",
+            "from": "Textbook.owner_uid",
+            "to": "User.internal_uid"
+          }
+        ],
         "indexes": [
-          "id"
+          "textbook_id",
+          "owner_uid",
+          "status"
         ]
       },
       {
-        "entity": "Isbn3c07e618",
+        "entity": "Textbook",
         "req_refs": [
-          "R3"
+          "R3",
+          "R4"
         ],
         "fields": [
           {
-            "name": "id",
+            "name": "textbook_id",
             "type": "string",
             "pk": true
           },
           {
-            "name": "payload",
+            "name": "publisher_id",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "title",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "isbn",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "condition",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "campus_name",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "cover_image_url",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "contact_visibility",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "status",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "created_at",
             "type": "string",
             "pk": false
           }
         ],
-        "relations": [],
+        "relations": [
+          {
+            "type": "one_to_many",
+            "target": "ContactGrant",
+            "field": "textbook_id"
+          },
+          {
+            "type": "one_to_many",
+            "target": "Conversation",
+            "field": "textbook_id"
+          }
+        ],
         "indexes": [
-          "id"
+          "textbook_id",
+          "isbn",
+          "condition",
+          "campus_name"
         ]
       },
       {
-        "entity": "Project46bfd00c",
+        "entity": "Conversation",
         "req_refs": [
           "R4"
         ],
         "fields": [
           {
-            "name": "id",
+            "name": "conversation_id",
             "type": "string",
             "pk": true
           },
           {
-            "name": "payload",
+            "name": "textbook_id",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "initiator_id",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "publisher_id",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "last_message_at",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "created_at",
+            "type": "string",
+            "pk": false
+          }
+        ],
+        "relations": [
+          {
+            "type": "many_to_one",
+            "target": "Textbook",
+            "field": "textbook_id"
+          },
+          {
+            "type": "one_to_many",
+            "target": "Message",
+            "field": "conversation_id"
+          }
+        ],
+        "indexes": [
+          "conversation_id",
+          "textbook_id",
+          "initiator_id",
+          "publisher_id"
+        ]
+      },
+      {
+        "entity": "Message",
+        "req_refs": [
+          "R4"
+        ],
+        "fields": [
+          {
+            "name": "message_id",
+            "type": "string",
+            "pk": true
+          },
+          {
+            "name": "conversation_id",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "sender_id",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "content",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "created_at",
+            "type": "string",
+            "pk": false
+          }
+        ],
+        "relations": [
+          {
+            "type": "many_to_one",
+            "target": "Conversation",
+            "field": "conversation_id"
+          }
+        ],
+        "indexes": [
+          "message_id",
+          "conversation_id",
+          "created_at"
+        ]
+      },
+      {
+        "entity": "ContactGrant",
+        "req_refs": [
+          "R4"
+        ],
+        "fields": [
+          {
+            "name": "grant_id",
+            "type": "string",
+            "pk": true
+          },
+          {
+            "name": "textbook_id",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "grantor_id",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "grantee_id",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "contact_type",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "contact_value",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "status",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "expires_at",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "revoked_at",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "created_at",
+            "type": "string",
+            "pk": false
+          }
+        ],
+        "relations": [
+          {
+            "type": "many_to_one",
+            "target": "Textbook",
+            "field": "textbook_id"
+          }
+        ],
+        "indexes": [
+          "grant_id",
+          "textbook_id",
+          "grantee_id",
+          "status",
+          "expires_at"
+        ]
+      },
+      {
+        "entity": "AuditLog",
+        "req_refs": [
+          "R3",
+          "R4"
+        ],
+        "fields": [
+          {
+            "name": "log_id",
+            "type": "string",
+            "pk": true
+          },
+          {
+            "name": "actor_id",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "action",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "target_type",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "target_id",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "result",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "created_at",
             "type": "string",
             "pk": false
           }
         ],
         "relations": [],
         "indexes": [
-          "id"
+          "log_id",
+          "actor_id",
+          "action",
+          "created_at"
         ]
       },
       {
-        "entity": "ProjectEb239bf0",
+        "entity": "Report",
         "req_refs": [
           "R5"
         ],
         "fields": [
           {
-            "name": "id",
+            "name": "report_id",
             "type": "string",
             "pk": true
           },
           {
-            "name": "payload",
+            "name": "textbook_id",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "reporter_id",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "reason",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "detail",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "status",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "created_at",
             "type": "string",
             "pk": false
           }
         ],
-        "relations": [],
+        "relations": [
+          {
+            "type": "many_to_one",
+            "target": "Textbook",
+            "field": "textbook_id"
+          },
+          {
+            "type": "many_to_one",
+            "target": "User",
+            "field": "reporter_id"
+          }
+        ],
         "indexes": [
-          "id"
+          "report_id",
+          "textbook_id",
+          "status",
+          "reporter_id"
         ]
       },
       {
-        "entity": "ProjectBe5c3cef",
+        "entity": "AuditLog",
+        "req_refs": [
+          "R5"
+        ],
+        "fields": [
+          {
+            "name": "audit_log_id",
+            "type": "string",
+            "pk": true
+          },
+          {
+            "name": "operator_id",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "action",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "object_type",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "object_id",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "reason",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "operated_at",
+            "type": "string",
+            "pk": false
+          }
+        ],
+        "relations": [
+          {
+            "type": "many_to_one",
+            "target": "User",
+            "field": "operator_id"
+          }
+        ],
+        "indexes": [
+          "audit_log_id",
+          "object_type",
+          "object_id",
+          "operator_id",
+          "operated_at"
+        ]
+      },
+      {
+        "entity": "TextbookGovernanceState",
+        "req_refs": [
+          "R5"
+        ],
+        "fields": [
+          {
+            "name": "textbook_id",
+            "type": "string",
+            "pk": true
+          },
+          {
+            "name": "status",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "takedown_reason",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "takedown_audit_log_id",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "takedown_at",
+            "type": "string",
+            "pk": false
+          }
+        ],
+        "relations": [
+          {
+            "type": "one_to_one",
+            "target": "Textbook",
+            "field": "textbook_id"
+          },
+          {
+            "type": "many_to_one",
+            "target": "AuditLog",
+            "field": "takedown_audit_log_id"
+          }
+        ],
+        "indexes": [
+          "textbook_id",
+          "status"
+        ]
+      },
+      {
+        "entity": "AccountAction",
+        "req_refs": [
+          "R5"
+        ],
+        "fields": [
+          {
+            "name": "action_id",
+            "type": "string",
+            "pk": true
+          },
+          {
+            "name": "user_id",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "action",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "reason",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "audit_log_id",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "operated_at",
+            "type": "string",
+            "pk": false
+          }
+        ],
+        "relations": [
+          {
+            "type": "many_to_one",
+            "target": "User",
+            "field": "user_id"
+          },
+          {
+            "type": "many_to_one",
+            "target": "AuditLog",
+            "field": "audit_log_id"
+          }
+        ],
+        "indexes": [
+          "action_id",
+          "user_id",
+          "operated_at"
+        ]
+      },
+      {
+        "entity": "Match",
         "req_refs": [
           "R6"
         ],
         "fields": [
           {
-            "name": "id",
+            "name": "match_id",
             "type": "string",
             "pk": true
           },
           {
-            "name": "payload",
+            "name": "textbook_id",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "initiator_id",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "counterpart_id",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "status",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "initiator_completed_at",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "counterpart_completed_at",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "disclaimer",
             "type": "string",
             "pk": false
           }
         ],
-        "relations": [],
+        "relations": [
+          {
+            "type": "many_to_one",
+            "target": "Textbook",
+            "field": "textbook_id"
+          },
+          {
+            "type": "many_to_one",
+            "target": "User",
+            "field": "initiator_id"
+          },
+          {
+            "type": "many_to_one",
+            "target": "User",
+            "field": "counterpart_id"
+          }
+        ],
         "indexes": [
-          "id"
+          "match_id",
+          "textbook_id",
+          "status",
+          "initiator_id",
+          "counterpart_id"
         ]
       },
       {
-        "entity": "Project479acfca",
+        "entity": "PlatformArchitectureProfile",
         "req_refs": [
           "R7"
         ],
@@ -607,7 +3480,47 @@
             "pk": true
           },
           {
-            "name": "payload",
+            "name": "deployment_mode",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "auth_provider",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "database_provider",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "object_storage_provider",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "image_upload_mode",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "message_queue_enabled",
+            "type": "boolean",
+            "pk": false
+          },
+          {
+            "name": "microservice_count",
+            "type": "integer",
+            "pk": false
+          },
+          {
+            "name": "capacity_target_users",
+            "type": "integer",
+            "pk": false
+          },
+          {
+            "name": "updated_at",
             "type": "string",
             "pk": false
           }
@@ -616,13 +3529,98 @@
         "indexes": [
           "id"
         ]
+      },
+      {
+        "entity": "PlatformHealthMetric",
+        "req_refs": [
+          "R7"
+        ],
+        "fields": [
+          {
+            "name": "id",
+            "type": "string",
+            "pk": true
+          },
+          {
+            "name": "window",
+            "type": "string",
+            "pk": false
+          },
+          {
+            "name": "list_p95_ms",
+            "type": "integer",
+            "pk": false
+          },
+          {
+            "name": "detail_p95_ms",
+            "type": "integer",
+            "pk": false
+          },
+          {
+            "name": "publish_p95_ms",
+            "type": "integer",
+            "pk": false
+          },
+          {
+            "name": "registered_users",
+            "type": "integer",
+            "pk": false
+          },
+          {
+            "name": "object_storage_direct_upload",
+            "type": "boolean",
+            "pk": false
+          },
+          {
+            "name": "app_server_image_bytes_relayed",
+            "type": "integer",
+            "pk": false
+          },
+          {
+            "name": "measured_at",
+            "type": "string",
+            "pk": false
+          }
+        ],
+        "relations": [],
+        "indexes": [
+          "id",
+          "window"
+        ]
       }
     ],
     "nonfunctional": [
+      "统一登录由校内身份提供方完成，平台仅保存内部UID与实名认证状态，不保存或展示学号明文",
+      "公开接口响应不得包含学号、手机号或精确宿舍位置",
+      "发布前对书名与描述执行敏感信息检测（手机号、学号、精确宿舍号格式），命中即拦截",
+      "所有写接口需鉴权，未登录访问教材页面重定向至统一登录",
+      "移动端优先，响应时间 p95 < 500ms",
+      "成本可控，复用统一登录，不接支付",
       "移动端、隐私、成本可控、复用统一登录",
+      "公开列表响应不得包含手机号、学号、楼栋或宿舍号字段，位置仅返回校区名称",
+      "未登录或身份断言无效的列表请求返回 AUTH_REQUIRED/AUTH_TICKET_INVALID 并按用户/IP 限流，超限返回 TEXTBOOK_LIST_RATE_LIMITED",
+      "所有写操作需鉴权并校验实名状态，未实名返回 REALNAME_REQUIRED",
+      "联系方式默认隐藏，仅当存在有效 ContactGrant 且未过期未撤回时返回；过期自动隐藏，撤回后立即不可见",
+      "ContactGrant 状态机：active -> revoked（发布者撤回）/ expired（到期）；仅 active 可返回联系方式",
+      "授权、撤回、私信发送与列表访问写入 AuditLog 审计记录",
       "响应时间 p95 < 500ms",
-      "所有写接口需鉴权"
-    ]
+      "首期仅面向校内实名用户；教材公开列表不得展示手机号、学号或精确宿舍位置。",
+      "交换仅支持当面交割和免费交换，不接支付；发布教材必须有书名、ISBN、成色和联系方式可见范围。",
+      "移动端、隐私、成本可控、复用统一登录。",
+      "响应时间 p95 < 500ms。",
+      "所有写接口需鉴权；举报接口任意登录用户可调用，治理接口仅运营角色可调用，越权返回 ADMIN_FORBIDDEN。",
+      "下架后教材不再出现在公开列表与详情页，公开查询需过滤 status=blocked。",
+      "下架与账号处置操作必须写入 AuditLog，记录操作人、时间、对象与原因，审计日志仅运营可查询。",
+      "撮合完成标记仅表示撮合完成，不作为交易凭证；详情页与完成提示需展示平台不承担交易担保责任的说明文案。",
+      "撮合完成状态机：仅一方完成时为 pending_counterpart，双方均完成时为 completed；非参与方操作返回 MATCH_FORBIDDEN，非法状态迁移返回 MATCH_STATE_INVALID。",
+      "单体部署：应用为单体，无独立消息队列或微服务组件（R7 验收）。",
+      "复用统一登录：所有接口通过统一登录票据鉴权，AUTH_REQUIRED/AUTH_TICKET_INVALID 语义复用共享定义。",
+      "托管数据库与对象存储：教材图片直传对象存储，应用服务器不中转图片字节（R7 验收）。",
+      "首期容量：支撑千级注册用户，列表/详情/发布核心接口 p95 < 500ms（R7 验收）。",
+      "成本可控：仅使用托管数据库、对象存储与统一登录，不引入额外中间件。",
+      "隐私：平台架构与健康指标接口仅返回聚合数据，不暴露手机号、学号或精确宿舍位置。"
+    ],
+    "contract_version": "C1-RUN-71011FF33D-v1.0"
   },
   "design_review": {
     "structural_status": "PASSED",
@@ -657,95 +3655,93 @@
         "check_id": "NONFUNCTIONAL_CONSTRAINTS",
         "status": "PASS",
         "detail": "性能、安全或用户提供的非功能约束已显式记录。"
+      },
+      {
+        "check_id": "REFINED_FIELD_CONCRETENESS",
+        "status": "PASS",
+        "detail": "真实细化必须使用具体业务字段、明确边界与来源，不得沿用 payload/value 或默认假设。"
       }
     ],
     "failed_checks": [],
-    "assumptions": [
-      {
-        "field": "payload",
-        "source": "default",
-        "detail": "验收条件未给出精确边界；当前值仅为保守默认，需后续设计评审确认。"
-      },
-      {
-        "field": "r2Payload",
-        "source": "default",
-        "detail": "验收条件未给出精确边界；当前值仅为保守默认，需后续设计评审确认。"
-      }
-    ],
+    "assumptions": [],
     "summary": "结构审查发现 0 项失败；语义设计仍需 agent 评审，本结果不代表业务合理性已经通过。",
     "semantic_review": {
       "semantic_status": "PENDING_AGENT_REVIEW",
       "status": "PENDING_AGENT_REVIEW",
-      "summary": "产品经理：结构审查通过但语义不通过：7 条需求与 7 个操作虽一一对应，但操作字段、响应字段与数据模型均为占位式 payload/id，未承载任何业务语义；R1 的“不存学号明文”在数据模型中无法验证，R2 的必填校验与敏感信息拦截无对应字段，R3 的筛选与脱敏无对应参数/响应，R4 的限时授权与撤回无状态字段，R5 的审计日志无实体，R6 的双方完成状态无字段，R7 的对象存储与单体约束无接口体现。；用户研究员：结构审查通过，但语义评审不通过：需求条目清晰可验收，而设计条目仅做需求复述并引用空壳契约，接口字段、数据模型与验收条件之间缺乏可验证的语义映射，当前无法判定可实施与可验收。；技术架构师：结构审查通过但语义不通过：需求覆盖在形式上成立，契约与数据模型过于抽象，缺少承载各需求关键属性的字段、状态与规则，设计条目未提供可实施语义映射，需补充后再评审。；质疑者：结构审查通过仅表示引用完整；语义层面契约字段与数据模型过于泛化，与七条需求的必填项、脱敏、授权时效、审计、双向状态及非功能验收均不对应，判定语义不通过，需补充具体字段、状态与错误语义后重审。",
+      "summary": "产品经理：结构审查通过，语义评审发现 R2 敏感检测错误语义未绑定、R3 未登录列表行为与 R1 重定向语义冲突、R4 授权联系方式来源字段缺失、R6 撮合创建入口缺失、R7 架构接口验收语义偏观测等 5 项需澄清问题，暂不能判定语义一致且可验收。；用户研究员：结构审查通过，语义层面整体方向与隐私、实名、治理闭环一致，但 R2 敏感检测、R3 鉴权与限流、R4 联系方式数据来源、R6 撮合创建路径、R7 指标接口语义存在需澄清或补齐的契约缺口，暂不能判定为完全可实施可验收。；技术架构师：结构审查通过，但语义层面存在可见性模型冲突、敏感信息拦截语义歧义、撮合创建契约缺失、数据模型重复实体与 R7 验收证据不足等问题，需修订后方可判定语义通过。；质疑者：结构审查通过但语义评审不通过：R3 公开列表鉴权语义与 R1 重定向要求冲突；R2 敏感检测错误路径与 status 枚举未闭环；R4 contact_visibility 与 ContactGrant 授权模型语义重叠且优先级未定义；R5 审计日志实体重复且举报-处置闭环缺失；R6 完成状态机枚举未在契约中定义；R7 性能阈值与架构约束缺乏可验收映射。上述问题导致需求、设计条目与接口契约语义不一致，不可直接实施与验收。",
       "signoffs": [
         {
           "role": "产品经理",
-          "stance": "Disagree",
-          "reason": "接口契约与数据模型仅以通用 payload/r2Payload 字符串和 id 字段承载，无法表达 R2 要求的书名、ISBN、成色、图片、描述、联系方式可见范围等必填项，也无法表达 R3 的筛选参数与脱敏响应字段、R4 的授权范围与有效期、R5 的举报原因与审计字段、R6 的双方完成状态。契约语义与需求验收条件不一致，按当前契约无法实施也无法验收。",
+          "stance": "Conditional",
+          "reason": "需求与设计条目在语义上基本可追溯，但存在若干影响可实施性与可验收性的语义缺口：R2 要求发布前对自由文本做敏感信息检测，而 OP-R2 的响应状态仅含 published/blocked，未定义检测命中时的错误语义（虽错误表有 TEXTBOOK_SENSITIVE_CONTENT，但契约未将其与 OP-R2 绑定，且 blocked 状态与拦截语义混淆）；R3 验收要求未登录或身份断言无效的请求被拒绝并限流，但 OP-R3-LIST 标记 authenticated=true，与“未登录访问教材页面被重定向至统一登录”的 R1 验收存在语义张力，需明确列表接口对未登录请求的返回是 401 还是重定向；R4 的 ContactGrant 数据模型含 contact_type/contact_value，但 OP-R4-GRANT 请求字段未包含联系方式内容，授权来源语义不完整；R6 的 Match 实体与 OP-R6-COMPLETE 未定义 match 的创建入口，撮合结果如何产生在契约中缺失，导致“双方标记完成”的可实施性存疑；R7 的 OP-R7-ARCH/OP-R7-HEALTH 为架构自述型接口，其验收依赖运行时指标而非契约行为，语义上更接近运维观测而非业务接口，需确认是否作为交付验收对象。",
           "generation_source": "llm"
         },
         {
           "role": "用户研究员",
-          "stance": "Disagree",
-          "reason": "设计条目与接口契约在语义上无法支撑需求的可实施与可验收：OP-R1 至 OP-R7 的请求/响应字段均为通用 payload/id，未体现 R1 的内部UID与认证状态、R2 的书名/ISBN/成色/图片/描述/联系方式可见范围及敏感信息检测、R3 的按书名/ISBN/成色筛选与脱敏字段、R4 的私信会话与限时授权撤回、R5 的举报原因/下架状态/审计日志、R6 的双方完成状态与免责文案、R7 的对象存储直传与单体架构约束；数据模型每个实体仅含 id 与 payload，无法追溯验收条件中的具体字段与状态机。",
+          "stance": "Conditional",
+          "reason": "需求与接口契约在多数条目上语义一致，但存在若干可实施性与可验收性缺口：R2 的敏感信息检测在 OP-R2 中无对应错误语义与检测范围字段（仅书名/描述，未覆盖联系方式可见范围之外的自由文本），且 OP-R2 响应 status 含 blocked 但未定义触发条件；R3 要求未登录请求被拒绝并限流，但 OP-R3-LIST 标记 authenticated=true 与“未登录访问教材页面重定向至统一登录”存在语义张力，且限流阈值未定义；R4 的 ContactGrant 数据模型含 contact_type/contact_value，但 OP-R4-GRANT 请求未提供联系方式来源，OP-R2 也未采集联系方式，导致授权无数据可授；R6 的 Match 实体无创建接口，OP-R6-COMPLETE 依赖 match_id 但无撮合生成路径；R7 的架构与健康指标以业务接口形式暴露，语义上更接近运维配置而非用户需求，且 p95<500ms 阈值与“可接受阈值”表述不一致。",
           "generation_source": "llm"
         },
         {
           "role": "技术架构师",
-          "stance": "Disagree",
-          "reason": "设计条目与接口契约在语义上无法支撑已确认需求：契约中每个操作仅有一个通用字符串字段 payload/r2Payload，响应仅返回 id，数据模型实体也只有 id+payload，无法表达 R2 的书名、ISBN、成色、图片、描述、联系方式可见范围等必填项，也无法表达 R3 的按书名/ISBN/成色筛选与脱敏字段、校区级位置，R4 的私信会话、授权范围与有效期、撤回，R5 的举报原因、下架状态与审计日志字段，R6 的双方完成状态与免责文案，R1 的内部 UID 与实名认证状态。设计条目 rule 仅复述需求原文并指向契约，未给出可实施的字段映射、状态机、鉴权与脱敏规则，因此语义一致性不成立，无法据契约验收。",
+          "stance": "Conditional",
+          "reason": "需求与接口契约大体可追溯，但存在若干语义不一致与可实施性缺口：1) R3 要求“未登录或身份断言无效的请求被拒绝并限流”，而 OP-R3-LIST 标记 authenticated=true，与“未登录访问教材页面被重定向至统一登录”（R1）及公开列表语义冲突，未明确列表是公开可读还是必须登录；2) R2 要求“联系方式可见范围”为必填，但 OP-R2 的 contact_visibility 枚举为 logged_in/realname_only/private，而 R4 又规定“联系方式默认隐藏、发布者显式授权限时有效”，两套可见性模型（发布时静态可见范围 vs 授权式限时可见）语义重叠且未说明优先级与合并规则，OP-R4-CONTACT 的判定依据不明确；3) R2 要求发布前对自由文本做敏感信息检测，但 OP-R2 响应仅返回 published/blocked，未定义命中敏感信息时是 422 拦截还是 201+blocked，与验收“发布被拦截并提示修改”存在歧义；4) R6 的 Match 实体与 OP-R6 未定义 match 的创建来源，R4 私信与 R6 撮合之间缺少建立 match 的契约，completed_by 与 status 的取值枚举未在契约中约束；5) 数据模型存在重复实体（两个 Textbook、两个 AuditLog 字段命名不一致 log_id/audit_log_id），语义上需合并，否则 OP-R5-AUDIT-LOGS 的 audit_log_id 与 R3/R4 审计记录无法对齐；6) R7 的 OP-R7-ARCH/HEALTH 为只读自述接口，无法作为“单体部署、图片直传、p95<500ms”的验收证据，验收手段语义不足；7) 多处响应字段 bounds 为空对象（OP-R5 系列、OP-R6 系列），缺少枚举与边界，影响可验收性。",
           "generation_source": "llm"
         },
         {
           "role": "质疑者",
           "stance": "Disagree",
-          "reason": "设计条目与接口契约在语义上无法支撑需求验收：所有操作仅接收一个通用字符串字段（payload/r2Payload），响应仅返回 id，数据模型每条需求仅有一个 payload 字段，无法表达 R2 的书名、ISBN、成色、图片、描述、联系方式可见范围等必填项，也无法表达 R3 的筛选参数与脱敏字段、R4 的授权范围与有效期、R5 的举报原因与审计字段、R6 的双向完成状态。R1 要求不保存学号明文，但契约未定义内部 UID 与认证状态的字段与来源，无法验证。R3 验收要求未登录或身份断言无效请求被拒绝并限流，而契约仅标注 authenticated 且无 401/429 错误码与限流语义。R7 要求图片直传对象存储、单体部署与千级压测阈值，契约无对应操作与可验收指标。设计条目 rule 仅为需求原文复述加引用，未给出可实施的字段映射、状态机与校验规则，语义不可实施、不可验收。",
+          "reason": "存在多处需求与契约/数据模型的语义不一致，导致不可实施或不可验收：1) R3 要求公开列表仅展示脱敏字段与校区级模糊位置，但 OP-R3-LIST 的 authenticated=true 且验收要求未登录请求被拒绝，与“公开列表”语义冲突，且 R1 要求未登录访问教材页面重定向至统一登录，二者对未登录用户的处理不一致；2) R2 要求发布前对自由文本做敏感信息检测，但 OP-R2 响应 status 枚举仅 published/blocked，未定义检测命中时的错误码 TEXTBOOK_SENSITIVE_CONTENT 的触发路径与响应语义，且“blocked”与 R5 下架状态语义混淆；3) R4 要求联系方式默认隐藏且发布者可显式授权可见范围，但 OP-R2 的 contact_visibility 枚举（logged_in/realname_only/private）与 OP-R4-CONTACT 的授权模型（ContactGrant）语义重叠且未定义二者优先级，OP-R4-CONTACT 未定义无授权时的响应语义（visible=false 还是错误码）；4) R5 要求全过程记录审计日志，但数据模型存在两个 AuditLog 实体（字段名 log_id/audit_log_id 不一致），且 OP-R5-REPORTS 响应未包含处置结果字段，审计日志与举报状态机未闭环；5) R6 要求双方标记完成，但 OP-R6-COMPLETE 未定义仅一方完成时的状态枚举值（pending_counterpart/completed），响应 status 无 bounds，且 Match 实体未定义状态机字段约束；6) R7 验收要求压测下千级用户核心接口响应时间在可接受阈值内，但 OP-R7-HEALTH 的 p95 上限 500ms 为硬编码假设，未与“可接受阈值”建立可验收映射，且 OP-R7-ARCH 为运行时查询接口而非架构约束验证手段，语义上不能证明单体/无消息队列。",
           "generation_source": "llm"
         }
       ],
       "risks": [
-        "产品经理：按当前契约实现将无法通过 R2、R3、R4、R5、R6 的验收条件，存在返工风险",
-        "产品经理：R1 隐私要求（不保存学号明文）在数据模型中不可验证，存在合规风险",
-        "产品经理：R3 公开列表脱敏字段未在响应契约中定义，可能泄露手机号、学号或精确位置",
-        "产品经理：R4 授权有效期与撤回缺少状态字段，过期自动隐藏与立即不可见无法验收",
-        "产品经理：R5 审计日志无数据实体，下架与账号处置不可追溯",
-        "产品经理：R7 对象存储直传与单体架构约束未在接口或数据模型中体现，成本与性能目标不可验收",
-        "产品经理：payload 边界为默认假设，未与业务字段对齐，后续设计评审可能推翻",
-        "用户研究员：契约字段为通用 payload，无法验证 R1 不保存学号明文、R3 不返回手机号/学号/楼栋等隐私验收条件，存在隐私合规不可验收风险。",
-        "用户研究员：R2 敏感信息检测、R4 授权限时与撤回、R5 审计日志、R6 双方完成状态等关键行为在契约中无对应字段或状态定义，开发实现将依赖各自假设，易产生语义分歧。",
-        "用户研究员：R7 对象存储直传与单体架构属于部署/架构约束，无法通过当前 POST 接口契约表达，验收缺少可观测证据。",
-        "用户研究员：字段边界均为默认假设（payload 1-255），与 ISBN、图片、描述等真实数据形态不匹配，可能导致实现后返工。",
-        "用户研究员：R3 筛选接口为 GET 但请求字段为 payload 字符串，筛选语义（书名/ISBN/成色）未定义，检索验收无法执行。",
-        "技术架构师：契约字段 payload 为通用字符串，无法承载 R2 必填项校验与敏感信息检测的输入语义，验收条件不可测。",
-        "技术架构师：响应仅返回 id，R3 列表筛选结果、脱敏字段与校区位置无法在契约中体现，公开列表隐私约束无法验证。",
-        "技术架构师：数据模型无用户、教材、私信会话、授权、举报、审计日志等实体及关系，R1/R4/R5/R6 的状态与审计要求无法落地。",
-        "技术架构师：R4 授权限时有效与可撤回缺少有效期字段和撤回操作语义，过期自动隐藏无法实现。",
-        "技术架构师：R5 审计日志要求操作人、时间、对象，契约与数据模型均无对应字段，治理闭环不可验收。",
-        "技术架构师：R6 双方完成状态机（待对方确认/已完成）与免责文案展示无字段与状态定义。",
-        "技术架构师：R7 对象存储直传、单体部署与压测阈值属非功能约束，但契约未体现图片上传凭证或存储引用字段，验收路径不明确。",
-        "技术架构师：payload 与 r2Payload 边界为默认假设，未与验收条件对齐，存在后续变更风险。",
-        "质疑者：通用 payload 字段导致敏感信息检测、脱敏与授权可见性无法在接口层落地，隐私约束存在被绕过的风险。",
-        "质疑者：缺少 401/403/429 等鉴权与限流错误语义，R3 的未登录拒绝与限流验收无法验证。",
-        "质疑者：数据模型无审计日志、授权有效期、完成状态等实体字段，R4/R5/R6 的验收条件不可测。",
-        "质疑者：R7 的对象存储直传与压测阈值无对应契约与指标，成本与性能承诺无法验收。",
-        "质疑者：字段边界为默认假设（1-255），与 ISBN、图片、描述等真实长度语义不符，可能造成误拦截或校验失效。"
+        "产品经理：R2 敏感信息检测命中时返回 blocked 还是 422 错误未在契约中明确，可能导致发布流程与验收标准不一致。",
+        "产品经理：R3 列表接口 authenticated=true 与 R1“未登录访问教材页面重定向至统一登录”存在语义冲突，前端与后端对未登录列表请求的处理可能不一致。",
+        "产品经理：R4 的 ContactGrant 含 contact_value 但授权接口未提供联系方式入参，联系方式数据来源与授权范围语义不完整，可能无法实现“授权后可见联系方式”。",
+        "产品经理：R6 缺少撮合（Match）创建接口，双方标记完成的前提对象无法产生，R6 验收不可独立执行。",
+        "产品经理：R7 的架构与健康指标接口为自述型观测接口，其验收依赖运行时数据，作为需求交付项可能无法在契约层稳定验收。",
+        "用户研究员：R2 敏感信息检测缺少明确错误码与检测字段范围，验收“包含手机号/学号/精确宿舍号格式时拦截”无法从契约直接验证。",
+        "用户研究员：R3 列表接口 authenticated=true 与“未登录重定向统一登录”及“未登录请求被拒绝并限流”语义不一致，限流阈值未定义，验收不可判定。",
+        "用户研究员：R4 联系方式默认隐藏但 OP-R2 未采集联系方式，ContactGrant 的 contact_value 无来源，授权可见范围无法落地。",
+        "用户研究员：R6 缺少撮合创建接口，match_id 来源不明，完成标记流程不可端到端验收。",
+        "用户研究员：R7 以业务 API 暴露架构与健康指标，语义上混淆运维配置与用户需求，且 p95 阈值表述不一致。",
+        "用户研究员：数据模型存在同名 Textbook 与 AuditLog 实体重复定义，字段不一致，可能造成实现歧义。",
+        "技术架构师：R3 列表鉴权语义与 R1 重定向、公开列表定位冲突，可能导致未登录用户无法浏览或与验收矛盾",
+        "技术架构师：R2 静态 contact_visibility 与 R4 授权式可见性双模型并存，OP-R4-CONTACT 判定规则不明确，易出现隐私泄露或授权失效",
+        "技术架构师：敏感信息检测命中时返回 422 还是 201+blocked 未定，验收标准无法唯一判定",
+        "技术架构师：Match 无创建接口，R6 撮合完成流程不可端到端实施",
+        "技术架构师：Textbook 与 AuditLog 实体重复且字段命名不一致，审计查询与治理状态关联存在实现歧义",
+        "技术架构师：R7 以自述接口作为架构与性能验收证据，无法真实验证单体、直传与 p95 指标",
+        "技术架构师：OP-R5/OP-R6 响应字段缺少枚举与边界，状态机取值不可验收",
+        "质疑者：R3 未登录用户处理在 R1（重定向登录）与 R3 验收（拒绝并限流）之间矛盾，可能导致实现二选一而违反另一条 must 需求",
+        "质疑者：R2 敏感信息检测命中时契约未定义明确错误响应，可能被实现为静默 blocked，与验收“发布被拦截并提示修改”不符",
+        "质疑者：R4 contact_visibility 与 ContactGrant 双模型并存，若无优先级规则，联系方式可见性判定不可预测，存在隐私泄露风险",
+        "质疑者：R5 两个 AuditLog 实体字段不一致（log_id vs audit_log_id），审计查询接口与写入实体可能对不上，治理闭环不可验收",
+        "质疑者：R6 完成状态枚举未在契约 bounds 中约束，pending_counterpart/completed 语义无法被测试断言",
+        "质疑者：R7 架构与性能约束以运行时查询接口表达，无法证明“无消息队列/单体部署”，压测阈值 500ms 为假设而非需求确认值"
       ],
       "review_source": "llm",
-      "reviewed_at": "2026-11-30T10:21:11+00:00",
-      "reviewed_sha256": "c506c6d203a62fbae19924710dcb5beba268eb169ee24c10dd17297405e249bb"
+      "reviewed_at": "2026-11-30T13:41:23+00:00",
+      "reviewed_sha256": "269e4a60c97b8d4c8178fe71d8ee49021fd12cba953359a5cce1fb714247f60d"
     }
   },
+  "design_refinement": {
+    "generation_source": "llm",
+    "summary": "细化 R1/R2 契约：R1 提供统一登录回调与当前用户公开信息查询，仅暴露内部UID与实名状态；R2 提供教材发布与我的发布列表查询，含必填字段、敏感信息检测拦截、图片上传校验与鉴权语义；错误码与响应信封统一复用。；针对 R3 定义教材公开列表查询（书名/ISBN/成色筛选、分页、脱敏响应与限流），针对 R4 定义站内私信发送、会话与消息查询、联系方式授权/撤回/可见性查询；补充隐私脱敏、授权状态机、审计与鉴权错误语义，复用共享错误码与响应信封。；针对 R5 与 R6 细化设计契约：R5 覆盖举报提交、举报列表查询、教材下架、账号处置与审计日志查询，复用共享错误码并新增治理相关错误码，审计日志与下架/处置状态落库；R6 覆盖撮合完成标记与状态查询，定义双方完成状态机与免责声明文案字段。所有 GET 查询均定义具体筛选字段与列表响应字段，写操作定义业务字段、状态、错误响应与鉴权语义。；针对 R7 细化两个只读运维接口：架构画像与健康指标，均需统一登录鉴权；字段边界来自 R7 验收（单体、无消息队列/微服务、图片直传对象存储、千级用户、核心接口 p95<500ms）；错误码与响应信封原样复用 shared_definitions；数据模型可追溯至 R7；非功能约束覆盖架构、性能、成本与隐私。",
+    "r1_sha256": "9a279b38511a774b23efefd2b34d6e7f5b73ee5099cae75b69954a2af34b6a22"
+  },
   "baseline": {
-    "baseline_id": "BL-RUN-71011FF33D",
+    "baseline_id": "BL-RUN-71011FF33D-r2",
     "project_id": "project-730252bd",
-    "revision": 1,
-    "parent_baseline_id": null,
+    "revision": 2,
+    "parent_baseline_id": "BL-RUN-71011FF33D",
     "r1_version": "R1",
     "r1_id": "R1-9a279b38511a",
     "r1_revision": 1,
     "parent_r1_id": null,
     "r1_sha256": "9a279b38511a774b23efefd2b34d6e7f5b73ee5099cae75b69954a2af34b6a22",
-    "sha256": "718f2569181d88ca66230fa6b6b6cf49fc052dfaf61e989ae432ab0c0c48d784",
+    "sha256": "7098ed9066dfde167028ea5a0f70ec0b885735301fe15a6df9f109c64f033488",
     "confirmed_by": [
       "产品经理",
       "用户研究员",
@@ -756,16 +3752,16 @@
   },
   "phase1_source": {
     "run_id": "RUN-71011FF33D",
-    "baseline_id": "BL-RUN-71011FF33D",
+    "baseline_id": "BL-RUN-71011FF33D-r2",
     "project_id": "project-730252bd",
-    "revision": 1,
-    "parent_baseline_id": null,
+    "revision": 2,
+    "parent_baseline_id": "BL-RUN-71011FF33D",
     "r1_version": "R1",
     "r1_id": "R1-9a279b38511a",
     "r1_revision": 1,
     "parent_r1_id": null,
     "r1_sha256": "9a279b38511a774b23efefd2b34d6e7f5b73ee5099cae75b69954a2af34b6a22",
-    "sha256": "718f2569181d88ca66230fa6b6b6cf49fc052dfaf61e989ae432ab0c0c48d784",
+    "sha256": "7098ed9066dfde167028ea5a0f70ec0b885735301fe15a6df9f109c64f033488",
     "confirmed_by": [
       "产品经理",
       "用户研究员",

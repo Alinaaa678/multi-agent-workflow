@@ -1172,22 +1172,26 @@
         "追溯表"
       ],
       "outputs": [
-        "delivery-package-campus-lost-found"
+        "delivery-package-campus-lost-found",
+        "runnable-web-preview"
       ],
       "depends_on": [
         "T23"
       ],
       "capability": "orchestrator",
       "write_scope": [
-        "docs/delivery-campus-lost-found.md"
+        "docs/delivery-campus-lost-found.md",
+        "index.html"
       ],
       "acceptance": [
         "必需文件齐全",
         "可按说明复现",
-        "版本对应已验收快照"
+        "版本对应已验收快照",
+        "index.html 可打开且核心交互可用"
       ],
       "required_test_ids": [
-        "TC-DELIVERY-01"
+        "TC-DELIVERY-01",
+        "TC-WEB-PREVIEW-01"
       ],
       "priority": "P0",
       "timeout": 600,

@@ -13,6 +13,7 @@ import {
   getDiscussionRun,
   getVisualization,
   listDiscussionRuns,
+  refineDesignContract,
   reviewDesignSemantics,
   type DiscussionRun,
   type DiscussionSignoff,
@@ -152,6 +153,28 @@ export function RequirementsView({
       setDesignSpec(result.design_spec);
     } catch (caught: unknown) {
       setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setReviewing(false);
+    }
+  };
+
+  const handleRefineDesign = async () => {
+    if (!selectedRunId || !r1) return;
+    setReviewing(true);
+    setError('');
+    try {
+      await refineDesignContract(apiBase, selectedRunId);
+      const reviewed = await reviewDesignSemantics(apiBase, selectedRunId);
+      setDesignSpec(reviewed.design_spec);
+    } catch (caught: unknown) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+      // 细化成功但复审失败时仍展示已登记的新基线，不把新结果留在旧视图。
+      try {
+        const latest = await getDesignSpec(apiBase, selectedRunId);
+        setDesignSpec(latest.design_spec);
+      } catch {
+        // 保留原始错误，避免二次读取错误覆盖细化失败原因。
+      }
     } finally {
       setReviewing(false);
     }
@@ -423,9 +446,14 @@ export function RequirementsView({
                         ? '四角色语义评审通过'
                         : '待 agent 评审或评审未通过；结构通过不代表业务设计合理'}
                     </p>
-                    <button type="button" onClick={() => void handleSemanticReview()} disabled={reviewing || !r1}>
-                      {reviewing ? '正在执行四角色语义评审…' : '执行真实语义评审'}
-                    </button>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button type="button" onClick={() => void handleRefineDesign()} disabled={reviewing || !r1}>
+                        {reviewing ? '正在处理设计规格…' : '细化契约并复审'}
+                      </button>
+                      <button type="button" onClick={() => void handleSemanticReview()} disabled={reviewing || !r1}>
+                        {reviewing ? '正在处理设计规格…' : '仅重新执行语义评审'}
+                      </button>
+                    </div>
                     <ul className="plain-list">
                       {designReview.checks?.map((item) => (
                         <li key={item.check_id}>

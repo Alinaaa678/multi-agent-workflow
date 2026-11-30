@@ -38,6 +38,17 @@ class LlmAdapterTests(unittest.TestCase):
         with patch("backend.llm.urlopen", return_value=FakeResponse(payload)):
             self.assertEqual({"requirements": []}, client.complete_json(system="system", user="user"))
 
+    def test_length_finish_reason_reports_truncation_before_json_parse(self):
+        client = OpenAICompatibleClient(LLMConfig(
+            base_url="https://example.test", model="demo", api_key="secret", enabled=True
+        ))
+        payload = {"choices": [{
+            "message": {"content": '{"requirements": ['}, "finish_reason": "length",
+        }]}
+        with patch("backend.llm.urlopen", return_value=FakeResponse(payload)):
+            with self.assertRaisesRegex(AgentExecutionError, "max_tokens.*JSON 不完整"):
+                client.complete_json(system="system", user="user")
+
     def test_public_config_never_exposes_api_key(self):
         client = OpenAICompatibleClient(LLMConfig(api_key="secret", enabled=True))
         public = client.config.public()

@@ -1058,6 +1058,11 @@ function App() {
                 </div>
                 <div className="page-head-actions">
                   <span className={`badge ${isReal ? 'real' : 'sim'}`}><i />{isReal ? '真实数据' : '演示数据'}</span>
+                  {meta && 'deliverable_url' in meta && meta.deliverable_url && (
+                    <a className="badge ready" href={meta.deliverable_url} target="_blank" rel="noreferrer">
+                      打开真实网页产物 ↗
+                    </a>
+                  )}
                 </div>
               </div>
 

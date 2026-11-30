@@ -370,7 +370,7 @@ def apply_semantic_review(design_spec: dict[str, Any], review: dict[str, Any]) -
 
 
 def r1_to_design_spec(run: dict[str, Any], baseline_history: Any = None) -> dict[str, Any]:
-    """把已确认 R1 确定性地转换为带可选持久化父链的设计基线。"""
+    """把已确认 R1 转为设计基线；仅采用与当前 R1 哈希绑定的已校验细化。"""
     board = run.get("blackboard") or {}
     r1 = board.get("r1") or {}
     if run.get("status") != "COMPLETED" or r1.get("status") != "CONFIRMED":
@@ -403,7 +403,19 @@ def r1_to_design_spec(run: dict[str, Any], baseline_history: Any = None) -> dict
             "constraints": constraints,
         })
 
-    contract = _derive_contract(project_id, requirements, run.get("constraints"))
+    r1_sha256 = _r1_content_hash(r1)
+    refinement = board.get("design_refinement") or {}
+    refinement_used = (
+        refinement.get("generation_source") == "llm"
+        and refinement.get("r1_sha256") == r1_sha256
+        and isinstance(refinement.get("contract"), dict)
+    )
+    if refinement_used:
+        # 深拷贝，防止后续调用方修改黑板中的已冻结细化内容。
+        contract = json.loads(json.dumps(refinement["contract"], ensure_ascii=False))
+        contract.pop("contract_version", None)
+    else:
+        contract = _derive_contract(project_id, requirements, run.get("constraints"))
     design_entries: list[dict[str, Any]] = []
     for requirement in requirements:
         req_id = requirement["req_id"]
@@ -419,7 +431,36 @@ def r1_to_design_spec(run: dict[str, Any], baseline_history: Any = None) -> dict
         })
 
     design_review = _review_design_contract(requirements, design_entries, contract)
-    r1_sha256 = _r1_content_hash(r1)
+    if refinement_used:
+        fields = [
+            field
+            for operation in contract.get("operations") or []
+            for key in ("request_fields", "response_fields")
+            for field in operation.get(key) or []
+        ]
+        concrete = bool(fields) and all(
+            isinstance(field, dict)
+            and str(field.get("name") or "").strip()
+            and str(field.get("type") or "").strip()
+            and str(field.get("name")) not in {"payload", "value"}
+            and field.get("source") != "default"
+            for field in fields
+        ) and all(
+            isinstance(field, dict) and field.get("required") is not None
+            and isinstance(field.get("bounds"), dict) and field.get("source")
+            for operation in contract.get("operations") or []
+            for field in operation.get("request_fields") or []
+        )
+        design_review["checks"].append({
+            "check_id": "REFINED_FIELD_CONCRETENESS",
+            "status": "PASS" if concrete else "FAIL",
+            "detail": "真实细化必须使用具体业务字段、明确边界与来源，不得沿用 payload/value 或默认假设。",
+        })
+        if not concrete:
+            design_review["failed_checks"].append("REFINED_FIELD_CONCRETENESS")
+            design_review["structural_status"] = "FAILED"
+            design_review["summary"] = "契约细化仍含泛化字段或不完整边界，已拒绝登记为新基线。"
+
     content_hash = canonical_hash({
         "r1_sha256": r1_sha256,
         "requirements": requirements,
@@ -459,8 +500,13 @@ def r1_to_design_spec(run: dict[str, Any], baseline_history: Any = None) -> dict
         "title": str(run.get("idea") or project_id),
         "requirements": requirements,
         "design_entries": design_entries,
-        "contract": {"contract_version": contract_version, **contract},
+        "contract": {**contract, "contract_version": contract_version},
         "design_review": design_review,
+        "design_refinement": {
+            "generation_source": refinement["generation_source"],
+            "summary": str(refinement.get("summary") or ""),
+            "r1_sha256": r1_sha256,
+        } if refinement_used else None,
         "baseline": baseline,
         # 兼容一个版本：旧消费方仍可读 phase1_source，新消费方应使用 baseline。
         "phase1_source": {"run_id": run["run_id"], **baseline},

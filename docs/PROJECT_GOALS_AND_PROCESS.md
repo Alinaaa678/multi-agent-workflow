@@ -143,18 +143,18 @@ N8 的附加含义：演示基线只能用于演练，不得作为真实运行�
 | C0 | 手写规格 | 有人工编写的 spec，但没有第一阶段的讨论来源 |
 | C1 | 单块可用 | 能驱动阶段二的分解与编排，但不代表端到端 |
 | C2 | 讨论产出 | 规格由多智能体讨论生成，带 `generation_source=llm` 的基线对象，R1 已确认发布 |
-| C3 | 端到端完整 | 在 C2 基础上叠加真实执行产物与可运行网页 |
+| C3 | 端到端完整 | 在 C2 基础上叠加真实执行产物与可运行网页，且核心交互经浏览器实际操作验证 |
 
 **当前案例记录**
 
 | 案例 | 已核验证据 | 级别 |
 |---|---|---|
-| 校园活动报名与签到工具 | 真实 DeepSeek `deepseek-chat` 讨论运行 `RUN-577464C9A0`；基线 `BL-RUN-577464C9A0`，`generation_source=llm`；计划 `PLAN-project-13b8f32d-v1.0`；编排运行 `TASK-RUN-6DD6CBE5`，23/23 任务成功且回放一致 | C2 |
-| 校园二手教材交换平台 | 真实 DeepSeek `deepseek-chat` 四角色讨论运行 `RUN-71011FF33D`；基线 `BL-RUN-71011FF33D`；R1 `R1-9a279b38511a` 已确认；两条插话分别在 INTAKE、DIVERGE 边界写入同一基线；计划 `PLAN-project-730252bd-v1.0`；编排运行 `TASK-RUN-D1B6D0F6`，23/23 任务成功且回放一致 | C2 |
+| 校园活动报名与签到工具 | 真实 DeepSeek `deepseek-chat` 讨论运行 `RUN-577464C9A0`；基线 `BL-RUN-577464C9A0`，`generation_source=llm`；真实 runner `TASK-RUN-C3-20261130151957`，23/23 任务成功、182 个事件、24 次模型调用且回放一致；R1—R7 核心交互在补丁后单页预览中实测通过 | C3 |
+| 校园二手教材交换平台 | 真实 DeepSeek `deepseek-chat` 四角色讨论运行 `RUN-71011FF33D`；R1 `R1-9a279b38511a` 已确认；细化基线 `BL-RUN-71011FF33D-r2`（父基线 `BL-RUN-71011FF33D`，SHA-256 `7098ed9066dfde167028ea5a0f70ec0b885735301fe15a6df9f109c64f033488`）；两条插话分别在 INTAKE、DIVERGE 边界写入过程记录；细化后 mock 计划 `PLAN-project-730252bd-v1.0`；编排运行 `TASK-RUN-DEBAFC05`，36/36 任务成功、281 个事件且回放一致 | C2 |
 
-两个案例规格分别见 `b01-spec-planner/docs/fixtures/campus-activity-signup.spec.json` 与 `campus-textbook-exchange.spec.json`。教材交换案例的过程证据见同目录 `campus-textbook-exchange.evidence.json`；四个角色均完成真实语义签核，但评审结论为 `PENDING_AGENT_REVIEW`，规格契约仍需细化。两个案例的阶段二验证均使用 mock 编排执行，尚无真实执行产物与可运行网页，因此不登记为 C3。
+两个案例规格分别见 `b01-spec-planner/docs/fixtures/campus-activity-signup.spec.json` 与 `campus-textbook-exchange.spec.json`。教材交换案例的过程证据见同目录 `campus-textbook-exchange.evidence.json`；已补齐接口、错误码、操作级字段边界、响应信封、数据模型和非功能约束，结构评审通过。四个角色均完成真实语义签核，但评审结论为 `PENDING_AGENT_REVIEW`，敏感信息错误语义、联系方式授权来源、撮合创建和审计模型一致性等风险原样保留。活动案例的机器可读 C3 证据见 `campus-activity-signup.c3.json`；原始网页与验收后登录守卫补丁分别记录哈希，浏览器通过不等同于真实 SSO、后端持久化或性能验收。
 
-目标要求：**至少有一个 C3 案例**。手写 fixture 只能作为阶段二的输入测试，不能充当端到端案例的证据。
+**至少一个 C3 案例的目标已由校园活动案例达成**。手写 fixture 只能作为阶段二的输入测试，不能充当端到端案例的证据；教材案例仍保持 C2，不能提前升级。
 
 **通用性口径**
 

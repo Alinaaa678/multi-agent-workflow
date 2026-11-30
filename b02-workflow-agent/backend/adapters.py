@@ -5,6 +5,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
@@ -171,10 +172,11 @@ class LocalAgentGateway:
                         f"你是{role}，现在执行第 {round_number} 轮结构化批判。只能代表本角色，"
                         "请阅读当前观点、已有异议和用户补充；不要虚构外部证据。"
                         "只输出 JSON: objections, resolved_ids, stance。"
-                        "objections 每项含 target_id/category/content/severity/evidence/status；"
+                        "objections 最多 2 项，每项含 target_id/category/content/severity/evidence/status；"
+                        "content 不超过 120 字，evidence 不超过 100 字，不得重复已有异议。"
                         "category 只能 fact/value/tradeoff，severity 只能 low/medium/high，status 为 open。"
                         "resolved_ids 只列本轮已有充分回应且可以关闭的已有 objection_id；"
-                        "stance 含 stance/reason，stance 只能 Agree/Conditional/Disagree/Pending。"
+                        "stance 含 stance/reason，stance 只能 Agree/Conditional/Disagree/Pending，reason 不超过 120 字。"
                     ),
                     user={
                         "claims": blackboard.get("claims", []),
@@ -185,7 +187,7 @@ class LocalAgentGateway:
                     },
                     context={
                         "run_id": str(blackboard.get("run_id") or ""),
-                        "node_id": "CRITIQUE", "role": role,
+                        "node_id": "CRITIQUE", "role": role, "max_tokens": 3000,
                     },
                 )
                 raw_objections = result.get("objections")
@@ -357,6 +359,163 @@ class LocalAgentGateway:
             "generation_source": "local-offline-fallback",
         } for role in ROLES]
 
+
+    @staticmethod
+    def _scope_request_field_bounds(contract: dict[str, Any]) -> dict[str, Any]:
+        """把请求边界绑定到具体操作，避免同名查询筛选与写字段互相覆盖。"""
+        raw_bounds = contract.get("field_bounds")
+        if not isinstance(raw_bounds, dict):
+            raise AgentExecutionError("设计契约细化的 field_bounds 必须是对象。")
+        scoped: dict[str, Any] = {}
+        used: set[str] = set()
+        for operation in contract.get("operations") or []:
+            if not isinstance(operation, dict) or not str(operation.get("op_id") or "").strip():
+                raise AgentExecutionError("设计契约细化的操作缺少 op_id。")
+            op_id = str(operation["op_id"])
+            for field in operation.get("request_fields") or []:
+                if not isinstance(field, dict):
+                    raise AgentExecutionError(f"{op_id} 的请求字段必须是对象。")
+                name = str(field.get("name") or "")
+                bound_ref = f"{op_id}.request.{name}"
+                # 同时接受模型原样返回的 op_id.request.field 与未限定字段名。
+                # 若两者同时出现，内容必须一致，否则不能猜测应该采用哪一份。
+                original_ref = f"{operation.get('model_op_id')}.request.{name}"
+                candidates = list(dict.fromkeys(
+                    key for key in (bound_ref, name, original_ref) if key in raw_bounds
+                ))
+                if not candidates:
+                    continue
+                values = [raw_bounds[key] for key in candidates]
+                if any(not isinstance(value, dict) for value in values):
+                    raise AgentExecutionError(f"field_bounds.{name} 必须是对象。")
+                if any(value != values[0] for value in values[1:]):
+                    raise AgentExecutionError(f"{bound_ref} 的限定与未限定定义冲突。")
+                if bound_ref in scoped:
+                    raise AgentExecutionError(f"{op_id} 存在重复请求字段 {name}。")
+                bound = json.loads(json.dumps(values[0], ensure_ascii=False))
+                if field.get("required") is not None:
+                    bound["required"] = field["required"]
+                bound["operation_ref"] = op_id
+                scoped[bound_ref] = bound
+                field["bound_ref"] = bound_ref
+                used.update(candidates)
+        unused = sorted(set(raw_bounds) - used)
+        if unused:
+            raise AgentExecutionError(
+                "field_bounds 未关联任何操作请求字段: " + ", ".join(unused)
+            )
+        return scoped
+
+    def refine_design(self, design_spec: dict, extra_context: list[str] | None = None) -> dict:
+        """分批细化契约并确定性合并，避免长 JSON 在单次响应中被截断。"""
+        if not self.llm_client.enabled():
+            raise AgentExecutionError("模型未启用，不能生成真实设计契约细化。")
+        run_id = str((design_spec.get("phase1_source") or {}).get("run_id") or "")
+        previous = (design_spec.get("design_review") or {}).get("semantic_review") or {}
+        requirements = list(design_spec.get("requirements") or [])
+        if not requirements:
+            raise AgentExecutionError("设计契约细化缺少需求。")
+        merged: dict[str, Any] = {
+            "operations": [], "errors": {}, "field_bounds": {},
+            "response_envelope": {}, "data_model": [], "nonfunctional": [],
+        }
+        summaries: list[str] = []
+        operation_ids: set[str] = set()
+        # 两条需求一批：七条复杂需求不再挤在一个容易截断的响应里。
+        for start in range(0, len(requirements), 2):
+            batch = requirements[start:start + 2]
+            result = self._complete(
+                system=(
+                    "你是方案整合者，现在执行设计契约细化。只处理输入 requirements 列出的需求，"
+                    "不得修改需求含义或 req_id，不得为其他需求生成操作。"
+                    "每个 req_id 至少一个操作；GET 查询必须定义具体筛选请求字段和列表响应字段；"
+                    "写操作必须定义具体业务字段、状态、错误响应和鉴权语义；隐私、授权、审计、状态机、"
+                    "文件上传等需求必须在 operations、field_bounds、data_model、nonfunctional 中有对应设计。"
+                    "禁止 payload/value 泛化字段，禁止 source=default；字段边界只能来自 requirement、"
+                    "acceptance 或 design。shared_definitions 是前序批次已经确定的共享定义；"
+                    "相同 op_id 不得重复，相同错误码和响应信封必须原样复用。field_bounds 只描述请求字段；"
+                    "required 以各 operation.request_fields 为准，同名字段在查询与写操作中可以是不同必填性，"
+                    "系统会按 op_id.request.field 分别登记并写入 bound_ref，不得为消除差异而篡改 required。"
+                    "只输出紧凑 JSON: contract{operations,errors,field_bounds,"
+                    "response_envelope,data_model,nonfunctional}, summary。每个 operation 包含 op_id,name,"
+                    "method,path,authenticated,req_refs,request_fields,response_fields,required,status,data；"
+                    "operation 的请求/响应字段包含 name,type,required,bounds,source；field_bounds 的每个值"
+                    "直接包含 type,required,source 以及 min_length/max_length 等约束，不要再嵌套 bounds；"
+                    "data_model 每项包含 entity,req_refs,fields,relations,indexes。response_envelope 固定为 "
+                    "{data:'object|null',error:{code:'string',message:'string'},meta:{}}。"
+                    "不要输出 contract_version 或 Markdown。"
+                ),
+                user={
+                    "title": design_spec.get("title"),
+                    "requirements": batch,
+                    "current_contract": design_spec.get("contract", {}),
+                    "shared_definitions": {
+                        "errors": merged["errors"],
+                        "field_bounds": merged["field_bounds"],
+                        "response_envelope": merged["response_envelope"],
+                    },
+                    "structural_review": design_spec.get("design_review", {}),
+                    "previous_semantic_risks": previous.get("risks", []),
+                    "user_context": extra_context or [],
+                },
+                context={
+                    "run_id": run_id, "node_id": "DESIGN_REFINEMENT", "role": "方案整合者",
+                    "max_tokens": 6000,
+                },
+            )
+            contract = result.get("contract")
+            if not isinstance(contract, dict):
+                raise AgentExecutionError("设计契约细化缺少 contract 对象。")
+            contract.pop("contract_version", None)
+            for key in ("operations", "data_model"):
+                if not isinstance(contract.get(key), list):
+                    raise AgentExecutionError(f"设计契约细化的 {key} 必须是数组。")
+            for operation in contract["operations"]:
+                op_id = str(operation.get("op_id") or "") if isinstance(operation, dict) else ""
+                if not op_id:
+                    raise AgentExecutionError("设计契约细化存在空 op_id。")
+                if op_id in operation_ids:
+                    original = op_id
+                    suffix = 2
+                    while op_id in operation_ids:
+                        op_id = f"{original}-{suffix}"
+                        suffix += 1
+                    operation["model_op_id"] = original
+                    operation["op_id"] = op_id
+                operation_ids.add(op_id)
+            contract["field_bounds"] = self._scope_request_field_bounds(contract)
+            merged["operations"].extend(contract["operations"])
+            merged["data_model"].extend(contract["data_model"])
+            for key in ("errors", "field_bounds"):
+                values = contract.get(key)
+                if not isinstance(values, dict):
+                    raise AgentExecutionError(f"设计契约细化的 {key} 必须是对象。")
+                for name, value in values.items():
+                    if name in merged[key] and merged[key][name] != value:
+                        detail = json.dumps(
+                            {"existing": merged[key][name], "incoming": value},
+                            ensure_ascii=False, sort_keys=True,
+                        )
+                        raise AgentExecutionError(f"不同批次的 {key}.{name} 定义冲突: {detail}")
+                    merged[key][name] = value
+            envelope = contract.get("response_envelope")
+            if not isinstance(envelope, dict) or not envelope:
+                raise AgentExecutionError("设计契约细化缺少 response_envelope。")
+            if merged["response_envelope"] and merged["response_envelope"] != envelope:
+                raise AgentExecutionError("不同批次的 response_envelope 定义冲突。")
+            merged["response_envelope"] = envelope
+            nonfunctional = contract.get("nonfunctional")
+            if not isinstance(nonfunctional, list):
+                raise AgentExecutionError("设计契约细化的 nonfunctional 必须是数组。")
+            merged["nonfunctional"] = list(dict.fromkeys(
+                [*merged["nonfunctional"], *(str(item) for item in nonfunctional)]
+            ))
+            summaries.append(str(result.get("summary") or "完成本批契约细化。").strip())
+        return {
+            "contract": merged,
+            "summary": "；".join(summaries),
+            "generation_source": "llm",
+        }
 
     def semantic_review(self, design_spec: dict, extra_context: list[str] | None = None) -> dict:
         """四角色分别执行真实语义评审；失败会抛出，未配置模型则明确保持待审。"""

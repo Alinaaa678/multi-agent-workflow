@@ -253,6 +253,45 @@ class DiscussionController:
         })
         return run
 
+    def refine_design(self, run_id: str) -> dict:
+        """用真实模型细化契约，结构门通过后才登记新设计基线并使旧评审失效。"""
+        from .phase_bridge import r1_to_design_spec
+
+        with self._lock:
+            run = self.store.get(run_id)
+            board = run["blackboard"]
+            current = r1_to_design_spec(run, self.baseline_history)
+            refinement = self.agents.refine_design(
+                current, list(board.get("user_context") or [])
+            )
+            candidate_refinement = {
+                **refinement,
+                "r1_sha256": current["baseline"]["r1_sha256"],
+            }
+            previous = board.get("design_refinement")
+            board["design_refinement"] = candidate_refinement
+            try:
+                candidate = r1_to_design_spec(run)
+                if candidate["design_review"]["structural_status"] != "PASSED":
+                    failed = ", ".join(candidate["design_review"]["failed_checks"])
+                    raise AgentExecutionError(f"设计契约细化未通过结构校验：{failed}")
+                updated = r1_to_design_spec(run, self.baseline_history)
+            except Exception:
+                if previous is None:
+                    board.pop("design_refinement", None)
+                else:
+                    board["design_refinement"] = previous
+                raise
+            board.pop("semantic_review", None)
+            self._record(run, "DESIGN_REFINED", {
+                "baseline_id": updated["baseline"]["baseline_id"],
+                "revision": updated["baseline"]["revision"],
+                "parent_baseline_id": updated["baseline"]["parent_baseline_id"],
+                "sha256": updated["baseline"]["sha256"],
+                "generation_source": refinement["generation_source"],
+            })
+            return updated
+
     def semantic_review(self, run_id: str) -> dict:
         """生成设计规格并调用真实 agent 语义评审；不修改 B01 的基线哈希。"""
         from .phase_bridge import apply_semantic_review, r1_to_design_spec
