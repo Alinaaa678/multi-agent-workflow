@@ -9,6 +9,7 @@ design_entries，后续团队可以在 B01 前替换为更完整的设计规格�
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import sys
 from pathlib import Path
@@ -20,6 +21,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from workflow_runtime.canonical import canonical_hash
 
+from .adapters import ROLES
 from .errors import WorkflowError
 
 
@@ -328,6 +330,32 @@ def _review_design_contract(
             "本结果不代表业务合理性已经通过。"
         ),
     }
+
+
+def apply_semantic_review(design_spec: dict[str, Any], review: dict[str, Any]) -> dict[str, Any]:
+    """只在真实 agent 语义评审结果完整时允许把 semantic_status 改为 PASSED。"""
+    result = json.loads(json.dumps(design_spec, ensure_ascii=False))
+    review_copy = json.loads(json.dumps(review, ensure_ascii=False))
+    semantic = str(review_copy.get("semantic_status") or review_copy.get("status") or "PENDING_AGENT_REVIEW")
+    if semantic == "PASSED":
+        signoffs = review_copy.get("signoffs") or []
+        roles = {item.get("role") for item in signoffs if isinstance(item, dict)}
+        valid = (
+            roles == set(ROLES)
+            and all(
+                item.get("stance") in ("Agree", "Conditional")
+                and bool(str(item.get("reason") or "").strip())
+                for item in signoffs
+            )
+            and review_copy.get("review_source") == "llm"
+            and bool(review_copy.get("reviewed_sha256"))
+        )
+        if not valid:
+            semantic = "PENDING_AGENT_REVIEW"
+            review_copy["summary"] = "语义评审 signoff 不完整或缺少模型来源证据；不能标记为通过。"
+    result["design_review"]["semantic_status"] = semantic
+    result["design_review"]["semantic_review"] = review_copy
+    return result
 
 
 def r1_to_design_spec(run: dict[str, Any], baseline_history: Any = None) -> dict[str, Any]:

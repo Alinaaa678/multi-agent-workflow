@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -17,21 +18,106 @@ ROLES = ("产品经理", "用户研究员", "技术架构师", "质疑者")
 
 
 class LocalAgentGateway:
-    """B04 test adapter. It supplies role outputs but never controls stage transitions."""
+    """可插拔角色网关：模型可用时生成，失败/未配置时显式走离线规则兜底。"""
+
+    def __init__(self, llm_client: OpenAICompatibleClient | None = None):
+        self.llm_client = llm_client or OpenAICompatibleClient()
+
+    @staticmethod
+    def _source(blackboard: dict | None, key: str, source: str) -> str:
+        if isinstance(blackboard, dict):
+            sources = blackboard.setdefault("generation_sources", {})
+            sources[key] = source
+        return source
+
+    def _complete(self, *, system: str, user: dict, context: dict) -> dict:
+        return self.llm_client.complete_json(
+            system=system,
+            user=json.dumps(user, ensure_ascii=False),
+            context=context,
+        )
+
+    def _dynamic_questions(self, idea: str, constraints: str, extra_context: list[str]) -> list[str]:
+        text = f"{idea} {constraints} {' '.join(extra_context)}".lower()
+        questions: list[str] = []
+        if any(token in text for token in ("失物", "招领", "物品", "认领")):
+            questions.append("失物信息需要记录哪些地点、时间和图片字段，哪些字段允许公开？")
+            questions.append("认领流程是否需要人工核验身份，还是仅需提交申请和理由？")
+        if any(token in text for token in ("预约", "设备", "借用", "会议室", "实验室")):
+            questions.append("预约冲突按时间重叠还是资源占用判定？")
+            questions.append("取消预约是否需要审批以及是否保留历史记录？")
+        if any(token in text for token in ("聊天", "社交", "消息", "通讯")):
+            questions.append("消息是否需要端到端私密性，还是仅做会话级权限控制？")
+        if any(token in text for token in ("成本", "预算", "性能", "隐私", "权限")):
+            questions.append("你提到的约束中，哪一个是本轮不可妥协的验收条件？")
+        if not questions:
+            questions.append(f"对于“{idea}”，本轮最小可发布范围必须包含哪三类用户操作？")
+        if extra_context:
+            questions.append(f"已消费用户回答“{extra_context[-1]}”，还需确认该回答改变了哪项验收条件？")
+        return list(dict.fromkeys(questions))[:4]
 
     def frame(self, idea: str, constraints: str, extra_context: list[str] | None = None) -> dict:
-        questions = ["哪些价值取舍需要显式记录并由角色共识确认？"]
-        questions.extend(f"用户补充：{item}" for item in (extra_context or []))
+        answers = list(extra_context or [])
+        if self.llm_client.enabled():
+            try:
+                result = self._complete(
+                    system=(
+                        "你是需求分析 Agent。请围绕用户想法生成有针对性的澄清问题，"
+                        "问题要依据想法、约束和已回答内容而变化，不要输出固定模板。"
+                        "只输出 JSON: problem, assumptions, open_questions, needs_more_context。"
+                    ),
+                    user={"idea": idea, "constraints": constraints, "answers": answers},
+                    context={"node_id": "INTAKE", "role": "产品经理"},
+                )
+                questions = [str(item).strip() for item in result.get("open_questions", []) if str(item).strip()]
+                if not questions:
+                    raise AgentExecutionError("模型未给出澄清问题。")
+                return {
+                    "problem": str(result.get("problem") or f"围绕“{idea}”形成可评审的 MVP 建设方案。"),
+                    "assumptions": [str(item) for item in result.get("assumptions", [])] or ["目标用户与真实使用频率尚待验证"],
+                    "open_questions": questions[:4],
+                    "needs_more_context": bool(result.get("needs_more_context", bool(answers) and len(answers) < 2)),
+                    "generation_source": "llm",
+                }
+            except Exception:
+                pass
         return {
             "problem": f"围绕“{idea}”形成可评审的 MVP 建设方案。",
             "assumptions": ["目标用户与真实使用频率尚待验证", "团队优先实现可验证的最小流程"],
-            "open_questions": questions,
-            "constraints": constraints,
+            "open_questions": self._dynamic_questions(idea, constraints, answers),
+            "needs_more_context": bool(answers) and len(answers) < 2,
+            "generation_source": "local-offline-fallback",
         }
 
     def independent(self, idea: str, constraints: str, scenario: str, extra_context: list[str] | None = None) -> list[dict]:
         if scenario == "agent_failure":
             raise AgentExecutionError("B04 角色调用失败：已模拟模型超时，未生成任何观点。")
+        if self.llm_client.enabled():
+            try:
+                result = self._complete(
+                    system=(
+                        "你是四个互相独立的角色。先各自独立发散，禁止读取其他角色答案。"
+                        "只输出 JSON: claims 数组，每项含 role/claim/reason/evidence/impact。"
+                        f"role 必须且只能是 {list(ROLES)}。"
+                    ),
+                    user={"idea": idea, "constraints": constraints, "user_context": extra_context or []},
+                    context={"node_id": "DIVERGE", "role": "multi-role"},
+                )
+                claims = result.get("claims")
+                if isinstance(claims, list) and len(claims) == len(ROLES):
+                    normalized = []
+                    for item in claims:
+                        normalized.append({
+                            "role": str(item.get("role") or ""),
+                            "claim": str(item.get("claim") or ""),
+                            "reason": str(item.get("reason") or ""),
+                            "evidence": str(item.get("evidence") or ""),
+                            "impact": str(item.get("impact") or ""),
+                            "generation_source": "llm",
+                        })
+                    return normalized
+            except Exception:
+                pass
         content = {
             "产品经理": "先把核心价值、MVP 范围和非目标写清楚，避免未经评审持续扩张功能。",
             "用户研究员": "目标用户、场景频率和痛点真实性仍需要用户证据，不能把角色推测写成事实。",
@@ -47,9 +133,45 @@ class LocalAgentGateway:
             "evidence": "当前仅有用户输入，无外部事实证据。",
             "assumptions": ["输入想法具有进一步评审价值"],
             "impact": "影响 Proposal 的范围、风险与验证计划。",
+            "generation_source": "local-offline-fallback",
         } for role in ROLES]
 
     def critique(self, blackboard: dict, round_number: int, scenario: str, extra_context: list[str] | None = None) -> dict:
+        if self.llm_client.enabled():
+            try:
+                result = self._complete(
+                    system=(
+                        "你是四角色批判 Agent。请基于当前观点、已有异议和用户补充生成批判。"
+                        "只输出 JSON: objections 和 stances。objections 每项含 raised_by/target_id/"
+                        "category/content/severity/evidence/status；stances 每项含 role/stance/reason。"
+                        "category 只能 fact/value/tradeoff，severity 只能 low/medium/high，status 为 open。"
+                    ),
+                    user={
+                        "claims": blackboard.get("claims", []),
+                        "objections": blackboard.get("objections", []),
+                        "round": round_number,
+                        "scenario": scenario,
+                        "user_context": extra_context or [],
+                    },
+                    context={"node_id": "CRITIQUE", "role": "multi-role"},
+                )
+                objections = result.get("objections")
+                stances = result.get("stances")
+                valid_ids = {item["claim_id"] for item in blackboard.get("claims", [])}
+                if isinstance(objections, list) and isinstance(stances, list) and all(
+                    isinstance(item, dict)
+                    and item.get("target_id") in valid_ids
+                    and item.get("category") in ("fact", "value", "tradeoff")
+                    and item.get("severity") in ("low", "medium", "high")
+                    for item in objections
+                ) and {item.get("role") for item in stances} == set(ROLES):
+                    return {
+                        "objections": [{**item, "generation_source": "llm"} for item in objections],
+                        "resolved_ids": [str(item) for item in result.get("resolved_ids", [])],
+                        "stances": [{**item, "generation_source": "llm"} for item in stances],
+                    }
+            except Exception:
+                pass
         objections = blackboard["objections"]
         stances = []
         new_objections = []
@@ -85,9 +207,36 @@ class LocalAgentGateway:
                     },
                 ])
             stances = [{"role": role, "stance": "Disagree" if role == "质疑者" else "Conditional", "reason": "需要回应本轮具体异议并补充验证条件。"} for role in ROLES]
-        return {"objections": new_objections, "stances": stances}
+        for item in new_objections:
+            item["generation_source"] = "local-offline-fallback"
+        for item in stances:
+            item["generation_source"] = "local-offline-fallback"
+        return {"objections": new_objections, "resolved_ids": [], "stances": stances}
 
     def draft_proposal(self, blackboard: dict, extra_context: list[str] | None = None) -> str:
+        if self.llm_client.enabled():
+            try:
+                result = self._complete(
+                    system=(
+                        "你是 Proposal 起草 Agent。基于观点、异议、用户补充起草方案。"
+                        "只输出 JSON: proposal。内容必须包含背景、目标、MVP、风险与验证计划。"
+                    ),
+                    user={
+                        "idea": blackboard.get("idea", ""),
+                        "claims": blackboard.get("claims", []),
+                        "objections": blackboard.get("objections", []),
+                        "decisions": blackboard.get("decisions", []),
+                        "user_context": extra_context or [],
+                    },
+                    context={"node_id": "PROPOSAL_REVIEW", "role": "multi-role"},
+                )
+                proposal = str(result.get("proposal") or "").strip()
+                if len(proposal) >= 80:
+                    self._source(blackboard, "proposal_draft", "llm")
+                    return proposal + "\n\n<!-- generation_source: llm -->"
+            except Exception:
+                pass
+        self._source(blackboard, "proposal_draft", "local-offline-fallback")
         supplement = ""
         if extra_context:
             supplement = "\n\n## 阶段边界用户补充\n" + "\n".join(f"- {item}" for item in extra_context)
@@ -102,12 +251,96 @@ class LocalAgentGateway:
         )
 
     def review_proposal(self, blackboard: dict, extra_context: list[str] | None = None) -> list[dict]:
+        if self.llm_client.enabled():
+            try:
+                result = self._complete(
+                    system=(
+                        "你是四角色 Proposal 审阅 Agent。逐角色给出 Agree/Conditional/Disagree/Pending 和理由。"
+                        "只输出 JSON: signoffs 数组，每项含 role/stance/reason。"
+                        f"role 必须且只能是 {list(ROLES)}。"
+                    ),
+                    user={
+                        "proposal": blackboard.get("proposal_draft", ""),
+                        "objections": blackboard.get("objections", []),
+                        "decisions": blackboard.get("decisions", []),
+                        "user_context": extra_context or [],
+                    },
+                    context={"node_id": "PROPOSAL_REVIEW", "role": "multi-role"},
+                )
+                signoffs = result.get("signoffs")
+                if (
+                    isinstance(signoffs, list)
+                    and {item.get("role") for item in signoffs} == set(ROLES)
+                    and all(item.get("stance") in ("Agree", "Conditional", "Disagree", "Pending") for item in signoffs)
+                ):
+                    return [{**item, "generation_source": "llm"} for item in signoffs]
+            except Exception:
+                pass
         unresolved_high = any(item["status"] == "open" and item["severity"] == "high" for item in blackboard["objections"])
         return [{
             "role": role,
             "stance": "Pending" if unresolved_high else "Agree",
             "reason": "仍有高影响异议，暂不审阅通过。" if unresolved_high else "已阅读 Proposal、未决项和保留分歧，同意提交 agent 共识确认。",
+            "generation_source": "local-offline-fallback",
         } for role in ROLES]
+
+
+    def semantic_review(self, design_spec: dict, extra_context: list[str] | None = None) -> dict:
+        """真实语义评审：模型未启用或结果不完整时必须保持 PENDING。"""
+        if self.llm_client.enabled():
+            try:
+                result = self._complete(
+                    system=(
+                        "你是设计语义评审 Agent。请判断需求、设计条目和接口契约是否在语义上互相支撑。"
+                        "只有完成实质评审且四角色均给出 Agree/Conditional 时才能通过。"
+                        "只输出 JSON: status(PASSED/PENDING_AGENT_REVIEW)、summary、signoffs、risks。"
+                    ),
+                    user={
+                        "title": design_spec.get("title"),
+                        "requirements": design_spec.get("requirements", []),
+                        "design_entries": design_spec.get("design_entries", []),
+                        "contract": design_spec.get("contract", {}),
+                        "structural_review": design_spec.get("design_review", {}),
+                        "user_context": extra_context or [],
+                    },
+                    context={"node_id": "DESIGN_SEMANTIC_REVIEW", "role": "multi-role"},
+                )
+                signoffs = result.get("signoffs")
+                if (
+                    str(result.get("status")) == "PASSED"
+                    and isinstance(signoffs, list)
+                    and {item.get("role") for item in signoffs if isinstance(item, dict)} == set(ROLES)
+                    and all(
+                        item.get("stance") in ("Agree", "Conditional")
+                        and bool(str(item.get("reason") or "").strip())
+                        for item in signoffs
+                    )
+                ):
+                    payload = {
+                        "semantic_status": "PASSED",
+                        "status": "PASSED",
+                        "summary": str(result.get("summary") or "四角色已完成语义设计评审。"),
+                        "signoffs": signoffs,
+                        "risks": [str(item) for item in result.get("risks", [])],
+                        "review_source": "llm",
+                        "reviewed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    }
+                    payload["reviewed_sha256"] = canonical_hash({
+                        "requirements": design_spec.get("requirements", []),
+                        "design_entries": design_spec.get("design_entries", []),
+                        "contract": design_spec.get("contract", {}),
+                    })
+                    return payload
+            except Exception:
+                pass
+        return {
+            "semantic_status": "PENDING_AGENT_REVIEW",
+            "status": "PENDING_AGENT_REVIEW",
+            "summary": "没有可用的真实 agent 语义评审结果；结构审查不能替代语义通过。",
+            "signoffs": [],
+            "risks": ["模型未启用、评审失败或四角色 signoff 不完整。"],
+            "review_source": "none",
+        }
 
 
 class ConsensusEvaluator:

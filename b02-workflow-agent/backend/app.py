@@ -10,11 +10,11 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from .adapters import ROLES, RequirementGateway
+from .adapters import ROLES, LocalAgentGateway, RequirementGateway
 from .controller import DiscussionController
 from .errors import WorkflowError
 from .exporter import export_run
-from .phase_bridge import r1_to_design_spec
+from .phase_bridge import apply_semantic_review, r1_to_design_spec
 from .llm import OpenAICompatibleClient
 from .store import BlackboardStore
 from .task_api import TaskApi
@@ -42,17 +42,19 @@ class ApplicationService:
         self.events = WorkflowEventHub()
         self.llm_client = OpenAICompatibleClient()
         self.conversation = ConversationStore(root / "data" / "conversation.db")
-        self.controller = DiscussionController(
-            BlackboardStore(root / "data"),
-            requirements=RequirementGateway(self.llm_client),
-            on_event=self.events.publish,
-            conversation=self.conversation,
-        )
-        # 任务编排与讨论流程共用同一 HTTP 服务，但状态存于独立的任务库里。
-        self.task_api = TaskApi(task_root or (root / "data" / "task-state.db"))
         from b03_implementation.baseline_history import BaselineHistory  # type: ignore[import-not-found]
 
         self.baseline_history = BaselineHistory(root / "data" / "baseline-history.db")
+        self.controller = DiscussionController(
+            BlackboardStore(root / "data"),
+            agents=LocalAgentGateway(self.llm_client),
+            requirements=RequirementGateway(self.llm_client),
+            on_event=self.events.publish,
+            conversation=self.conversation,
+            baseline_history=self.baseline_history,
+        )
+        # 任务编排与讨论流程共用同一 HTTP 服务，但状态存于独立的任务库里。
+        self.task_api = TaskApi(task_root or (root / "data" / "task-state.db"))
         self.observation_store = None
         try:
             from b03_implementation.observation import ObservationStore  # type: ignore[import-not-found]
@@ -153,7 +155,19 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return
             if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "design-spec":
                 run = service.controller.get(parts[2])
-                self._json({"design_spec": r1_to_design_spec(run, self.service.baseline_history), "source_run_id": parts[2]})
+                spec = r1_to_design_spec(run, self.service.baseline_history)
+                saved_review = run["blackboard"].get("semantic_review")
+                if saved_review:
+                    spec = apply_semantic_review(spec, saved_review)
+                self._json({"design_spec": spec, "source_run_id": parts[2]})
+                return
+            if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "visualization":
+                run = service.controller.get(parts[2])
+                self._json({
+                    "visual_history": run["blackboard"].get("visual_history", []),
+                    "scorecard": run["blackboard"].get("scorecard", []),
+                    "clarification_history": run["blackboard"].get("clarification_history", []),
+                })
                 return
             if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "replay":
                 self._json({"replay": service.controller.replay(parts[2])})
@@ -241,6 +255,16 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if action == "messages":
                     message = controller.add_message(run_id, str(payload.get("content") or ""))
                     self._json({"message": message}, 202)
+                    return
+                if action == "clarify":
+                    run = controller.clarify(run_id, payload.get("answer"))
+                    self._json({
+                        "questions": run["blackboard"].get("open_questions", []),
+                        "history": run["blackboard"].get("clarification_history", []),
+                    })
+                    return
+                if action == "semantic-review":
+                    self._json({"design_spec": controller.semantic_review(run_id)})
                     return
                 if action == "roundtable":
                     message = controller.add_roundtable_message(
