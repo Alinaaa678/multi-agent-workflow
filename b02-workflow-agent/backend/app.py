@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from .adapters import ROLES, LocalAgentGateway, RequirementGateway
 from .controller import DiscussionController
-from .errors import WorkflowError
+from .errors import PlanValidationError, RevisionConflict, WorkflowError
 from .exporter import export_run
 from .phase_bridge import apply_semantic_review, r1_to_design_spec
 from .llm import OpenAICompatibleClient
@@ -97,7 +97,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         if origin:
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type, Accept")
             self.send_header("Access-Control-Max-Age", "600")
 
@@ -125,15 +125,20 @@ class RequestHandler(BaseHTTPRequestHandler):
         if not length:
             return {}
         try:
-            return json.loads(self.rfile.read(length).decode("utf-8"))
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
         except json.JSONDecodeError as error:
             raise WorkflowError("请求必须是合法 JSON。") from error
+        if not isinstance(payload, dict):
+            raise WorkflowError("请求体必须是 JSON 对象。")
+        return payload
 
     def _query(self) -> dict:
         return parse_qs(urlparse(self.path).query)
 
     def _error(self, error: Exception) -> None:
-        if isinstance(error, WorkflowError):
+        if isinstance(error, (RevisionConflict, PlanValidationError)):
+            self._json({"error": error.error_body}, error.status)
+        elif isinstance(error, WorkflowError):
             self._json({"error": str(error)}, error.status)
         elif hasattr(error, "http_status"):
             # B03 领域错误自带 HTTP 映射（VersionConflict=409、NotFound=404 等）。
@@ -213,7 +218,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self._json(api.list_plans())
                 return True
             if len(parts) == 3:
-                self._json(api.get_plan(parts[2]))
+                self._json(api.get_plan(unquote(parts[2])))
                 return True
             return False
         if parts[:2] != ["api", "task-runs"]:
@@ -332,6 +337,16 @@ class RequestHandler(BaseHTTPRequestHandler):
         except Exception as error:
             self._error(error)
 
+    def do_PATCH(self) -> None:
+        try:
+            parts = urlparse(self.path).path.strip("/").split("/")
+            if len(parts) == 3 and parts[:2] == ["api", "task-plans"]:
+                self._json(self.service.task_api.edit_plan(unquote(parts[2]), self._payload()))
+                return
+            self._json({"error": "API endpoint not found"}, 404)
+        except Exception as error:
+            self._error(error)
+
     def _task_post(self, path: str, payload: dict) -> bool:
         """任务编排写接口；返回 True 表示已处理。"""
         api = self.service.task_api
@@ -345,6 +360,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             return True
         if path == "/api/task-plans/load":
             self._json(api.load_plan(payload), 201)
+            return True
+        if len(parts) == 4 and parts[:2] == ["api", "task-plans"] and parts[3] == "rederive":
+            self._json(api.rederive(unquote(parts[2]), payload))
             return True
         if path == "/api/task-runs":
             self._json(api.create_run(payload), 201)

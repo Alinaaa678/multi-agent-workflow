@@ -209,6 +209,8 @@ R1 与设计规格分别形成父链。
 | POST | `/api/task-runs/from-discussion` | 已确认 R1 → 设计规格 → 创建任务运行 |
 | GET | `/api/task-plans` | 已载入计划列表 |
 | GET | `/api/task-plans/{plan_id}` | 计划详情（含 DAG） |
+| PATCH | `/api/task-plans/{plan_id}` | 校验完整任务列表并保存为新计划版本 |
+| POST | `/api/task-plans/{plan_id}/rederive` | 按新规格重算受影响任务，保留未变化的任务编号 |
 | POST | `/api/task-runs` | 由计划创建任务运行 |
 | GET | `/api/task-runs` | 运行列表 |
 | GET | `/api/task-runs/{run_id}` | 运行快照 |
@@ -232,6 +234,12 @@ R1 与设计规格分别形成父链。
 ```json
 {"plan": { ... }}            // 或 {"plan_path": "b01-spec-planner/docs/plan.json"}
 ```
+
+`PATCH /api/task-plans/{plan_id}` 接收 `expected_revision` 和完整的 `tasks` 列表。
+`POST /api/task-plans/{plan_id}/rederive` 接收 `spec` 对象和可选的 `expected_revision`。
+两者成功时返回新 `plan`、`previous_plan_id` 和 `revision`，已有运行继续使用原计划。
+版本过期时返回 HTTP 409，`error.code` 为 `REVISION_CONFLICT`，`error.current_revision` 为当前修订号。
+计划校验失败时返回 HTTP 422，`error.code` 为 `VALIDATION_FAILED`，校验细节位于 `error.details.findings`。
 
 `POST /api/task-runs/from-spec` 支持 `spec_path`、`spec_text` 或内嵌 `spec` 对象。
 `POST /api/task-runs/from-discussion` 接收 `discussion_run_id`，只允许状态为 `COMPLETED`

@@ -19,6 +19,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 from .errors import PlanValidationError, RevisionConflict, WorkflowError
@@ -126,6 +127,7 @@ class TaskApi:
             )
             self.execution_mode = execution_mode
         self.db_path = Path(db_path)
+        self._plan_revision_lock = Lock()
 
     # ---------- 计划 ----------
 
@@ -180,6 +182,15 @@ class TaskApi:
                 latest = other
         return latest
 
+    def _save_plan_revision(
+        self, plan_id: str, expected_revision: int, candidate: dict[str, Any]
+    ) -> dict[str, Any]:
+        with self._plan_revision_lock:
+            current = self._latest_in_lineage(plan_id).get("revision", 1)
+            if current != expected_revision:
+                raise RevisionConflict(f"计划已更新到 v{current}", current)
+            return self.orchestrator.load_plan(candidate)
+
     def edit_plan(self, plan_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         """C-1b/C-2：整份提交 tasks，CAS 通过后生成新版本，旧计划与旧运行不变。"""
         document = self._latest_in_lineage(plan_id)
@@ -202,8 +213,12 @@ class TaskApi:
         except ModuleNotFoundError as error:
             raise WorkflowError(f"B01 计划器不可用: {error}", 500) from error
 
-        tasks = [{**task, "write_scope": task.get("write_scope") or [f"work/deliverables/{task.get('task_id', 'unknown')}/"]}
-                 if isinstance(task, dict) else task for task in tasks]
+        tasks = [
+            {**task, "write_scope": [f"work/deliverables/{task.get('task_id', 'unknown')}/"]}
+            if isinstance(task, dict) and task.get("node_type", "task") == "task" and not task.get("write_scope")
+            else task
+            for task in tasks
+        ]
         try:
             order = topological_sort(tasks)
         except (ValueError, KeyError, TypeError) as error:
@@ -225,7 +240,7 @@ class TaskApi:
         if findings:
             raise PlanValidationError("计划未通过校验", findings)
 
-        stored = self.orchestrator.load_plan(candidate)
+        stored = self._save_plan_revision(plan_id, current, candidate)
         return {
             "plan": {**stored, "task_count": len(tasks), "revision": revision},
             "previous_plan_id": latest_id,
@@ -274,11 +289,14 @@ class TaskApi:
         try:
             from b01.decomposer import decompose
             from b01.dynamic_planner import build_traceability, next_plan_version, topological_sort
-            from b01.spec_input import normalize_spec
+            from b01.spec_input import SpecError, normalize_spec
         except ModuleNotFoundError as error:
             raise WorkflowError(f"B01 规格规划器不可用: {error}", 500) from error
 
-        spec = normalize_spec(raw_spec, source_format="json")
+        try:
+            spec = normalize_spec(raw_spec, source_format="json")
+        except SpecError as error:
+            raise WorkflowError(f"设计规格无效: {error}", 400) from error
         old_raw = document.get("source_spec")
         if isinstance(old_raw, dict):
             old_spec = normalize_spec(old_raw, source_format="json")
@@ -388,7 +406,7 @@ class TaskApi:
         findings = self._validate_plan_documents(candidate)
         if findings:
             raise PlanValidationError("增量重算后的计划未通过校验", findings)
-        stored = self.orchestrator.load_plan(candidate)
+        stored = self._save_plan_revision(plan_id, current, candidate)
         return {
             "plan": {**stored, "task_count": len(result_tasks), "revision": revision},
             "previous_plan_id": latest_id,

@@ -1,7 +1,7 @@
 import { addEdge, ReactFlow, Background, Controls, MiniMap, useNodesState, useEdgesState } from '@xyflow/react';
 import type { Connection, Edge } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { statusColors } from '../constants/status';
 import { layoutTasks } from '../layout/dagreLayout';
 import type { Task, TaskStatus } from '../types/task';
@@ -14,8 +14,7 @@ interface Props {
   runId?: string;
   selectedId?: string | null;
   onNodeClick?: (task: Task) => void;
-  /** C-1a：编辑只改本地 draft，不发送请求；回写由 C-1b 负责。 */
-  onDraftChange?: (draft: Task[]) => void;
+  onDraftChange: (draft: Task[]) => void;
 }
 
 interface SavedPosition {
@@ -65,18 +64,12 @@ function nextTaskId(tasks: Task[]): string {
   return `T${index}`;
 }
 
-export function TaskGraph({ tasks, runId, selectedId, onNodeClick, onDraftChange }: Props) {
-  const [draft, setDraft] = useState<Task[]>(tasks);
+export function TaskGraph({ tasks: draft, runId, selectedId, onNodeClick, onDraftChange }: Props) {
   const [toast, setToast] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [newGoal, setNewGoal] = useState('');
   const [newDeps, setNewDeps] = useState('');
   const [contextMenu, setContextMenu] = useState<{ id: string; x: number; y: number } | null>(null);
-  const draftRef = useRef(draft);
-  useEffect(() => {
-    draftRef.current = draft;
-  }, [draft]);
-
   useEffect(() => {
     if (!toast) return undefined;
     const timer = window.setTimeout(() => setToast(null), 2600);
@@ -117,11 +110,6 @@ export function TaskGraph({ tasks, runId, selectedId, onNodeClick, onDraftChange
     setEdges(derivedEdges);
   }, [derivedEdges, setEdges]);
 
-  const commit = useCallback((next: Task[]) => {
-    setDraft(next);
-    onDraftChange?.(next);
-  }, [onDraftChange]);
-
   const savePositions = useCallback((dragged?: { id: string; position: { x: number; y: number } }) => {
     const payload: SavedPosition[] = nodes.map((node) => ({
       id: node.id,
@@ -138,41 +126,41 @@ export function TaskGraph({ tasks, runId, selectedId, onNodeClick, onDraftChange
     const source = connection.source;
     const target = connection.target;
     if (!source || !target) return;
-    if (wouldCycle(draftRef.current, source, target)) {
+    if (wouldCycle(draft, source, target)) {
       setToast(source === target ? '不能连接自身' : '会形成环，已拒绝该连线');
       return;
     }
-    const next = draftRef.current.map((task) => task.task_id === target
+    const next = draft.map((task) => task.task_id === target
       ? { ...task, depends_on: [...(task.depends_on || []), source] }
       : task);
-    commit(next);
+    onDraftChange(next);
     setEdges((current) => addEdge({ ...connection, type: 'smoothstep' }, current));
-  }, [commit, setEdges]);
+  }, [draft, onDraftChange, setEdges]);
 
   const deleteTask = useCallback((id: string) => {
-    const downstream = draftRef.current.filter((task) => (task.depends_on || []).includes(id));
+    const downstream = draft.filter((task) => (task.depends_on || []).includes(id));
     if (downstream.length) {
       setToast(`请先断开下游依赖：${downstream.map((task) => task.task_id).join('、')}`);
       return;
     }
-    commit(draftRef.current.filter((task) => task.task_id !== id));
+    onDraftChange(draft.filter((task) => task.task_id !== id));
     setContextMenu(null);
     setToast(`已删除任务 ${id}`);
-  }, [commit]);
+  }, [draft, onDraftChange]);
 
   const createTask = useCallback(() => {
-    const id = nextTaskId(draftRef.current);
+    const id = nextTaskId(draft);
     if (!newGoal.trim()) {
       setToast('请填写任务目标');
       return;
     }
     const deps = newDeps.split(/[,，\s]+/).map((item) => item.trim()).filter(Boolean);
-    const missing = deps.find((dep) => !draftRef.current.some((task) => task.task_id === dep));
+    const missing = deps.find((dep) => !draft.some((task) => task.task_id === dep));
     if (missing) {
       setToast(`依赖任务不存在：${missing}`);
       return;
     }
-    const template = draftRef.current[0];
+    const template = draft[0];
     const task: Task = {
       ...(template || {} as Task),
       task_id: id,
@@ -191,12 +179,12 @@ export function TaskGraph({ tasks, runId, selectedId, onNodeClick, onDraftChange
       objections: [],
       attempts: [],
     };
-    commit([...draftRef.current, task]);
+    onDraftChange([...draft, task]);
     setNewGoal('');
     setNewDeps('');
     setAdding(false);
     setToast(`已新增任务 ${id}`);
-  }, [commit, newDeps, newGoal]);
+  }, [draft, newDeps, newGoal, onDraftChange]);
 
   return (
     <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', position: 'relative' }}>
@@ -220,7 +208,7 @@ export function TaskGraph({ tasks, runId, selectedId, onNodeClick, onDraftChange
           onEdgesChange={onEdgesChange}
           onEdgesDelete={(removed) => {
             const removedIds = new Set(removed.map((edge) => edge.id));
-            commit(draftRef.current.map((task) => ({
+            onDraftChange(draft.map((task) => ({
               ...task,
               depends_on: (task.depends_on || []).filter((dep) => !removedIds.has(`${dep}-${task.task_id}`)),
             })));

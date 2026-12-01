@@ -320,7 +320,7 @@ function App() {
         reason: '用户在任务图上调整依赖与任务',
       });
       setPlanNotice(`已保存为 v${saved.revision}：${saved.plan.plan_version}（旧版本 ${saved.previous_plan_id} 保持不变）`);
-      setDraftTasks(null);
+      setDraftTasks((current) => current === draftTasks ? null : current);
     } catch (caught) {
       setPlanNotice(`保存失败：${caught instanceof Error ? caught.message : String(caught)}`);
     } finally {
@@ -996,7 +996,7 @@ function App() {
                   ) : planView === 'dag' ? (
                     <TaskGraph
                       key={isReal ? `real:${submittedRunId}` : `sim:${simRunKey}`}
-                      tasks={tasks}
+                      tasks={draftTasks ?? tasks}
                       runId={meta?.run_id}
                       selectedId={selectedId}
                       onDraftChange={setDraftTasks}

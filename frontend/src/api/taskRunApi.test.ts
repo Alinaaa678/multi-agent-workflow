@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   mapSnapshotTask,
+  patchPlan,
   replayTaskRun,
   restoreTaskRun,
   statusFromEvents,
@@ -77,6 +78,40 @@ afterEach(() => {
 function jsonResponse(body: unknown) {
   return { ok: true, json: async () => body, status: 200, statusText: 'OK' };
 }
+
+it('保存依赖编辑时保留原计划的产物路径、预算和图语义', async () => {
+  const original = {
+    task_id: 'T-02',
+    goal: '原目标',
+    depends_on: [],
+    outputs: ['work/expected.md'],
+    project_id: 'test-project',
+    timeout: 300,
+    retry_budget: 2,
+    node_type: 'task',
+  };
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(jsonResponse({ plan: { document: { revision: 3, tasks: [original] } } }))
+    .mockResolvedValueOnce(jsonResponse({ revision: 4 }));
+  vi.stubGlobal('fetch', fetchMock);
+  const draft = mapSnapshotTask({
+    task_id: original.task_id,
+    goal: '原目标',
+    depends_on: ['T-01'],
+    artifacts: [{ path: 'work/actual.md' }],
+  });
+
+  await patchPlan('http://127.0.0.1:7100', 'PLAN-TEST-v1.2', { tasks: [draft] });
+
+  expect(fetchMock).toHaveBeenNthCalledWith(
+    2,
+    'http://127.0.0.1:7100/api/task-plans/PLAN-TEST-v1.2',
+    expect.objectContaining({
+      method: 'PATCH',
+      body: JSON.stringify({ tasks: [{ ...original, depends_on: ['T-01'] }], expected_revision: 3 }),
+    }),
+  );
+});
 
 /**
  * 回归：B02 的 replay/restore 响应带一层包装（`{replay: {...}}` / `{restore: {...}}`）。

@@ -14,8 +14,10 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO = ROOT.parent
@@ -104,6 +106,65 @@ class TaskApiTests(unittest.TestCase):
         status, body = self.call("POST", "/api/task-plans/load", {"plan": broken})
         self.assertEqual(status, 400)
         self.assertIn("环", body["error"])
+
+    def test_patch_plan_rejects_concurrent_stale_save_and_preserves_existing_run(self):
+        plan = {**self.plan, "plan_version": "PLAN-campus-lost-found-v90.0"}
+        status, loaded = self.call("POST", "/api/task-plans/load", {"plan": plan})
+        self.assertEqual(status, 201, loaded)
+        plan_id = loaded["plan"]["plan_id"]
+        run_id = "TASK-RUN-PLAN-EDIT"
+        self.assertEqual(self.call("POST", "/api/task-runs", {"plan_id": plan_id, "run_id": run_id})[0], 201)
+        route = f"/api/task-plans/{plan_id}"
+        tasks = [{**plan["tasks"][0], "goal": "修改计划任务目标"}, *plan["tasks"][1:]]
+        payload = {"expected_revision": 1, "tasks": tasks}
+        task_api = RequestHandler.service.task_api
+        validate = task_api._validate_plan_documents
+        before_save = threading.Barrier(2)
+
+        def validate_concurrently(candidate):
+            findings = validate(candidate)
+            before_save.wait(timeout=10)
+            return findings
+
+        with patch.object(task_api, "_validate_plan_documents", side_effect=validate_concurrently):
+            with ThreadPoolExecutor(max_workers=2) as clients:
+                saves = [clients.submit(self.call, "PATCH", route, payload) for _ in range(2)]
+                accepted, rejected = sorted(
+                    (save.result(timeout=20) for save in saves), key=lambda response: response[0]
+                )
+
+        self.assertEqual(accepted[0], 200, accepted[1])
+        self.assertEqual(accepted[1]["revision"], 2)
+        self.assertEqual(accepted[1]["previous_plan_id"], plan_id)
+        self.assertEqual(rejected[0], 409, rejected[1])
+        self.assertEqual(rejected[1]["error"]["code"], "REVISION_CONFLICT")
+        self.assertEqual(rejected[1]["error"]["current_revision"], 2)
+        saved_id = accepted[1]["plan"]["plan_id"]
+        saved = self.call("GET", f"/api/task-plans/{saved_id}")[1]["plan"]["document"]
+        original = self.call("GET", route)[1]["plan"]["document"]
+        self.assertEqual(saved["tasks"][0]["goal"], tasks[0]["goal"])
+        self.assertEqual(original["tasks"][0]["goal"], plan["tasks"][0]["goal"])
+        self.assertEqual(self.call("GET", f"/api/task-runs/{run_id}")[1]["run"]["plan_id"], plan_id)
+        status, invalid = self.call("PATCH", route, {"expected_revision": 2, "tasks": []})
+        self.assertEqual(status, 422, invalid)
+        self.assertEqual(invalid["error"]["code"], "VALIDATION_FAILED")
+        self.assertTrue(invalid["error"]["details"]["findings"])
+
+    def test_rederive_plan_http_route(self):
+        spec_path = REPO / "b01-spec-planner" / "docs" / "fixtures" / "campus-lost-found.spec.json"
+        spec = json.loads(spec_path.read_text(encoding="utf-8"))
+        spec["project_id"] = "rederive-http-test"
+        status, created = self.call("POST", "/api/task-runs/from-spec", {"spec": spec})
+        self.assertEqual(status, 201, created)
+        plan_id = created["plan"]["plan_id"]
+        route = f"/api/task-plans/{plan_id}/rederive"
+        self.assertEqual(self.call("POST", route, {"spec": {}})[0], 400)
+        status, body = self.call("POST", route, {"spec": spec, "expected_revision": 1})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["revision"], 2)
+        self.assertEqual(body["previous_plan_id"], plan_id)
+        self.assertEqual(body["rederive"]["new_task_ids"], [])
+        self.assertTrue(body["rederive"]["kept_task_ids"])
 
     def test_design_spec_creates_plan_and_run(self):
         relative = (REPO / "b01-spec-planner" / "docs" / "fixtures" / "lab-equipment-loan.spec.md").relative_to(REPO).as_posix()
@@ -448,10 +509,11 @@ class TaskApiTests(unittest.TestCase):
         self.assertIsNone(headers.get("Access-Control-Allow-Origin"))
 
     def test_options_preflight_is_handled(self):
-        status, headers = self._raw("OPTIONS", "/api/task-runs", "http://127.0.0.1:4321")
+        status, headers = self._raw("OPTIONS", "/api/task-plans/PLAN-test-v1.0", "http://127.0.0.1:4321")
         self.assertEqual(status, 204)
         self.assertEqual(headers.get("Access-Control-Allow-Origin"), "http://127.0.0.1:4321")
         self.assertIn("POST", headers.get("Access-Control-Allow-Methods", ""))
+        self.assertIn("PATCH", headers.get("Access-Control-Allow-Methods", ""))
         self.assertIn("Content-Type", headers.get("Access-Control-Allow-Headers", ""))
 
 

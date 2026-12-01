@@ -257,6 +257,8 @@ export interface PatchPlanResult {
   revision: number;
 }
 
+type PlanTaskDocument = Record<string, unknown> & { task_id: string };
+
 /** C-1b：整份提交任务列表；revision 先从计划详情读取，CAS 失败由后端返回 409。 */
 export async function patchPlan(
   baseUrl: string,
@@ -265,14 +267,25 @@ export async function patchPlan(
 ): Promise<PatchPlanResult> {
   const base = baseUrl.replace(/\/+$/, '');
   const encoded = encodeURIComponent(planId);
-  const current = await fetchJson<{ plan?: { document?: { revision?: number } } }>(
+  const current = await fetchJson<{ plan?: { document?: { revision?: number; tasks: PlanTaskDocument[] } } }>(
     `${base}/api/task-plans/${encoded}`,
   );
-  const expected = current.plan?.document?.revision ?? 1;
+  const document = current.plan?.document;
+  if (!document || !Array.isArray(document.tasks)) {
+    throw new Error('计划详情缺少任务列表');
+  }
+  // 任务快照的 outputs 是运行工件，计划文档的 outputs 是声明的路径。
+  const originals = new Map(document.tasks.map((task) => [task.task_id, task]));
+  const tasks = body.tasks.map((draft) => {
+    const original = originals.get(draft.task_id);
+    return original
+      ? { ...original, goal: draft.goal, depends_on: draft.depends_on }
+      : draft;
+  });
   const response = await fetch(`${base}/api/task-plans/${encoded}`, {
     method: 'PATCH',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...body, expected_revision: expected }),
+    body: JSON.stringify({ ...body, tasks, expected_revision: document.revision ?? 1 }),
   });
   if (!response.ok) {
     let detail = `${response.status} ${response.statusText}`;
