@@ -1,10 +1,12 @@
 import asyncio
 import copy
+from threading import Event
+
 import pytest
 from b04.tool_executor import ToolExecutor,ToolExecutorError
 from b04.tool_executor.contracts import operation_ref
 from b04.tool_executor.testing import tool_request
-from .support import run,admit,SimulatedSandbox,command_request
+from .support import SimulatedUnit, run, admit, SimulatedSandbox, command_request
 
 
 def configured(runtime_factory,backend,configure_tools=None):return runtime_factory(auto_start=False,sandboxes={'sandbox:test@1':backend},configure_tools=configure_tools)
@@ -76,12 +78,34 @@ def test_deadline_and_stop_evidence(runtime_factory,receipt,expected):
     run(scenario())
 
 
-def test_slow_poll_cannot_extend_execution_deadline(runtime_factory):
-    backend=SimulatedSandbox(poll_delay=.2);r=configured(runtime_factory,backend)
+def test_slow_poll_cannot_extend_execution_deadline(runtime_factory, monkeypatch):
+    backend = SimulatedSandbox()
+    runtime = configured(runtime_factory, backend)
+    poll_started = Event()
+    release_poll = Event()
+    original_poll = SimulatedUnit.poll
+
+    def slow_poll(unit):
+        poll_started.set()
+        if not release_poll.wait(timeout=5):
+            raise TimeoutError("the test did not release the simulated poll")
+        return original_poll(unit)
+
+    monkeypatch.setattr(SimulatedUnit, "poll", slow_poll)
+
     async def scenario():
-        await admit(r);result=await r.tools.execute_tool(command_request(r,timeout_seconds=.06),r.issued_controls.tool)
-        assert result['status']=='timed_out' and backend.units[0].stopped,result
-        await asyncio.sleep(.21)
+        await admit(runtime)
+        request = command_request(runtime, timeout_seconds=1.0)
+        try:
+            result = await asyncio.wait_for(
+                runtime.tools.execute_tool(request, runtime.issued_controls.tool), timeout=4
+            )
+            assert poll_started.is_set(), "the simulated sandbox must reach polling"
+            assert result["status"] == "timed_out", result
+            assert len(backend.units) == 1 and backend.units[0].stopped, result
+        finally:
+            release_poll.set()
+
     run(scenario())
 
 
