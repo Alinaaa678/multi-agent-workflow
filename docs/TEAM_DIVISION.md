@@ -42,6 +42,7 @@
 | `b04-agent-integration/src/b04/gateway.py` | 执行 Gateway（mock / 真实 runner 注入位） | 组 2 |
 | `b06-quality-consensus/multiagent_quality/task_gate.py` | 九项必查质量门、缺陷登记 | 组 2 / 组 3 |
 | `frontend/src/` | 工作台（`App.tsx` + `components/` + `constants/` + `api/`） | 组 1 / 组 3 |
+| [`docs/UI_GUIDELINES.md`](UI_GUIDELINES.md) | 工作台色彩、布局、组件与可达性规范 | 组 3 / F |
 | `workflow_runtime/` | 装配、`verify_contracts.py`、`run_all_checks.py`、四场景 pipeline | 全体（CI 门禁） |
 | `docs/` | 全部设计文档 | 改哪份由对应任务卡指定 |
 

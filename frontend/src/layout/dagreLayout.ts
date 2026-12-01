@@ -29,11 +29,11 @@ export function layoutTasks(tasks: Task[]): { nodes: Node[]; edges: Edge[] } {
           label: edgeType === 'dep' ? undefined : edgeType,
           animated: isActive || edgeType === 'loop',
           style: edgeType === 'fail'
-            ? { stroke: '#dc2626', strokeDasharray: '4 3' }
+            ? { stroke: 'var(--danger)', strokeDasharray: '4 3' }
             : edgeType === 'pass'
-              ? { stroke: '#16a34a' }
+              ? { stroke: 'var(--success)' }
               : edgeType === 'loop'
-                ? { stroke: '#7c3aed' }
+                ? { stroke: 'var(--purple)' }
                 : undefined,
         });
       }

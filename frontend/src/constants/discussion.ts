@@ -35,8 +35,8 @@ export function phaseIndexForStage(stage: string | undefined): { current: number
 }
 
 export const SEATS = [
-  { id: 'pm', name: '产品经理', color: '#2756d2', hint: '用户价值 · 范围 · 优先级' },
-  { id: 'ux', name: '用户研究员', color: '#0b6b8f', hint: '场景 · 可用性' },
-  { id: 'arch', name: '技术架构师', color: '#5b21b6', hint: '边界 · 非功能约束' },
-  { id: 'critic', name: '质疑者', color: '#b42318', hint: '风险 · 反例 · 举证' },
+  { id: 'pm', name: '产品经理', color: 'var(--seat-pm)', hint: '用户价值 · 范围 · 优先级' },
+  { id: 'ux', name: '用户研究员', color: 'var(--seat-ux)', hint: '场景 · 可用性' },
+  { id: 'arch', name: '技术架构师', color: 'var(--seat-arch)', hint: '边界 · 非功能约束' },
+  { id: 'critic', name: '质疑者', color: 'var(--seat-critic)', hint: '风险 · 反例 · 举证' },
 ];

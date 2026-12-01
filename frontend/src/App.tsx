@@ -1048,11 +1048,11 @@ function App() {
                     </button>
                   ))}
                   <span>{tasks.length} 个任务 · {new Set(tasks.flatMap((task) => task.depends_on)).size} 条依赖引用</span>
-                  {dirtyCount > 0 && <span className="draft-badge" style={{ color: '#b45309', fontWeight: 600 }}>有未保存的修改 ({dirtyCount})</span>}
+                  {dirtyCount > 0 && <span className="draft-badge">有未保存的修改 ({dirtyCount})</span>}
                   <button type="button" disabled={dirtyCount === 0 || !isReal || !meta?.plan_id || savingPlan} onClick={() => void handleSavePlan()}>
                     {savingPlan ? '保存中…' : '保存为新版本'}
                   </button>
-                  {planNotice && <span style={{ fontSize: 12, color: '#0f766e' }}>{planNotice}</span>}
+                  {planNotice && <span className="plan-notice">{planNotice}</span>}
                 </div>
                 {planView === 'dag' && (
                   <div className="legend">

@@ -163,7 +163,7 @@ export function RoundTableView({
           <div className="chat-log" aria-label="讨论记录">
             {claims.length === 0 && messages.length === 0 && (
               <div className="chat-msg system">
-                <span className="chat-msg-avatar" style={{ background: '#9aa7b8' }}>系</span>
+                <span className="chat-msg-avatar">系</span>
                 <div className="chat-msg-body">讨论尚未开始。到「项目主理人」提交想法后，这里会按阶段显示各角色的观点、异议与表态。</div>
               </div>
             )}
@@ -171,7 +171,7 @@ export function RoundTableView({
               const seat = SEATS.find((item) => item.name === claim.role);
               return (
                 <div className="chat-msg" key={claim.claim_id}>
-                  <span className="chat-msg-avatar" style={{ background: seat?.color ?? '#6b7a90' }}>{claim.role.slice(0, 1)}</span>
+                  <span className="chat-msg-avatar" style={{ background: seat?.color }}>{claim.role.slice(0, 1)}</span>
                   <div className="chat-msg-body">
                     <b>{claim.role}</b>
                     {claim.claim}
@@ -183,7 +183,7 @@ export function RoundTableView({
             })}
             {objections.slice(-3).map((item) => (
               <div className="chat-msg" key={item.objection_id}>
-                <span className="chat-msg-avatar" style={{ background: '#b42318' }}>质</span>
+                <span className="chat-msg-avatar chat-critic-avatar">质</span>
                 <div className="chat-msg-body">
                   <b>异议 · {item.raised_by}</b>
                   {item.content}

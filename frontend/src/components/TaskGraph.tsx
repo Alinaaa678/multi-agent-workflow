@@ -191,7 +191,7 @@ export function TaskGraph({ tasks: draft, runId, selectedId, onNodeClick, onDraf
       <div className="plan-edit-toolbar" style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '4px 8px', flexWrap: 'wrap' }}>
         <button type="button" onClick={() => setAdding((value) => !value)}>{adding ? '取消' : '新增任务'}</button>
         <button type="button" disabled={!selectedId} onClick={() => selectedId && deleteTask(selectedId)}>删除选中</button>
-        <span style={{ fontSize: 12, color: '#64748b' }}>拖动节点保存位置 · 从右侧连接点拖到左侧建立依赖 · 右键删除</span>
+        <span className="plan-edit-hint">拖动节点保存位置 · 从右侧连接点拖到左侧建立依赖 · 右键删除</span>
         {adding && (
           <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
             <input value={newGoal} onChange={(event) => setNewGoal(event.target.value)} placeholder="任务目标" aria-label="新任务目标" />
@@ -229,25 +229,25 @@ export function TaskGraph({ tasks: draft, runId, selectedId, onNodeClick, onDraf
             if (clicked && onNodeClick) onNodeClick(clicked);
           }}
         >
-          <Background gap={18} size={1} color="#e2e8f0" />
+          <Background gap={18} size={1} color="var(--border)" />
           <Controls showInteractive={false} />
           <MiniMap
             pannable
             zoomable
             nodeColor={(node) => {
               const status = (node.data as { task?: { status?: TaskStatus } })?.task?.status;
-              return status ? statusColors[status] : '#cbd5e1';
+              return status ? statusColors[status] : 'var(--border-strong)';
             }}
-            style={{ background: '#f8fafc', border: '1px solid #e2e8f0' }}
+            className="plan-minimap"
           />
         </ReactFlow>
       </div>
       {contextMenu && (
-        <div className="plan-context-menu" style={{ position: 'fixed', left: contextMenu.x, top: contextMenu.y, zIndex: 20, background: '#fff', border: '1px solid #e2e8f0', borderRadius: 6, padding: 4, boxShadow: '0 4px 16px rgba(15,23,42,.16)' }}>
+        <div className="plan-context-menu" style={{ left: contextMenu.x, top: contextMenu.y }}>
           <button type="button" onClick={() => deleteTask(contextMenu.id)}>删除 {contextMenu.id}</button>
         </div>
       )}
-      {toast && <div className="plan-edit-toast" role="status" style={{ position: 'absolute', left: '50%', bottom: 12, transform: 'translateX(-50%)', zIndex: 30, background: '#1e293b', color: '#fff', borderRadius: 6, padding: '6px 12px', fontSize: 12 }}>{toast}</div>}
+      {toast && <div className="plan-edit-toast" role="status">{toast}</div>}
     </div>
   );
 }
