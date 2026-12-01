@@ -9,6 +9,7 @@ from uuid import uuid4
 from workflow_runtime.canonical import canonical_hash
 
 from .adapters import ROLES, ConsensusEvaluator, LocalAgentGateway, RequirementGateway
+from .contract_consistency import find_issues, repair
 from .errors import AgentExecutionError, InvalidTransition, WorkflowError
 from .prd import current_prd_revision, prd_snapshot
 from .store import BlackboardStore
@@ -282,6 +283,15 @@ class DiscussionController:
                 **refinement,
                 "r1_sha256": current["baseline"]["r1_sha256"],
             }
+            # 确定性一致性修复：机械问题（未登记错误码、状态码不一致）就地闭合，
+            # 不依赖模型再生成，避免细化→复审反复震荡。语义结论仍由四角色评审给出。
+            contract = candidate_refinement.get("contract")
+            if isinstance(contract, dict):
+                issues = find_issues(contract)
+                if issues:
+                    fixed, count = repair(contract)
+                    if count:
+                        candidate_refinement["contract"] = fixed
             previous = board.get("design_refinement")
             board["design_refinement"] = candidate_refinement
             try:
