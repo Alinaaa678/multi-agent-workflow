@@ -408,9 +408,9 @@ runner 模式由 B04 `ModelFileRunner` 生成文件，产物写入运行工作�
 | **C2** | 讨论产出 | 有多智能体讨论 + `phase1_source` | ✅ 活动报名、教材交换 |
 | **C3** | 端到端完整 | C2 + 真实执行 + 可运行网页 + 浏览器核心交互实测 | ✅ 活动报名 |
 
-校园二手教材交换平台 C2 证据已于 2026-12-01 更新：真实 DeepSeek 运行 `RUN-71011FF33D`，R1 `R1-9a279b38511a` 经四角色确认；最新细化基线为 `BL-RUN-71011FF33D-r5`，父基线为 `BL-RUN-71011FF33D-r4`，内容哈希为 `85d2b39e3b398ac7380eca5567fad299fa02b2fd9be6f70a9b0ad5625da556f4`。消息 `MSG-1D08B39D2168`、`MSG-40E8B82AAEE7` 分别在 INTAKE、DIVERGE 边界消费。规格与完整过程证据保存在 `b01-spec-planner/docs/fixtures/campus-textbook-exchange.spec.json` 和 `campus-textbook-exchange.evidence.json`。真实细化已补齐接口、错误码、操作级字段边界、响应信封、数据模型和非功能约束，结构评审通过；四角色语义签核仍为 `PENDING_AGENT_REVIEW`，详情接口引用、鉴权限流、授权唯一数据源、共享枚举和审计范围等风险保留在证据中。r2—r4 的 Pending 历史不改写；r6 修订因 DeepSeek 余额不足中断，未生成新基线。
+校园二手教材交换平台 C2 证据已于 2026-12-01 更新：真实 DeepSeek 运行 `RUN-71011FF33D`，R1 `R1-9a279b38511a` 经四角色确认；最新可复核细化基线为 `BL-RUN-71011FF33D-r6`，父基线为 `BL-RUN-71011FF33D-r5`，内容哈希为 `fbe3ef91b386266aa8f8b1ca5060e3820417548dcf071da1f716e7bdf3d58c15`。消息 `MSG-1D08B39D2168`、`MSG-40E8B82AAEE7` 分别在 INTAKE、DIVERGE 边界消费。规格与完整过程证据保存在 `b01-spec-planner/docs/fixtures/campus-textbook-exchange.spec.json` 和 `campus-textbook-exchange.evidence.json`。真实细化已补齐接口、错误码、操作级字段边界、响应信封、数据模型和非功能约束，结构评审通过；四角色语义签核仍为 `PENDING_AGENT_REVIEW`，详情接口引用、鉴权限流、跨操作错误码、授权语义、共享审计枚举和未实测占位值等风险保留在证据中。r2—r6 的 Pending 历史不改写；早期余额不足及 r7 的 503、实体恢复、输出截断和跨批错误码冲突等失败均记录在验收报告中，r7 未生成新基线。
 
-r5 规格的 mock 阶段二计划为 `PLAN-project-730252bd-v1.0`，运行 `TASK-RUN-96612DCC`，41/41 任务成功、321 个事件回放一致，DAG 为 41 节点 / 397 边。这只证明 r5 可被下游消费，不构成 C3，也不代表语义风险已经关闭。
+r6 规格的 mock 阶段二计划为 `PLAN-project-730252bd-v1.0`，运行 `TASK-RUN-94710369`，44/44 任务成功、345 个事件回放一致，DAG 为 44 节点 / 442 边。这只证明 r6 可被下游消费，不构成 C3，也不代表语义风险已经关闭。
 
 校园活动案例已由真实 runner `TASK-RUN-C3-20261130151957` 达成 C3：23/23 任务成功、182 个事件、24 次模型调用、回放一致，R1—R7 核心交互实测通过。首次验收发现的未登录越权通过明确登记的 runner 后集成补丁修复；原始与补丁后网页哈希分别保存。该结论仅覆盖本地单页核心交互，不代表真实 SSO、持久化或性能通过。
 

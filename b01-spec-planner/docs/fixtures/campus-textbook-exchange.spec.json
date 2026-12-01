@@ -107,12 +107,13 @@
       ],
       "contract_refs": [
         "OP-R1-ME",
-        "OP-R1-SESSION-REVOKE"
+        "OP-R1-SESSION-REVOKE",
+        "OP-R1-PAGE-GUARD"
       ],
       "test_refs": [
         "TC-R1-ACCEPTANCE"
       ],
-      "rule": "实现并验证 校内实名用户通过统一登录进入平台，平台仅保存内部用户标识与实名认证状态，不保存或展示学号明文。；接口行为引用 OP-R1-ME, OP-R1-SESSION-REVOKE，边界与错误响应以 contract 为准。"
+      "rule": "实现并验证 校内实名用户通过统一登录进入平台，平台仅保存内部用户标识与实名认证状态，不保存或展示学号明文。；接口行为引用 OP-R1-ME, OP-R1-SESSION-REVOKE, OP-R1-PAGE-GUARD，边界与错误响应以 contract 为准。"
     },
     {
       "design_id": "DS-R2",
@@ -137,12 +138,13 @@
       ],
       "contract_refs": [
         "OP-R3-LIST",
-        "OP-R3-LIST-AUTH-DENIED"
+        "OP-R3-LIST-AUTH-DENIED",
+        "OP-R3-LIST-RATE-LIMITED"
       ],
       "test_refs": [
         "TC-R3-ACCEPTANCE"
       ],
-      "rule": "实现并验证 用户可在移动端列表页按书名、ISBN、成色筛选教材，公开列表仅展示脱敏字段与校区级模糊位置。；接口行为引用 OP-R3-LIST, OP-R3-LIST-AUTH-DENIED，边界与错误响应以 contract 为准。"
+      "rule": "实现并验证 用户可在移动端列表页按书名、ISBN、成色筛选教材，公开列表仅展示脱敏字段与校区级模糊位置。；接口行为引用 OP-R3-LIST, OP-R3-LIST-AUTH-DENIED, OP-R3-LIST-RATE-LIMITED，边界与错误响应以 contract 为准。"
     },
     {
       "design_id": "DS-R4",
@@ -208,12 +210,13 @@
         "OP-R7-ARCH",
         "OP-R7-HEALTH",
         "OP-R7-EVIDENCE",
-        "OP-R7-EVIDENCE-GET"
+        "OP-R7-EVIDENCE-GET",
+        "OP-R7-EVIDENCE-LIST"
       ],
       "test_refs": [
         "TC-R7-ACCEPTANCE"
       ],
-      "rule": "实现并验证 平台以单体轻量架构交付，复用统一登录与托管数据库、对象存储，首期支撑千级用户且成本可控。；接口行为引用 OP-R7-ARCH, OP-R7-HEALTH, OP-R7-EVIDENCE, OP-R7-EVIDENCE-GET，边界与错误响应以 contract 为准。"
+      "rule": "实现并验证 平台以单体轻量架构交付，复用统一登录与托管数据库、对象存储，首期支撑千级用户且成本可控。；接口行为引用 OP-R7-ARCH, OP-R7-HEALTH, OP-R7-EVIDENCE, OP-R7-EVIDENCE-GET, OP-R7-EVIDENCE-LIST，边界与错误响应以 contract 为准。"
     }
   ],
   "contract": {
@@ -317,6 +320,47 @@
         ],
         "status": 200,
         "data": "object|null"
+      },
+      {
+        "op_id": "OP-R1-PAGE-GUARD",
+        "name": "教材页面未登录重定向统一登录",
+        "method": "GET",
+        "path": "/textbooks/{textbook_id}",
+        "authenticated": false,
+        "req_refs": [
+          "R1"
+        ],
+        "request_fields": [
+          {
+            "name": "textbook_id",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 64
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R1-PAGE-GUARD.request.textbook_id"
+          }
+        ],
+        "response_fields": [
+          {
+            "name": "redirect_location",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 2048
+            },
+            "source": "requirement"
+          }
+        ],
+        "required": [
+          "textbook_id"
+        ],
+        "status": 302,
+        "data": "object|null",
+        "semantics": "页面导航操作，非 API 响应信封：无有效会话时返回 302 且 Location 指向统一登录；有会话时 302 至前端教材详情路由。API 层未登录仍返回 401 AUTH_REQUIRED，两者边界：/textbooks/* 为页面导航，/api/* 为接口。"
       },
       {
         "op_id": "OP-R2",
@@ -464,9 +508,7 @@
             "required": true,
             "bounds": {
               "enum": [
-                "published",
-                "blocked",
-                "completed"
+                "published"
               ]
             },
             "source": "requirement"
@@ -477,8 +519,7 @@
             "required": true,
             "bounds": {
               "enum": [
-                "passed",
-                "rejected"
+                "passed"
               ]
             },
             "source": "requirement"
@@ -723,7 +764,8 @@
             "bounds": {
               "min_length": 10,
               "max_length": 17,
-              "pattern": "^[0-9Xx-]+$"
+              "pattern": "^[0-9Xx-]+$",
+              "normalization": "strip_hyphens_uppercase_x"
             },
             "source": "requirement",
             "bound_ref": "OP-R3-LIST.request.isbn"
@@ -879,7 +921,14 @@
         ],
         "required": [],
         "status": 200,
-        "data": "object|null"
+        "data": "object",
+        "semantics": {
+          "auth": "统一登录会话校验：无 token→401 AUTH_REQUIRED；token_hash 不存在→401 AUTH_TICKET_INVALID；revoked=true 或 expires_at<=now→401 AUTH_SESSION_REVOKED；account_status=suspended→403 ACCOUNT_SUSPENDED；account_status=banned→403 ACCOUNT_BANNED；realname_status=unverified→403 REALNAME_REQUIRED。页面级 /textbooks/* 未登录由 OP-R1-PAGE-GUARD 返回 302 至统一登录，API 级返回 401，二者边界以本字段为准。",
+          "filter": "仅返回 Textbook.status=published；isbn 先按 normalization 规范化后精确匹配；title 为包含匹配；condition 精确匹配；多条件 AND。",
+          "projection": "响应字段白名单仅 items[].textbook_id/title/isbn/condition/campus_name/cover_image_url 与分页字段；不返回 owner_uid、contact_type、contact_value、contact_value_masked、description、image_urls、楼栋/宿舍号、手机号、学号。campus_name 为唯一位置字段。",
+          "rate_limit": "用户维度 60 次/分钟/用户，超限 429 TEXTBOOK_LIST_RATE_LIMITED_USER；IP 维度 300 次/分钟/IP，超限 429 TEXTBOOK_LIST_RATE_LIMITED_IP；限流判定先于业务查询，命中后写 AuditLog(action=textbook_list_rate_limited,result=rate_limited,target_type=textbook_list)。",
+          "audit": "成功查询写 AuditLog(action=textbook_list_view,result=success,target_type=textbook_list,actor_id=当前 internal_uid,created_at=now)；鉴权拒绝写 action=textbook_list_denied,result=denied；限流写 action=textbook_list_rate_limited,result=rate_limited。request_fingerprint 仅含筛选条件摘要，不含联系方式明文。"
+        }
       },
       {
         "op_id": "OP-R3-LIST-AUTH-DENIED",
@@ -909,7 +958,8 @@
             "bounds": {
               "min_length": 10,
               "max_length": 17,
-              "pattern": "^[0-9Xx-]+$"
+              "pattern": "^[0-9Xx-]+$",
+              "normalization": "strip_hyphens_uppercase_x"
             },
             "source": "requirement",
             "bound_ref": "OP-R3-LIST-AUTH-DENIED.request.isbn"
@@ -962,9 +1012,7 @@
               "enum": [
                 "AUTH_REQUIRED",
                 "AUTH_TICKET_INVALID",
-                "AUTH_SESSION_REVOKED",
-                "TEXTBOOK_LIST_RATE_LIMITED_USER",
-                "TEXTBOOK_LIST_RATE_LIMITED_IP"
+                "AUTH_SESSION_REVOKED"
               ]
             },
             "source": "design"
@@ -982,7 +1030,128 @@
         ],
         "required": [],
         "status": 401,
-        "data": "null"
+        "data": "null",
+        "semantics": {
+          "scope": "仅覆盖鉴权失败分支，状态码固定 401；限流分支不在本操作，见 OP-R3-LIST-RATE-LIMITED（429）。",
+          "mapping": "无 token→AUTH_REQUIRED；token_hash 不存在→AUTH_TICKET_INVALID；revoked=true 或 expires_at<=now→AUTH_SESSION_REVOKED。",
+          "audit": "每次拒绝写 AuditLog(action=textbook_list_denied,result=denied,target_type=textbook_list,actor_id 为空,session_id 为空或引用已定位会话,created_at=now)。"
+        }
+      },
+      {
+        "op_id": "OP-R3-LIST-RATE-LIMITED",
+        "name": "listTextbooksRateLimited",
+        "method": "GET",
+        "path": "/api/textbooks",
+        "authenticated": true,
+        "req_refs": [
+          "R3"
+        ],
+        "request_fields": [
+          {
+            "name": "title",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 120
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R3-LIST-RATE-LIMITED.request.title"
+          },
+          {
+            "name": "isbn",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "min_length": 10,
+              "max_length": 17,
+              "pattern": "^[0-9Xx-]+$",
+              "normalization": "strip_hyphens_uppercase_x"
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R3-LIST-RATE-LIMITED.request.isbn"
+          },
+          {
+            "name": "condition",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "enum": [
+                "new",
+                "like_new",
+                "good",
+                "fair",
+                "poor"
+              ]
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R3-LIST-RATE-LIMITED.request.condition"
+          },
+          {
+            "name": "page",
+            "type": "integer",
+            "required": false,
+            "bounds": {
+              "min": 1,
+              "max": 10000
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R3-LIST-RATE-LIMITED.request.page"
+          },
+          {
+            "name": "page_size",
+            "type": "integer",
+            "required": false,
+            "bounds": {
+              "min": 1,
+              "max": 50
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R3-LIST-RATE-LIMITED.request.page_size"
+          }
+        ],
+        "response_fields": [
+          {
+            "name": "error.code",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "enum": [
+                "TEXTBOOK_LIST_RATE_LIMITED_USER",
+                "TEXTBOOK_LIST_RATE_LIMITED_IP"
+              ]
+            },
+            "source": "design"
+          },
+          {
+            "name": "error.message",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "min_length": 1,
+              "max_length": 200
+            },
+            "source": "design"
+          },
+          {
+            "name": "meta.retry_after_seconds",
+            "type": "integer",
+            "required": true,
+            "bounds": {
+              "min": 1,
+              "max": 3600
+            },
+            "source": "design"
+          }
+        ],
+        "required": [],
+        "status": 429,
+        "data": "null",
+        "semantics": {
+          "scope": "仅覆盖限流分支，状态码固定 429；鉴权失败分支见 OP-R3-LIST-AUTH-DENIED（401）。",
+          "mapping": "用户维度超限→TEXTBOOK_LIST_RATE_LIMITED_USER；IP 维度超限→TEXTBOOK_LIST_RATE_LIMITED_IP；两维度同时命中时以用户维度优先返回。",
+          "audit": "每次限流写 AuditLog(action=textbook_list_rate_limited,result=rate_limited,target_type=textbook_list,actor_id=当前 internal_uid 或空,created_at=now)。"
+        }
       },
       {
         "op_id": "OP-R4-SEND",
@@ -1053,7 +1222,15 @@
           "content"
         ],
         "status": 201,
-        "data": "object|null"
+        "data": "object|null",
+        "semantics": {
+          "auth": "需有效会话；无 token→401 AUTH_REQUIRED；token_hash 不存在→401 AUTH_TICKET_INVALID；revoked/过期→401 AUTH_SESSION_REVOKED；realname_status!=verified→403 REALNAME_REQUIRED；account_status=suspended→403 ACCOUNT_SUSPENDED；banned→403 ACCOUNT_BANNED。",
+          "preconditions": "Textbook 存在且 status=published；status=blocked→410 TEXTBOOK_BLOCKED；status=completed→409 CONVERSATION_STATE_INVALID；不存在→404 TEXTBOOK_NOT_FOUND；发送者不得为 owner_uid，否则 403 CONVERSATION_FORBIDDEN。",
+          "conversation": "同一 textbook_id+initiator_id 复用既有 Conversation（唯一索引），否则创建新会话；publisher_id 取 Textbook.owner_uid。",
+          "sensitive": "content 落库前经 SensitiveTextCheck(subject_type=message, field_name=content) 检测；命中 phone/student_id/dorm_room→422 MESSAGE_SENSITIVE_CONTENT，Message 不落库，SensitiveTextCheck 写 result=rejected 并记录 matched_types。",
+          "rate_limit": "单用户 60s 内超过 60 次→429 MESSAGE_RATE_LIMITED，写 AuditLog(action=message_send,result=rate_limited)。",
+          "audit": "成功写 AuditLog(action=message_send,target_type=message,target_id=message_id,result=success)；request_fingerprint 仅含 textbook_id 与 content 长度，不含 content 明文。"
+        }
       },
       {
         "op_id": "OP-R4-CONVERSATIONS",
@@ -1189,7 +1366,13 @@
         ],
         "required": [],
         "status": 200,
-        "data": "object|null"
+        "data": "object|null",
+        "semantics": {
+          "auth": "同 OP-R4-SEND 鉴权映射。",
+          "filter": "仅返回 internal_uid 为 initiator_id 或 publisher_id 的会话，按 last_message_at desc 排序；响应不含 contact_value/contact_type 字段。",
+          "rate_limit": "单用户 60s 内超过 120 次→429 CONVERSATION_LIST_RATE_LIMITED，写 AuditLog(action=conversation_list_view,result=rate_limited)。",
+          "audit": "成功写 AuditLog(action=conversation_list_view,target_type=conversation,result=success)。"
+        }
       },
       {
         "op_id": "OP-R4-MESSAGES",
@@ -1318,7 +1501,13 @@
           "conversation_id"
         ],
         "status": 200,
-        "data": "object|null"
+        "data": "object|null",
+        "semantics": {
+          "auth": "同 OP-R4-SEND 鉴权映射。",
+          "authorization": "仅会话参与方（initiator_id 或 publisher_id）可读；会话不存在→404 CONVERSATION_NOT_FOUND；非参与方→403 CONVERSATION_FORBIDDEN。",
+          "rate_limit": "单用户 60s 内超过 120 次→429 MESSAGE_LIST_RATE_LIMITED，写 AuditLog(action=message_list_view,result=rate_limited)。",
+          "audit": "成功写 AuditLog(action=message_list_view,target_type=conversation,target_id=conversation_id,result=success)。"
+        }
       },
       {
         "op_id": "OP-R4-GRANT",
@@ -1351,30 +1540,6 @@
             },
             "source": "requirement",
             "bound_ref": "OP-R4-GRANT.request.grantee_id"
-          },
-          {
-            "name": "contact_type",
-            "type": "string",
-            "required": true,
-            "bounds": {
-              "enum": [
-                "phone",
-                "wechat"
-              ]
-            },
-            "source": "requirement",
-            "bound_ref": "OP-R4-GRANT.request.contact_type"
-          },
-          {
-            "name": "contact_value",
-            "type": "string",
-            "required": true,
-            "bounds": {
-              "min_length": 1,
-              "max_length": 128
-            },
-            "source": "requirement",
-            "bound_ref": "OP-R4-GRANT.request.contact_value"
           },
           {
             "name": "expires_at",
@@ -1424,12 +1589,21 @@
         "required": [
           "textbook_id",
           "grantee_id",
-          "contact_type",
-          "contact_value",
           "expires_at"
         ],
         "status": 201,
-        "data": "object|null"
+        "data": "object|null",
+        "semantics": {
+          "auth": "同 OP-R4-SEND 鉴权映射。",
+          "authorization": "调用者必须等于 Textbook.owner_uid，否则 403 CONTACT_GRANT_FORBIDDEN；grantee_id 必须存在且 realname_status=verified 且 account_status=active，否则 404 USER_NOT_FOUND / 403 REALNAME_REQUIRED；grantee_id 不得等于 grantor_id，否则 403 CONTACT_GRANT_SELF_FORBIDDEN。",
+          "contact_source": "联系方式唯一权威来源为 Textbook.contact_type/contact_value；本接口不接收 contact_value，ContactGrant 通过 textbook_id 关联读取，禁止双写。",
+          "preconditions": "Textbook 不存在→404 TEXTBOOK_NOT_FOUND；status=blocked→410 TEXTBOOK_BLOCKED；status=completed→409 CONTACT_GRANT_STATE_INVALID；contact_visibility=private→403 CONTACT_GRANT_FORBIDDEN（private 不扩大可见范围）。",
+          "expiry": "expires_at 必须晚于当前时间且不超过 7 天，否则 400 CONTACT_GRANT_EXPIRES_INVALID。",
+          "state": "同一 textbook_id+grantee_id 仅允许一条 active 授权；已存在 active 且未过期→409 CONTACT_GRANT_STATE_INVALID（不覆盖，需先撤回）；已存在 revoked/expired→新建记录。",
+          "sensitive": "Textbook.contact_value 落库前已由 R2 检测；本接口不新增联系方式明文，仅写 grant 元数据。",
+          "rate_limit": "单用户 60s 内超过 10 次→429 CONTACT_GRANT_RATE_LIMITED，写 AuditLog(action=contact_grant_create,result=rate_limited)。",
+          "audit": "成功写 AuditLog(action=contact_grant_create,target_type=contact_grant,target_id=grant_id,result=success)；request_fingerprint 不含 contact_value。"
+        }
       },
       {
         "op_id": "OP-R4-REVOKE",
@@ -1503,7 +1677,14 @@
           "grant_id"
         ],
         "status": 200,
-        "data": "object|null"
+        "data": "object|null",
+        "semantics": {
+          "auth": "同 OP-R4-SEND 鉴权映射。",
+          "authorization": "调用者必须等于 ContactGrant.grantor_id，否则 403 CONTACT_GRANT_FORBIDDEN；grant 不存在或 textbook_id 不匹配→404 CONTACT_GRANT_NOT_FOUND。",
+          "state": "仅 status=active 可撤回；status=revoked→409 CONTACT_GRANT_STATE_INVALID；status=expired→410 CONTACT_GRANT_EXPIRED。撤回后 status=revoked、revoked_at=now，OP-R4-CONTACT 立即返回 visible=false。",
+          "rate_limit": "单用户 60s 内超过 30 次→429 CONTACT_GRANT_REVOKE_RATE_LIMITED，写 AuditLog(action=contact_grant_revoke,result=rate_limited)。",
+          "audit": "成功写 AuditLog(action=contact_grant_revoke,target_type=contact_grant,target_id=grant_id,result=success)。"
+        }
       },
       {
         "op_id": "OP-R4-CONTACT",
@@ -1553,7 +1734,7 @@
             "required": false,
             "bounds": {
               "min_length": 1,
-              "max_length": 128
+              "max_length": 64
             },
             "source": "requirement"
           },
@@ -1571,7 +1752,16 @@
           "textbook_id"
         ],
         "status": 200,
-        "data": "object|null"
+        "data": "object|null",
+        "semantics": {
+          "auth": "同 OP-R4-SEND 鉴权映射。",
+          "visibility_rule": "唯一权威判定：visible=true 当且仅当 (a) 调用者=Textbook.owner_uid，或 (b) 存在 ContactGrant(textbook_id, grantee_id=调用者, status=active, expires_at>now) 且 Textbook.status=published。其余情况 visible=false 且不返回 contact_type/contact_value/expires_at。",
+          "default_hidden": "教材详情页默认不展示任何联系方式；本接口是唯一联系方式读取入口，OP-R4-CONVERSATIONS/OP-R4-MESSAGES 响应不含 contact_value。",
+          "expiry": "读取时若 ContactGrant.status=active 且 expires_at<=now，视为 expired 并返回 visible=false（惰性迁移 status=expired）。",
+          "errors": "Textbook 不存在→404 TEXTBOOK_NOT_FOUND；status=blocked→410 TEXTBOOK_BLOCKED；未实名→403 REALNAME_REQUIRED。",
+          "rate_limit": "单用户 60s 内超过 120 次→429 CONTACT_VIEW_RATE_LIMITED，写 AuditLog(action=contact_view,result=rate_limited)。",
+          "audit": "每次调用写 AuditLog(action=contact_view,target_type=textbook,target_id=textbook_id,result=success|denied)；request_fingerprint 不含 contact_value。"
+        }
       },
       {
         "op_id": "OP-R5-REPORT",
@@ -1698,11 +1888,11 @@
         "status": 201,
         "data": "object",
         "semantics": {
-          "auth": "需登录会话（Session.token_hash 校验通过且未 revoked、未过期）；否则 AUTH_REQUIRED/AUTH_TICKET_INVALID/AUTH_SESSION_REVOKED；账号 suspended/banned 返回 ACCOUNT_SUSPENDED/ACCOUNT_BANNED",
-          "preconditions": "textbook_id 必须存在且 Textbook.status=published；对自身教材举报返回 REPORT_SELF_FORBIDDEN；对 blocked/completed 教材举报返回 TEXTBOOK_NOT_FOUND（不暴露治理态）",
-          "dedup": "REPORT_DUPLICATE 判定键=(reporter_id, textbook_id, reason) 且 status=pending；命中返回 409 REPORT_DUPLICATE",
-          "privacy": "detail 落库前经 SensitiveTextCheck(subject_type=report, field_name=detail) 检测 phone/student_id/dorm_room；命中则拒绝写入并返回 422 REPORT_DETAIL_INVALID，禁止明文落库",
-          "audit": "同事务写 AuditLog(action=report_submit, object_type=report, object_id=report_id, operator_id=reporter_id, reason=reason, result=success)；限流拒绝写 result=rate_limited",
+          "auth": "需登录会话（Session.token_hash 校验通过且 revoked=false、expires_at>now）；否则 AUTH_REQUIRED/AUTH_TICKET_INVALID/AUTH_SESSION_REVOKED；账号 suspended/banned 返回 ACCOUNT_SUSPENDED/ACCOUNT_BANNED",
+          "preconditions": "textbook_id 必须存在且 Textbook.status=published；对自身教材举报返回 403 REPORT_SELF_FORBIDDEN；对 blocked/completed 教材举报返回 404 TEXTBOOK_NOT_FOUND（不暴露治理态）",
+          "dedup": "REPORT_DUPLICATE 判定键=(reporter_id,textbook_id,reason) 且 status=pending；命中返回 409 REPORT_DUPLICATE",
+          "privacy": "detail 落库前经 SensitiveTextCheck(subject_type=report,field_name=detail) 检测 phone/student_id/dorm_room；命中则拒绝写入并返回 422 REPORT_DETAIL_INVALID，禁止明文落库；SensitiveTextCheck.subject_type 枚举已扩展含 report",
+          "audit": "同事务写 AuditLog(action=report_submit,object_type=report,object_id=report_id,operator_id=reporter_id,reason=reason,result=success)；限流拒绝写 result=rate_limited；鉴权拒绝写 result=denied",
           "rate_limit": "每用户 10 次/分钟，超限 429 REPORT_RATE_LIMITED",
           "errors": [
             "AUTH_REQUIRED",
@@ -1889,9 +2079,9 @@
         "data": "object",
         "semantics": {
           "auth": "仅 role=admin 可调用；非管理员 403 ADMIN_FORBIDDEN；未登录 401 AUTH_REQUIRED",
-          "privacy": "响应不回显举报人完整 internal_uid 与联系方式，仅返回 reporter_id_masked（如 uid 前 4 位+***）；detail 不回显",
+          "privacy": "响应不回显举报人完整 internal_uid 与联系方式，仅返回 reporter_id_masked（internal_uid 前 4 位+***）；detail 不回显",
           "filter": "status/textbook_id 为可选精确筛选；分页 page 默认 1，page_size 默认 20",
-          "audit": "查询本身不写治理审计；越权拒绝写 AuditLog(action=report_resolve 不适用，使用 result=denied 的 report_submit 不适用；越权不产生治理副作用）",
+          "audit": "越权拒绝写 AuditLog(action=report_view_denied,object_type=report,object_id=null,operator_id=当前会话 internal_uid,result=denied)；成功查询写 AuditLog(action=report_view,object_type=report,object_id=null,operator_id=admin,result=success)；查询本身不改变 Report.status",
           "errors": [
             "AUTH_REQUIRED",
             "AUTH_TICKET_INVALID",
@@ -1994,11 +2184,11 @@
         "data": "object",
         "semantics": {
           "auth": "仅 role=admin；非管理员 403 ADMIN_FORBIDDEN",
-          "state_machine": "Textbook.status 唯一权威来源；允许 published→blocked 与 completed→blocked（blocked 优先于 completed）；已 blocked 再次下架返回 409 TAKEDOWN_STATE_INVALID 且不新增审计（幂等拒绝）",
+          "state_machine": "Textbook.status 为唯一权威状态源；允许 published→blocked 与 completed→blocked（blocked 优先于 completed）；已 blocked 再次下架返回 409 TAKEDOWN_STATE_INVALID 且不新增审计（幂等拒绝）；TextbookGovernanceState.status 仅为镜像，读取以 Textbook.status 为准，禁止双写分叉",
           "reason": "reason 落库前敏感信息检测，命中 phone/student_id/dorm_room 返回 400 TAKEDOWN_REASON_INVALID",
           "report_link": "report_id 可选；若提供则必须存在且 textbook_id 一致，否则 404 REPORT_NOT_FOUND；同事务将对应 Report.status 置 resolved 并写 report_resolve 审计",
-          "audit": "同事务写且仅写一条 AuditLog(action=takedown, object_type=textbook, object_id=textbook_id, operator_id=admin, reason=reason, result=success)；并回填 TextbookGovernanceState.takedown_audit_log_id",
-          "visibility": "blocked 后教材不出现在 OP-R3-LIST 与详情；禁止 OP-R4-SEND 与 OP-R4-GRANT（返回 TEXTBOOK_NOT_FOUND）",
+          "audit": "同事务写且仅写一条 AuditLog(action=takedown,object_type=textbook,object_id=textbook_id,operator_id=admin,reason=reason,result=success)；并回填 TextbookGovernanceState.takedown_audit_log_id",
+          "visibility": "blocked 后教材不出现在 OP-R3-LIST 与 OP-R3-DETAIL；禁止 OP-R4-SEND 与 OP-R4-GRANT（返回 TEXTBOOK_NOT_FOUND）",
           "errors": [
             "AUTH_REQUIRED",
             "AUTH_TICKET_INVALID",
@@ -2135,9 +2325,9 @@
         "data": "object",
         "semantics": {
           "auth": "仅 role=admin；非管理员 403 ADMIN_FORBIDDEN",
-          "state_machine": "User.account_status 唯一权威来源；warn 不改变状态；suspend: active→suspended；ban: active|suspended→banned；banned 不可逆；对 banned 用户再处置返回 409 ACCOUNT_ACTION_STATE_INVALID；对 suspended 用户 suspend 返回 409 ACCOUNT_ACTION_STATE_INVALID",
-          "reason": "reason 落库前敏感信息检测，命中返回 400 ACCOUNT_ACTION_INVALID",
-          "audit": "同事务写且仅写一条 AuditLog(action=warn|suspend|ban, object_type=user, object_id=user_id, operator_id=admin, reason=reason, result=success)；AccountAction.audit_log_id 回填",
+          "state_machine": "User.account_status 为唯一权威状态源；warn 不改变状态；suspend: active→suspended；ban: active|suspended→banned；banned 不可逆；对 banned 用户再处置返回 409 ACCOUNT_ACTION_STATE_INVALID；对 suspended 用户 suspend 返回 409 ACCOUNT_ACTION_STATE_INVALID",
+          "reason": "reason 落库前敏感信息检测，命中 phone/student_id/dorm_room 返回 400 ACCOUNT_ACTION_INVALID",
+          "audit": "同事务写且仅写一条 AuditLog(action=warn|suspend|ban,object_type=user,object_id=user_id,operator_id=admin,reason=reason,result=success)；AccountAction.audit_log_id 回填",
           "errors": [
             "AUTH_REQUIRED",
             "AUTH_TICKET_INVALID",
@@ -2202,6 +2392,8 @@
             "bounds": {
               "enum": [
                 "report_submit",
+                "report_view",
+                "report_view_denied",
                 "report_resolve",
                 "report_reject",
                 "takedown",
@@ -2293,6 +2485,8 @@
             "bounds": {
               "enum": [
                 "report_submit",
+                "report_view",
+                "report_view_denied",
                 "report_resolve",
                 "report_reject",
                 "takedown",
@@ -2382,6 +2576,7 @@
           "auth": "仅 role=admin；非管理员 403 ADMIN_FORBIDDEN",
           "filter": "object_type/object_id/operator_id/action 精确筛选；from/to 为 operated_at 闭区间；from>to 返回 400 AUDIT_LOG_RANGE_INVALID",
           "privacy": "响应不回显举报人联系方式与举报 detail；reason 为治理原因，已脱敏",
+          "audit": "本查询为只读，不写治理审计；越权拒绝写 AuditLog(action=audit_log_view_denied,object_type=null,object_id=null,operator_id=当前会话 internal_uid,result=denied)",
           "errors": [
             "AUTH_REQUIRED",
             "AUTH_TICKET_INVALID",
@@ -2489,9 +2684,9 @@
         "data": "object",
         "semantics": {
           "auth": "仅 role=admin；非管理员 403 ADMIN_FORBIDDEN",
-          "state_machine": "Report.status 唯一权威来源；仅 pending→resolved|rejected 单向；对非 pending 举报处置返回 409 REPORT_STATE_INVALID",
-          "reason": "reason 落库前敏感信息检测，命中返回 400 REPORT_DETAIL_INVALID",
-          "audit": "同事务写且仅写一条 AuditLog(action=report_resolve|report_reject, object_type=report, object_id=report_id, operator_id=admin, reason=reason, result=success)",
+          "state_machine": "Report.status 为唯一权威状态源；仅 pending→resolved|rejected 单向；对非 pending 举报处置返回 409 REPORT_STATE_INVALID",
+          "reason": "reason 落库前敏感信息检测，命中 phone/student_id/dorm_room 返回 400 REPORT_DETAIL_INVALID",
+          "audit": "同事务写且仅写一条 AuditLog(action=report_resolve|report_reject,object_type=report,object_id=report_id,operator_id=admin,reason=reason,result=success)",
           "errors": [
             "AUTH_REQUIRED",
             "AUTH_TICKET_INVALID",
@@ -2596,7 +2791,21 @@
             "bounds": {
               "item_type": "string",
               "item_min_length": 1,
-              "item_max_length": 64
+              "item_max_length": 64,
+              "max_items": 2
+            },
+            "source": "requirement"
+          },
+          {
+            "name": "textbook_status",
+            "type": "string",
+            "required": true,
+            "bounds": {
+              "enum": [
+                "published",
+                "blocked",
+                "completed"
+              ]
             },
             "source": "requirement"
           },
@@ -2625,7 +2834,14 @@
           "counterpart_id"
         ],
         "status": 201,
-        "data": "object"
+        "data": "object",
+        "semantics": {
+          "auth": "需有效会话；无 token→401 AUTH_REQUIRED；token_hash 不存在→401 AUTH_TICKET_INVALID；revoked/过期→401 AUTH_SESSION_REVOKED；realname_status!=verified→403 REALNAME_REQUIRED；account_status=suspended→403 ACCOUNT_SUSPENDED；banned→403 ACCOUNT_BANNED",
+          "validation": "textbook_id 不存在→404 TEXTBOOK_NOT_FOUND；Textbook.status=blocked→410 TEXTBOOK_BLOCKED；counterpart_id 不存在→404 USER_NOT_FOUND；counterpart_id!=Textbook.owner_uid 或 counterpart_id==initiator_id→400 MATCH_COUNTERPART_INVALID；counterpart_id==initiator_id 时优先返回 403 MATCH_SELF_FORBIDDEN",
+          "state": "创建即 status=pending_counterpart，completed_by=[]；唯一键 (textbook_id,initiator_id,counterpart_id) 命中→409 MATCH_DUPLICATE；限流每用户 10 次/分钟→429 MATCH_RATE_LIMITED",
+          "audit": "成功写 AuditLog(action=match_create,target_type=match,target_id=match_id,actor_id=initiator_id,result=success)；鉴权拒绝 result=denied；限流 result=rate_limited；request_fingerprint 仅含 textbook_id/counterpart_id 摘要，不含联系方式",
+          "privacy": "响应不含任何联系方式明文；disclaimer 为平台不承担交易担保责任固定文案"
+        }
       },
       {
         "op_id": "OP-R6-COMPLETE",
@@ -2689,7 +2905,8 @@
             "bounds": {
               "item_type": "string",
               "item_min_length": 1,
-              "item_max_length": 64
+              "item_max_length": 64,
+              "max_items": 2
             },
             "source": "requirement"
           },
@@ -2721,7 +2938,16 @@
           "match_id"
         ],
         "status": 200,
-        "data": "object"
+        "data": "object",
+        "semantics": {
+          "auth": "同 OP-R6-MATCH-CREATE 鉴权链；match_id 不存在→404 MATCH_NOT_FOUND；调用者既非 initiator_id 也非 counterpart_id→403 MATCH_FORBIDDEN",
+          "state_machine": "唯一权威状态源 Match.status：pending_counterpart→completed 单向；completed_by 为去重集合，仅允许 initiator_id/counterpart_id；单方点击后 completed_by 长度=1 且 status=pending_counterpart（待对方确认）；双方均在集合内时 status=completed 且同事务将 Textbook.status 由 published 置 completed；completed 后再次点击为幂等成功（200，不重复追加、不新增审计）",
+          "blocked": "Textbook.status=blocked→410 TEXTBOOK_BLOCKED，不修改 Match 与 Textbook 状态",
+          "conflict": "completed_by 出现非参与方 id 或 Match 数据不一致→409 MATCH_STATE_INVALID",
+          "rate_limit": "每用户 20 次/分钟→429 MATCH_RATE_LIMITED",
+          "audit": "首次成功写入 completed_by 时写 AuditLog(action=match_complete,target_type=match,target_id=match_id,actor_id=调用者,result=success)；幂等重复点击不新增审计；鉴权拒绝 result=denied；限流 result=rate_limited",
+          "privacy": "响应不含联系方式明文；disclaimer 在完成提示中必返"
+        }
       },
       {
         "op_id": "OP-R6-MATCH",
@@ -2805,7 +3031,8 @@
             "bounds": {
               "item_type": "string",
               "item_min_length": 1,
-              "item_max_length": 64
+              "item_max_length": 64,
+              "max_items": 2
             },
             "source": "requirement"
           },
@@ -2837,7 +3064,14 @@
           "match_id"
         ],
         "status": 200,
-        "data": "object"
+        "data": "object",
+        "semantics": {
+          "auth": "同 OP-R6-MATCH-CREATE 鉴权链；match_id 不存在→404 MATCH_NOT_FOUND；非参与方→403 MATCH_FORBIDDEN",
+          "state": "只读；status 与 textbook_status 分别取自 Match.status 与 Textbook.status 唯一权威字段；completed_by 去重集合",
+          "rate_limit": "每用户 120 次/分钟→429 MATCH_RATE_LIMITED",
+          "audit": "成功写 AuditLog(action=match_view,target_type=match,target_id=match_id,actor_id=调用者,result=success)；越权 result=denied；限流 result=rate_limited",
+          "privacy": "响应不含联系方式明文；disclaimer 在详情页必返"
+        }
       },
       {
         "op_id": "OP-R7-ARCH",
@@ -2983,6 +3217,13 @@
             "bounds": {
               "format": "date-time"
             },
+            "source": "design"
+          },
+          {
+            "name": "perf_thresholds_are_design_placeholders",
+            "type": "boolean",
+            "required": true,
+            "bounds": {},
             "source": "design"
           }
         ],
@@ -3133,6 +3374,13 @@
             "bounds": {
               "format": "date-time"
             },
+            "source": "design"
+          },
+          {
+            "name": "p95_values_are_design_placeholders",
+            "type": "boolean",
+            "required": true,
+            "bounds": {},
             "source": "design"
           },
           {
@@ -3472,6 +3720,111 @@
         ],
         "status": 200,
         "data": "object|null"
+      },
+      {
+        "op_id": "OP-R7-EVIDENCE-LIST",
+        "name": "listPlatformEvidenceRecords",
+        "method": "GET",
+        "path": "/api/platform/evidence-records",
+        "authenticated": true,
+        "req_refs": [
+          "R7"
+        ],
+        "request_fields": [
+          {
+            "name": "evidence_type",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "enum": [
+                "load_test_report",
+                "deployment_manifest",
+                "dependency_manifest"
+              ]
+            },
+            "source": "requirement",
+            "bound_ref": "OP-R7-EVIDENCE-LIST.request.evidence_type"
+          },
+          {
+            "name": "evidence_status",
+            "type": "string",
+            "required": false,
+            "bounds": {
+              "enum": [
+                "planned_not_run",
+                "measured"
+              ]
+            },
+            "source": "design",
+            "bound_ref": "OP-R7-EVIDENCE-LIST.request.evidence_status"
+          },
+          {
+            "name": "page",
+            "type": "integer",
+            "required": false,
+            "bounds": {
+              "min": 1,
+              "max": 10000
+            },
+            "source": "design",
+            "bound_ref": "OP-R7-EVIDENCE-LIST.request.page"
+          },
+          {
+            "name": "page_size",
+            "type": "integer",
+            "required": false,
+            "bounds": {
+              "min": 1,
+              "max": 50
+            },
+            "source": "design",
+            "bound_ref": "OP-R7-EVIDENCE-LIST.request.page_size"
+          }
+        ],
+        "response_fields": [
+          {
+            "name": "items",
+            "type": "array",
+            "required": true,
+            "bounds": {
+              "item_type": "object"
+            },
+            "source": "design"
+          },
+          {
+            "name": "total",
+            "type": "integer",
+            "required": true,
+            "bounds": {
+              "min": 0,
+              "max": 100000
+            },
+            "source": "design"
+          },
+          {
+            "name": "page",
+            "type": "integer",
+            "required": true,
+            "bounds": {
+              "min": 1,
+              "max": 10000
+            },
+            "source": "design"
+          },
+          {
+            "name": "page_size",
+            "type": "integer",
+            "required": true,
+            "bounds": {
+              "min": 1,
+              "max": 50
+            },
+            "source": "design"
+          }
+        ],
+        "required": [],
+        "status": 200,
+        "data": "object|null"
       }
     ],
     "errors": {
@@ -3533,7 +3886,9 @@
       "CONVERSATION_LIST_RATE_LIMITED": 429,
       "MESSAGE_LIST_RATE_LIMITED": 429,
       "REPORT_SELF_FORBIDDEN": 403,
-      "MATCH_COUNTERPART_INVALID": 400
+      "MATCH_COUNTERPART_INVALID": 400,
+      "CONVERSATION_STATE_INVALID": 409,
+      "MESSAGE_SENSITIVE_CONTENT": 422
     },
     "field_bounds": {
       "OP-R1-SESSION-REVOKE.request.session_token": {
@@ -3543,6 +3898,14 @@
         "required": true,
         "source": "requirement",
         "operation_ref": "OP-R1-SESSION-REVOKE"
+      },
+      "OP-R1-PAGE-GUARD.request.textbook_id": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 64,
+        "required": true,
+        "source": "requirement",
+        "operation_ref": "OP-R1-PAGE-GUARD"
       },
       "OP-R2.request.title": {
         "type": "string",
@@ -3675,6 +4038,7 @@
         "min_length": 10,
         "max_length": 17,
         "pattern": "^[0-9Xx-]+$",
+        "normalization": "strip_hyphens_uppercase_x",
         "required": false,
         "source": "requirement",
         "operation_ref": "OP-R3-LIST"
@@ -3721,6 +4085,7 @@
         "min_length": 10,
         "max_length": 17,
         "pattern": "^[0-9Xx-]+$",
+        "normalization": "strip_hyphens_uppercase_x",
         "required": false,
         "source": "requirement",
         "operation_ref": "OP-R3-LIST-AUTH-DENIED"
@@ -3753,6 +4118,53 @@
         "required": false,
         "source": "requirement",
         "operation_ref": "OP-R3-LIST-AUTH-DENIED"
+      },
+      "OP-R3-LIST-RATE-LIMITED.request.title": {
+        "type": "string",
+        "min_length": 1,
+        "max_length": 120,
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R3-LIST-RATE-LIMITED"
+      },
+      "OP-R3-LIST-RATE-LIMITED.request.isbn": {
+        "type": "string",
+        "min_length": 10,
+        "max_length": 17,
+        "pattern": "^[0-9Xx-]+$",
+        "normalization": "strip_hyphens_uppercase_x",
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R3-LIST-RATE-LIMITED"
+      },
+      "OP-R3-LIST-RATE-LIMITED.request.condition": {
+        "type": "string",
+        "enum": [
+          "new",
+          "like_new",
+          "good",
+          "fair",
+          "poor"
+        ],
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R3-LIST-RATE-LIMITED"
+      },
+      "OP-R3-LIST-RATE-LIMITED.request.page": {
+        "type": "integer",
+        "min": 1,
+        "max": 10000,
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R3-LIST-RATE-LIMITED"
+      },
+      "OP-R3-LIST-RATE-LIMITED.request.page_size": {
+        "type": "integer",
+        "min": 1,
+        "max": 50,
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R3-LIST-RATE-LIMITED"
       },
       "OP-R4-SEND.request.textbook_id": {
         "type": "string",
@@ -3822,24 +4234,6 @@
         "type": "string",
         "min_length": 1,
         "max_length": 64,
-        "required": true,
-        "source": "requirement",
-        "operation_ref": "OP-R4-GRANT"
-      },
-      "OP-R4-GRANT.request.contact_type": {
-        "type": "string",
-        "enum": [
-          "phone",
-          "wechat"
-        ],
-        "required": true,
-        "source": "requirement",
-        "operation_ref": "OP-R4-GRANT"
-      },
-      "OP-R4-GRANT.request.contact_value": {
-        "type": "string",
-        "min_length": 1,
-        "max_length": 128,
         "required": true,
         "source": "requirement",
         "operation_ref": "OP-R4-GRANT"
@@ -4029,6 +4423,8 @@
         "type": "string",
         "enum": [
           "report_submit",
+          "report_view",
+          "report_view_denied",
           "report_resolve",
           "report_reject",
           "takedown",
@@ -4243,6 +4639,43 @@
         "required": true,
         "source": "design",
         "operation_ref": "OP-R7-EVIDENCE-GET"
+      },
+      "OP-R7-EVIDENCE-LIST.request.evidence_type": {
+        "type": "string",
+        "enum": [
+          "load_test_report",
+          "deployment_manifest",
+          "dependency_manifest"
+        ],
+        "required": false,
+        "source": "requirement",
+        "operation_ref": "OP-R7-EVIDENCE-LIST"
+      },
+      "OP-R7-EVIDENCE-LIST.request.evidence_status": {
+        "type": "string",
+        "enum": [
+          "planned_not_run",
+          "measured"
+        ],
+        "required": false,
+        "source": "design",
+        "operation_ref": "OP-R7-EVIDENCE-LIST"
+      },
+      "OP-R7-EVIDENCE-LIST.request.page": {
+        "type": "integer",
+        "min": 1,
+        "max": 10000,
+        "required": false,
+        "source": "design",
+        "operation_ref": "OP-R7-EVIDENCE-LIST"
+      },
+      "OP-R7-EVIDENCE-LIST.request.page_size": {
+        "type": "integer",
+        "min": 1,
+        "max": 50,
+        "required": false,
+        "source": "design",
+        "operation_ref": "OP-R7-EVIDENCE-LIST"
       }
     },
     "response_envelope": {
@@ -4259,8 +4692,7 @@
         "req_refs": [
           "R1",
           "R3",
-          "R6",
-          "R7"
+          "R6"
         ],
         "fields": [
           {
@@ -4328,7 +4760,8 @@
         "entity": "Session",
         "req_refs": [
           "R1",
-          "R3"
+          "R3",
+          "R6"
         ],
         "fields": [
           {
@@ -4351,7 +4784,7 @@
             "name": "token_hash",
             "type": "string",
             "required": true,
-            "notes": "仅存哈希，不存明文 session_token；签发时返回明文令牌，校验与撤销均按 token_hash 定位"
+            "notes": "仅存哈希，不存明文 session_token"
           },
           {
             "name": "issued_at",
@@ -4383,8 +4816,7 @@
         "indexes": [
           "internal_uid",
           "token_hash"
-        ],
-        "notes": "唯一实体。OP-R1-SESSION-REVOKE 按 token_hash 定位并置 revoked=true；R3 鉴权失败判定：无 token→AUTH_REQUIRED；token_hash 不存在→AUTH_TICKET_INVALID；revoked=true 或 expires_at<=now→AUTH_SESSION_REVOKED；拒绝路径写入 AuditLog denied 并引用本实体 session_id（无会话时为空）。"
+        ]
       },
       {
         "entity": "Textbook",
@@ -4408,7 +4840,8 @@
             "name": "owner_uid",
             "type": "string",
             "required": true,
-            "fk": "User.internal_uid"
+            "fk": "User.internal_uid",
+            "notes": "发布者；OP-R2-MINE 仅按 owner_uid=当前会话 internal_uid 过滤，禁止跨用户返回；R3 列表投影禁止返回"
           },
           {
             "name": "title",
@@ -4417,7 +4850,8 @@
             "bounds": {
               "min_length": 1,
               "max_length": 120
-            }
+            },
+            "notes": "R3 title 包含匹配；R2 敏感检测自由文本"
           },
           {
             "name": "isbn",
@@ -4428,7 +4862,7 @@
               "max_length": 17,
               "pattern": "^[0-9Xx-]+$"
             },
-            "notes": "存储规范化值：去连字符、X 大写；R3 按规范化后精确匹配"
+            "notes": "存储规范化值：去连字符、X 大写；R3 请求先规范化再精确匹配"
           },
           {
             "name": "condition",
@@ -4442,7 +4876,8 @@
                 "fair",
                 "poor"
               ]
-            }
+            },
+            "notes": "R3 condition 精确匹配"
           },
           {
             "name": "image_urls",
@@ -4454,7 +4889,8 @@
               "item_type": "string",
               "item_min_length": 1,
               "item_max_length": 512
-            }
+            },
+            "notes": "R3 列表投影禁止返回"
           },
           {
             "name": "cover_image_url",
@@ -4473,7 +4909,8 @@
             "bounds": {
               "min_length": 1,
               "max_length": 2000
-            }
+            },
+            "notes": "R2 敏感检测自由文本；R3 列表投影禁止返回"
           },
           {
             "name": "contact_visibility",
@@ -4487,7 +4924,7 @@
               ]
             },
             "default": "private",
-            "notes": "基础可见范围；与 ContactGrant 合并规则：private 下不向任何非 owner 返回 contact_value（授权不扩大 private 范围）；logged_in/realname_only 下仅当存在 status=active 且未过期 ContactGrant 时对 grantee 返回；owner 本人始终可见"
+            "notes": "R3 列表投影禁止返回"
           },
           {
             "name": "contact_type",
@@ -4498,7 +4935,8 @@
                 "phone",
                 "wechat"
               ]
-            }
+            },
+            "notes": "R3 列表投影禁止返回"
           },
           {
             "name": "contact_value",
@@ -4508,7 +4946,7 @@
               "min_length": 1,
               "max_length": 64
             },
-            "notes": "唯一联系方式来源；落库前经 SensitiveTextCheck 检测；对外仅按 contact_visibility 与 ContactGrant 合并规则返回，列表返回 contact_value_masked；与 ContactGrant 引用值一致性校验"
+            "notes": "唯一联系方式来源；落库前经 SensitiveTextCheck 检测；列表仅返回 contact_value_masked；R3 列表投影禁止返回明文与掩码；撮合响应不含明文；禁止任何接口以请求体双写"
           },
           {
             "name": "campus_name",
@@ -4537,7 +4975,7 @@
               ]
             },
             "default": "published",
-            "notes": "唯一状态来源；治理态写入本字段；优先级 blocked > completed > published；公开列表与详情仅返回 published；blocked 禁止私信、授权与创建撮合；撮合完成时 published→completed 同事务更新"
+            "notes": "唯一状态来源；OP-R2 成功仅写入 published；R3 仅返回 published；撮合完成时 published→completed 同事务更新；blocked 由治理写入，禁止创建与完成撮合；优先级 blocked > completed > published；禁止其他实体另设状态字段"
           },
           {
             "name": "sensitive_check_result",
@@ -4549,7 +4987,7 @@
                 "rejected"
               ]
             },
-            "notes": "rejected 时不落库为 published，返回 422 TEXTBOOK_SENSITIVE_CONTENT"
+            "notes": "rejected 时不落库为 published，返回 422 TEXTBOOK_SENSITIVE_CONTENT；OP-R2 响应仅返回 passed；R3 列表投影禁止返回"
           },
           {
             "name": "created_at",
@@ -4578,11 +5016,6 @@
           {
             "type": "one_to_many",
             "from": "Textbook.textbook_id",
-            "to": "ContactGrant.textbook_id"
-          },
-          {
-            "type": "one_to_many",
-            "from": "Textbook.textbook_id",
             "to": "Match.textbook_id"
           }
         ],
@@ -4594,6 +5027,7 @@
           "campus_name",
           "status",
           "(owner_uid,status,created_at desc)",
+          "(owner_uid,created_at desc)",
           "(owner_uid,status,updated_at desc)",
           "(status,created_at desc)",
           "(status,isbn)",
@@ -4605,7 +5039,8 @@
         "entity": "SensitiveTextCheck",
         "req_refs": [
           "R2",
-          "R4"
+          "R4",
+          "R5"
         ],
         "fields": [
           {
@@ -4626,10 +5061,11 @@
               "enum": [
                 "textbook",
                 "message",
-                "contact_grant"
+                "contact_grant",
+                "report"
               ]
             },
-            "notes": "检测对象类型；textbook 对应 R2 发布前检测，message/contact_grant 对应 R4"
+            "notes": "R2 仅 textbook；R4 扩展 message/contact_grant；R5 扩展 report"
           },
           {
             "name": "subject_id",
@@ -4639,28 +5075,28 @@
               "min_length": 1,
               "max_length": 64
             },
-            "notes": "检测通过并落库后回填 textbook_id/message_id/grant_id；拒绝时为空"
+            "notes": "检测通过并落库后回填对应主体 ID；拒绝时为空"
           },
           {
             "name": "textbook_id",
             "type": "string",
             "required": false,
             "fk": "Textbook.textbook_id",
-            "notes": "R2 发布前检测时为空，发布成功后回填；subject_type=textbook 时使用"
+            "notes": "subject_type=textbook 且发布成功后回填；拒绝时为空"
           },
           {
             "name": "owner_uid",
             "type": "string",
             "required": false,
             "fk": "User.internal_uid",
-            "notes": "R2 教材发布者；subject_type=textbook 时必填"
+            "notes": "subject_type=textbook 时必填，为教材发布者"
           },
           {
             "name": "actor_id",
             "type": "string",
             "required": false,
             "fk": "User.internal_uid",
-            "notes": "R4 私信发送者或授权发起者；subject_type=message/contact_grant 时必填"
+            "notes": "subject_type=message/contact_grant/report 时必填；textbook 时可为空"
           },
           {
             "name": "field_name",
@@ -4671,10 +5107,11 @@
                 "title",
                 "description",
                 "contact_value",
-                "content"
+                "content",
+                "detail"
               ]
             },
-            "notes": "检测触发字段：R2 为 title/description/contact_value，R4 为 content/contact_value"
+            "notes": "R2 触发字段 title/description/contact_value；R4 扩展 content；R5 扩展 detail"
           },
           {
             "name": "result",
@@ -4699,7 +5136,7 @@
                 "dorm_room"
               ]
             },
-            "notes": "命中类型：手机号、学号、精确宿舍号格式"
+            "notes": "命中类型：手机号、学号、精确宿舍号格式；passed 时为空数组"
           },
           {
             "name": "created_at",
@@ -4741,8 +5178,8 @@
           "R3",
           "R4",
           "R5",
-          "R6",
-          "R7"
+          "R7",
+          "R6"
         ],
         "fields": [
           {
@@ -4765,7 +5202,7 @@
               "min_length": 1,
               "max_length": 64
             },
-            "notes": "操作主体；未登录/无效断言拒绝时为空；与 operator_id 至少一个非空"
+            "notes": "主体侧操作人；与 operator_id 至少一个非空"
           },
           {
             "name": "operator_id",
@@ -4777,37 +5214,42 @@
               "min_length": 1,
               "max_length": 64
             },
-            "notes": "运营/平台操作主体；与 actor_id 至少一个非空"
+            "notes": "运营/平台操作人；与 actor_id 至少一个非空"
           },
           {
             "name": "action",
             "type": "string",
             "required": true,
-            "enum": [
-              "textbook_list_view",
-              "textbook_list_denied",
-              "textbook_list_rate_limited",
-              "message_send",
-              "conversation_list_view",
-              "message_list_view",
-              "contact_grant_create",
-              "contact_grant_revoke",
-              "contact_view",
-              "report_submit",
-              "report_resolve",
-              "report_reject",
-              "takedown",
-              "warn",
-              "suspend",
-              "ban",
-              "match_create",
-              "match_complete",
-              "match_view",
-              "platform_evidence_create",
-              "platform_evidence_view",
-              "platform_profile_view",
-              "platform_health_view"
-            ],
+            "bounds": {
+              "enum": [
+                "textbook_list_view",
+                "textbook_list_denied",
+                "textbook_list_rate_limited",
+                "message_send",
+                "conversation_list_view",
+                "message_list_view",
+                "contact_grant_create",
+                "contact_grant_revoke",
+                "contact_view",
+                "report_submit",
+                "report_view",
+                "report_view_denied",
+                "report_resolve",
+                "report_reject",
+                "takedown",
+                "warn",
+                "suspend",
+                "ban",
+                "match_create",
+                "match_complete",
+                "match_view",
+                "platform_evidence_create",
+                "platform_evidence_view",
+                "platform_profile_view",
+                "platform_health_view",
+                "audit_log_view_denied"
+              ]
+            },
             "notes": "统一动作枚举，覆盖 R3/R4/R5/R6/R7；OP-R5-AUDIT-LOGS 按此枚举查询"
           },
           {
@@ -4815,15 +5257,17 @@
             "type": "string",
             "required": false,
             "nullable": true,
-            "enum": [
-              "textbook_list",
-              "conversation",
-              "message",
-              "contact_grant",
-              "textbook",
-              "match"
-            ],
-            "notes": "R3/R4/R6 主体侧对象类型；与 object_type 至少一个非空"
+            "bounds": {
+              "enum": [
+                "textbook_list",
+                "conversation",
+                "message",
+                "contact_grant",
+                "textbook",
+                "match"
+              ]
+            },
+            "notes": "主体侧对象类型；与 object_type 至少一个非空"
           },
           {
             "name": "target_id",
@@ -4833,24 +5277,25 @@
             "bounds": {
               "min_length": 1,
               "max_length": 64
-            },
-            "notes": "列表级动作允许为空"
+            }
           },
           {
             "name": "object_type",
             "type": "string",
             "required": false,
             "nullable": true,
-            "enum": [
-              "textbook",
-              "user",
-              "report",
-              "match",
-              "platform_evidence",
-              "platform_profile",
-              "platform_health"
-            ],
-            "notes": "R5/R7 治理与平台侧对象类型；与 target_type 至少一个非空"
+            "bounds": {
+              "enum": [
+                "textbook",
+                "user",
+                "report",
+                "match",
+                "platform_evidence",
+                "platform_profile",
+                "platform_health"
+              ]
+            },
+            "notes": "治理/平台侧对象类型；与 target_type 至少一个非空"
           },
           {
             "name": "object_id",
@@ -4861,7 +5306,7 @@
               "min_length": 1,
               "max_length": 64
             },
-            "notes": "治理/平台对象标识；object_type 非空时必填"
+            "notes": "object_type 非空时必填"
           },
           {
             "name": "reason",
@@ -4878,12 +5323,14 @@
             "name": "result",
             "type": "string",
             "required": true,
-            "enum": [
-              "success",
-              "denied",
-              "rate_limited",
-              "failed"
-            ],
+            "bounds": {
+              "enum": [
+                "success",
+                "denied",
+                "rate_limited",
+                "failed"
+              ]
+            },
             "default": "success"
           },
           {
@@ -4894,7 +5341,7 @@
             "bounds": {
               "max_length": 256
             },
-            "notes": "请求摘要；不含原始联系方式、身份与消息明文"
+            "notes": "仅含筛选条件/对象摘要，不含联系方式、身份与消息明文"
           },
           {
             "name": "created_at",
@@ -4910,7 +5357,7 @@
             "required": false,
             "nullable": true,
             "format": "date-time",
-            "notes": "治理/平台侧动作时间；与 created_at 至少一个非空；OP-R5-AUDIT-LOGS 时间范围过滤字段，from>to 返回 400 AUDIT_LOG_RANGE_INVALID"
+            "notes": "治理/平台侧动作时间；与 created_at 至少一个非空；OP-R5-AUDIT-LOGS 时间过滤字段，from>to 返回 400 AUDIT_LOG_RANGE_INVALID"
           }
         ],
         "relations": [
@@ -4938,10 +5385,10 @@
           "operated_at",
           "(action,created_at desc)",
           "(actor_id,created_at desc)",
+          "(target_type,target_id,created_at desc)",
           "(object_type,object_id,operated_at desc)",
           "(operator_id,operated_at desc)",
-          "(action,operated_at desc)",
-          "(target_type,target_id,created_at desc)"
+          "(action,operated_at desc)"
         ]
       },
       {
@@ -4970,15 +5417,13 @@
             "name": "initiator_id",
             "type": "string",
             "fk": "User.internal_uid",
-            "required": true,
-            "notes": "发起私信方，必须为已实名 active 用户"
+            "required": true
           },
           {
             "name": "publisher_id",
             "type": "string",
             "fk": "User.internal_uid",
-            "required": true,
-            "notes": "教材 owner，冗余用于会话列表投影与鉴权"
+            "required": true
           },
           {
             "name": "last_message_preview",
@@ -4987,8 +5432,7 @@
             "bounds": {
               "min_length": 0,
               "max_length": 100
-            },
-            "notes": "最近一条消息脱敏后摘要，不含联系方式明文"
+            }
           },
           {
             "name": "last_message_at",
@@ -5041,7 +5485,7 @@
           "(publisher_id,last_message_at desc)",
           "(textbook_id,initiator_id) unique"
         ],
-        "notes": "同一 textbook_id+initiator_id 唯一，重复发起复用既有会话；blocked 教材禁止新建会话"
+        "notes": "同一 textbook_id+initiator_id 唯一，重复发起复用；blocked 教材禁止新建会话"
       },
       {
         "entity": "Message",
@@ -5069,8 +5513,7 @@
             "name": "sender_id",
             "type": "string",
             "fk": "User.internal_uid",
-            "required": true,
-            "notes": "必须为会话参与方（initiator_id 或 publisher_id）"
+            "required": true
           },
           {
             "name": "content",
@@ -5080,7 +5523,7 @@
               "min_length": 1,
               "max_length": 1000
             },
-            "notes": "落库前经 SensitiveTextCheck 检测；命中 phone/student_id/dorm_room 时拒绝写入并返回 MESSAGE_SENSITIVE_CONTENT，禁止明文落库"
+            "notes": "落库前经 SensitiveTextCheck(subject_type=message,field_name=content) 检测；命中 phone/student_id/dorm_room 拒绝写入，不落库"
           },
           {
             "name": "sensitive_check_result",
@@ -5146,33 +5589,14 @@
             "type": "string",
             "fk": "User.internal_uid",
             "required": true,
-            "notes": "必须等于 Textbook.owner_uid，否则 CONTACT_GRANT_FORBIDDEN"
+            "notes": "必须等于 Textbook.owner_uid"
           },
           {
             "name": "grantee_id",
             "type": "string",
             "fk": "User.internal_uid",
             "required": true,
-            "notes": "必须为已存在且 realname_status=verified 的 active 用户，且不得等于 grantor_id，否则 CONTACT_GRANT_FORBIDDEN / USER_NOT_FOUND"
-          },
-          {
-            "name": "contact_type",
-            "type": "string",
-            "required": true,
-            "enum": [
-              "phone",
-              "wechat"
-            ]
-          },
-          {
-            "name": "contact_value",
-            "type": "string",
-            "required": true,
-            "bounds": {
-              "min_length": 1,
-              "max_length": 128
-            },
-            "notes": "必须与 Textbook.contact_type/contact_value 一致，否则 CONTACT_GRANT_MISMATCH；落库前敏感信息检测，禁止学号明文"
+            "notes": "须 realname_status=verified 且 account_status=active，且不等于 grantor_id"
           },
           {
             "name": "status",
@@ -5184,14 +5608,14 @@
               "expired"
             ],
             "default": "active",
-            "notes": "读取时 expires_at<=now 且 status=active 判定为 expired；revoked 后立即不可见；状态迁移仅 active→revoked / active→expired"
+            "notes": "仅 active→revoked / active→expired；读取时 expires_at<=now 且 active 惰性迁移为 expired"
           },
           {
             "name": "expires_at",
             "type": "string",
             "format": "date-time",
             "required": true,
-            "notes": "必须晚于 created_at，否则 CONTACT_GRANT_EXPIRY_INVALID"
+            "notes": "须晚于当前时间且不超过 7 天"
           },
           {
             "name": "revoked_at",
@@ -5239,7 +5663,7 @@
           "(textbook_id,grantee_id,status)",
           "(grantee_id,status,expires_at)"
         ],
-        "notes": "同一 textbook_id+grantee_id 仅允许一条 active 授权，重复授权覆盖或返回既有 active 记录；blocked 教材禁止新建授权"
+        "notes": "联系方式唯一权威来源为 Textbook.contact_type/contact_value，本实体不存 contact_value，禁止双写；同一 textbook_id+grantee_id 仅一条 active"
       },
       {
         "entity": "Report",
@@ -5297,7 +5721,7 @@
               "min_length": 1,
               "max_length": 500
             },
-            "notes": "落库前 SensitiveTextCheck(subject_type=report,field_name=detail)；命中 phone/student_id/dorm_room 拒绝写入返回 422 REPORT_DETAIL_INVALID，禁止明文落库"
+            "notes": "落库前 SensitiveTextCheck(subject_type=report,field_name=detail)；命中 phone/student_id/dorm_room 拒绝写入 422 REPORT_DETAIL_INVALID，禁止明文落库"
           },
           {
             "name": "status",
@@ -5309,7 +5733,7 @@
               "rejected"
             ],
             "default": "pending",
-            "notes": "唯一状态源；仅 pending→resolved|rejected 单向；非 pending 处置返回 409 REPORT_STATE_INVALID"
+            "notes": "唯一权威状态源；仅 pending→resolved|rejected 单向；非 pending 处置 409 REPORT_STATE_INVALID"
           },
           {
             "name": "resolution_reason",
@@ -5398,7 +5822,7 @@
               "blocked"
             ],
             "default": "published",
-            "notes": "非独立状态源；以 Textbook.status 为唯一权威，本字段仅镜像治理态，读取以 Textbook.status 为准，禁止双写分叉"
+            "notes": "非独立状态源；以 Textbook.status 为唯一权威，本字段仅镜像，禁止双写分叉"
           },
           {
             "name": "takedown_reason",
@@ -5460,7 +5884,7 @@
           "status",
           "takedown_audit_log_id"
         ],
-        "notes": "状态机 published→blocked 单向；允许 published→blocked 与 completed→blocked（blocked 优先于 completed）；已 blocked 再下架 409 TAKEDOWN_STATE_INVALID 且不新增审计；blocked 后不出现在公开列表与详情，禁止私信与授权"
+        "notes": "Textbook.status 状态机：published→blocked、completed→blocked（blocked 优先于 completed）；已 blocked 再下架 409 TAKEDOWN_STATE_INVALID 且不新增审计；blocked 后不出现在公开列表与详情，禁止私信与授权"
       },
       {
         "entity": "AccountAction",
@@ -5506,7 +5930,7 @@
               "min_length": 1,
               "max_length": 500
             },
-            "notes": "落库前敏感信息检测，命中返回 400 ACCOUNT_ACTION_INVALID"
+            "notes": "落库前敏感信息检测，命中 400 ACCOUNT_ACTION_INVALID"
           },
           {
             "name": "textbook_id",
@@ -5559,7 +5983,7 @@
           "(user_id,operated_at desc)",
           "audit_log_id"
         ],
-        "notes": "状态机：warn 不改 account_status；suspend: active→suspended；ban: active|suspended→banned；banned 不可逆；对 banned 再处置或对 suspended 再 suspend 返回 409 ACCOUNT_ACTION_STATE_INVALID；与 User.account_status 同事务更新，同事务写且仅写一条 AuditLog"
+        "notes": "User.account_status 状态机：warn 不改状态；suspend: active→suspended；ban: active|suspended→banned；banned 不可逆；对 banned 再处置或对 suspended 再 suspend 返回 409 ACCOUNT_ACTION_STATE_INVALID；与 User.account_status 同事务更新，同事务写且仅写一条 AuditLog"
       },
       {
         "entity": "Match",
@@ -5580,8 +6004,8 @@
           {
             "name": "textbook_id",
             "type": "string",
-            "fk": "Textbook.textbook_id",
             "required": true,
+            "fk": "Textbook.textbook_id",
             "bounds": {
               "min_length": 1,
               "max_length": 64
@@ -5590,24 +6014,24 @@
           {
             "name": "initiator_id",
             "type": "string",
-            "fk": "User.internal_uid",
             "required": true,
+            "fk": "User.internal_uid",
             "bounds": {
               "min_length": 1,
               "max_length": 64
             },
-            "notes": "创建者，必须为已实名 active 用户"
+            "notes": "创建者；须 realname_status=verified 且 account_status=active"
           },
           {
             "name": "counterpart_id",
             "type": "string",
-            "fk": "User.internal_uid",
             "required": true,
+            "fk": "User.internal_uid",
             "bounds": {
               "min_length": 1,
               "max_length": 64
             },
-            "notes": "必须等于 Textbook.owner_uid 且不得等于 initiator_id，否则 MATCH_COUNTERPART_INVALID"
+            "notes": "须等于 Textbook.owner_uid 且不等于 initiator_id；否则 400 MATCH_COUNTERPART_INVALID；相等时优先 403 MATCH_SELF_FORBIDDEN"
           },
           {
             "name": "status",
@@ -5618,7 +6042,7 @@
               "completed"
             ],
             "default": "pending_counterpart",
-            "notes": "仅表示撮合完成，非交易凭证；completed_by 同时包含 initiator_id 与 counterpart_id 时置 completed，否则 pending_counterpart"
+            "notes": "唯一权威状态源；仅 pending_counterpart→completed 单向；completed_by 同时含双方时置 completed；仅表示撮合完成，非交易凭证"
           },
           {
             "name": "completed_by",
@@ -5627,10 +6051,11 @@
             "bounds": {
               "item_type": "string",
               "item_min_length": 1,
-              "item_max_length": 64
+              "item_max_length": 64,
+              "max_items": 2
             },
             "default": [],
-            "notes": "去重集合，仅允许 initiator_id/counterpart_id；写入采用原子集合去重（唯一约束或条件更新），并发重复点击幂等，不重复追加"
+            "notes": "去重集合，仅允许 initiator_id/counterpart_id；原子集合去重写入，并发重复点击幂等不重复追加；长度=1 且 status=pending_counterpart 表示待对方确认"
           },
           {
             "name": "disclaimer",
@@ -5640,7 +6065,7 @@
               "min_length": 1,
               "max_length": 500
             },
-            "notes": "平台不承担交易担保责任文案，详情与完成提示均返回"
+            "notes": "平台不承担交易担保责任固定文案；详情页与完成提示必返"
           },
           {
             "name": "created_at",
@@ -5680,9 +6105,24 @@
           "counterpart_id",
           "(textbook_id,status)",
           "(counterpart_id,status)",
+          "(initiator_id,status)",
           "(textbook_id,initiator_id,counterpart_id) unique"
         ],
-        "notes": "唯一性判定键=(textbook_id,initiator_id,counterpart_id)，命中返回 409 MATCH_DUPLICATE；状态机 pending_counterpart→completed 单向；completed 后同事务将 Textbook.status 置 completed；blocked 教材禁止创建与完成（MATCH_TEXTBOOK_BLOCKED）"
+        "state_machine": {
+          "field": "status",
+          "transitions": [
+            {
+              "from": "pending_counterpart",
+              "to": "completed",
+              "trigger": "completed_by 同时包含 initiator_id 与 counterpart_id",
+              "side_effect": "同事务将 Textbook.status 由 published 置 completed"
+            }
+          ],
+          "idempotent": "completed 后再次点击返回 200，不追加 completed_by、不新增审计",
+          "blocked": "Textbook.status=blocked→410 TEXTBOOK_BLOCKED，不修改 Match 与 Textbook 状态",
+          "conflict": "completed_by 含非参与方 id 或数据不一致→409 MATCH_STATE_INVALID"
+        },
+        "notes": "唯一性判定键=(textbook_id,initiator_id,counterpart_id)，命中 409 MATCH_DUPLICATE；textbook_id 不存在→404 TEXTBOOK_NOT_FOUND；counterpart_id 不存在→404 USER_NOT_FOUND"
       },
       {
         "entity": "PlatformArchitectureProfile",
@@ -6141,39 +6581,38 @@
       }
     ],
     "nonfunctional": [
-      "{'id': 'NF-R1-PRIVACY-NO-STUDENT-ID', 'req_refs': ['R1'], 'category': 'privacy', 'description': '用户表与公开接口响应不得出现学号明文字段', 'measurement_method': '对 User 表 schema 与 OP-R1-ME 响应体做字段扫描，匹配学号明文模式（如 ^[0-9]{8,12}$ 字段名含 student_no/xuehao）', 'load': {'concurrency': 1, 'requests': 100}, 'threshold': {'max_matches': 0}, 'threshold_source': 'R1 验收：数据库用户表不存在学号明文字段，公开接口不含学号', 'status': 'planned_not_run', 'evidence_pending': ['User 表 schema 导出快照', 'OP-R1-ME 响应样本 100 条字段扫描报告']}",
-      "{'id': 'NF-R1-SESSION-REVOKE', 'req_refs': ['R1'], 'category': 'security', 'description': '退出登录后会话令牌立即失效', 'measurement_method': '调用 OP-R1-SESSION-REVOKE 后使用同一 session_token 访问受保护接口，统计被拒比例', 'load': {'concurrency': 10, 'requests': 100}, 'threshold': {'reject_ratio': 1.0, 'p95_ms': 200}, 'threshold_source': 'R1 验收：退出后会话吊销；阈值来源为阶段一成本可控与统一登录复用约束下的初始目标', 'status': 'planned_not_run', 'evidence_pending': ['吊销后重放测试脚本与结果日志', 'Session.revoked 置位审计记录']}",
-      "{'id': 'NF-R1-AUTH-REDIRECT', 'req_refs': ['R1'], 'category': 'security', 'description': '未登录访问教材页面重定向统一登录', 'measurement_method': '未携带会话访问教材页面，统计 302 重定向到统一登录的比例', 'load': {'concurrency': 20, 'requests': 200}, 'threshold': {'redirect_ratio': 1.0}, 'threshold_source': 'R1 验收：未登录访问任意教材页面被重定向至统一登录', 'status': 'planned_not_run', 'evidence_pending': ['未登录访问重定向测试记录', '统一登录跳转 URL 样本']}",
-      "{'id': 'NF-R2-01', 'req_refs': ['R2'], 'category': 'security_privacy', 'description': '发布前对 title、description、contact_value 做敏感信息检测，命中手机号/学号/精确宿舍号格式时拦截发布', 'measurement_method': '构造含手机号、学号、精确宿舍号格式的请求分别提交 POST /api/textbooks，断言返回 422 TEXTBOOK_SENSITIVE_CONTENT 且 Textbook 未落库、SensitiveTextCheck 写入 result=rejected 并记录 matched_types', 'load': '单用户串行 30 次构造请求', 'threshold': '拦截率 100%（30/30），误放行 0 条', 'threshold_source': 'R2 验收：包含手机号、学号或精确宿舍号格式时发布被拦截', 'evidence_status': 'planned_not_run', 'evidence_pending': ['敏感检测规则集与正则清单', '30 条构造请求与响应记录', 'SensitiveTextCheck 落库查询结果']}",
-      "{'id': 'NF-R2-02', 'req_refs': ['R2'], 'category': 'functional_correctness', 'description': '必填项缺失时阻止发布并提示具体缺失字段', 'measurement_method': '对 title/isbn/condition/image_urls/description/contact_visibility/campus_name/contact_type/contact_value 逐项缺失构造请求，断言 400 TEXTBOOK_FIELD_REQUIRED 且响应含缺失字段名列表', 'load': '9 项逐项缺失，各 1 次', 'threshold': '9/9 返回缺失字段名且与实际缺失项一致', 'threshold_source': 'R2 验收：缺少任一必填项时发布被阻止并提示具体缺失字段', 'evidence_status': 'planned_not_run', 'evidence_pending': ['9 条缺失字段请求与响应体', '缺失字段列表结构定义']}",
-      "{'id': 'NF-R2-03', 'req_refs': ['R2'], 'category': 'performance', 'description': '发布接口响应时延', 'measurement_method': '压测工具对 POST /api/textbooks 打点，采集 P95 与 P99，排除敏感检测外部依赖故障样本', 'load': '并发 20，持续 5 分钟，约 3000 请求', 'threshold': 'P95 ≤ 800ms，P99 ≤ 1500ms，错误率 < 0.5%', 'threshold_source': '阶段一成本可控与移动端体验目标；待与容量规划确认后固化', 'evidence_status': 'planned_not_run', 'evidence_pending': ['压测脚本与数据集', 'P95/P99 时延报告', '错误率统计']}",
-      "{'id': 'NF-R2-04', 'req_refs': ['R2'], 'category': 'performance', 'description': '我的发布列表响应时延与分页正确性', 'measurement_method': '对 GET /api/textbooks/mine 以 page_size=20 打点，校验 total 与 items 数量一致、按 created_at desc 排序、status 过滤生效', 'load': '单用户 200 条发布数据，并发 20，持续 5 分钟', 'threshold': 'P95 ≤ 500ms；分页与排序正确率 100%', 'threshold_source': 'R2 验收：发布成功后出现在我的发布列表；移动端列表体验目标', 'evidence_status': 'planned_not_run', 'evidence_pending': ['测试数据集构造脚本', '时延报告', '分页与排序断言结果']}",
-      "{'id': 'NF-R2-05', 'req_refs': ['R2'], 'category': 'privacy', 'description': '我的发布列表联系方式脱敏返回', 'measurement_method': '检查 GET /api/textbooks/mine 响应中 contact_value 字段不存在，仅存在 contact_value_masked，且掩码不泄露完整号码', 'load': '覆盖 phone 与 wechat 两类 contact_type 各 50 条', 'threshold': '明文 contact_value 泄露 0 条；掩码格式符合规则 100%', 'threshold_source': '用户上下文：公开列表不得展示手机号；R2 联系方式可见范围约束', 'evidence_status': 'planned_not_run', 'evidence_pending': ['响应字段白名单检查脚本', '掩码规则定义', '100 条样本检查结果']}",
-      "{'id': 'NF-R2-06', 'req_refs': ['R2'], 'category': 'rate_limit', 'description': '发布与我的发布接口限流', 'measurement_method': '对 POST /api/textbooks 与 GET /api/textbooks/mine 按用户维度超阈值请求，断言返回 429 且错误码为 TEXTBOOK_PUBLISH_RATE_LIMITED / TEXTBOOK_MINE_RATE_LIMITED（需在 errors 表登记）', 'load': '单用户 1 分钟内超阈值请求', 'threshold': '发布 ≤ 10 次/分钟/用户；我的发布 ≤ 60 次/分钟/用户；超限 100% 返回 429 且错误码一致', 'threshold_source': '阶段一成本可控与防滥用目标；阈值待运营确认', 'evidence_status': 'planned_not_run', 'evidence_pending': ['限流中间件配置', 'errors 表新增两个错误码的登记', '超限请求与响应记录']}",
-      "{'id': 'NF-R2-07', 'req_refs': ['R2'], 'category': 'audit', 'description': '发布与敏感检测全过程可追溯', 'measurement_method': '每次发布尝试后查询 SensitiveTextCheck 与 AuditLog，校验存在对应记录且 textbook_id/owner_uid 关联正确', 'load': '100 次发布尝试（含 20 次 rejected）', 'threshold': '审计记录覆盖率 100%，关联字段正确率 100%', 'threshold_source': '全过程审计目标；R2 敏感检测证据要求', 'evidence_status': 'planned_not_run', 'evidence_pending': ['AuditLog 动作枚举新增 publish 相关动作', '100 次尝试的审计查询结果']}",
-      "{'nf_id': 'NF-R3-AUTH-REJECT', 'req_refs': ['R3'], 'description': '未登录或身份断言无效的列表请求必须被拒绝，并写入 AuditLog（result=denied）', 'measurement_method': '构造无 token、伪造 token、已撤销 token 三类请求各 100 次，统计 HTTP 401 响应数与 AuditLog 中 action=textbook_list_denied 且 result=denied 的记录数', 'load': {'concurrency': 10, 'duration_seconds': 60, 'request_mix': '100% GET /api/textbooks'}, 'threshold': {'http_401_rate': '100%', 'audit_denied_count': '=200'}, 'threshold_source': 'R3 验收：未登录或身份断言无效的请求被拒绝并限流', 'status': 'planned_not_run', 'evidence_pending': ['鉴权拒绝审计写入日志导出', '401 响应统计报告', 'AuditLog 查询结果快照']}",
-      "{'nf_id': 'NF-R3-ISBN-EXACT', 'req_refs': ['R3'], 'description': '按 ISBN 精确检索返回对应教材，规范化后一致', 'measurement_method': '准备含连字符/小写 x 的 ISBN 变体数据，分别以规范化与未规范化输入查询，比对返回集合与预期 textbook_id 集合', 'load': {'concurrency': 10, 'duration_seconds': 60, 'request_mix': '100% GET /api/textbooks?isbn=*'}, 'threshold': {'precision': '1.0', 'recall': '1.0', 'normalization_rule': '去连字符、X 大写'}, 'threshold_source': 'R3 验收：按 ISBN 精确检索能返回对应教材', 'status': 'planned_not_run', 'evidence_pending': ['ISBN 规范化单元测试报告', '精确检索结果比对报告']}",
-      "{'nf_id': 'NF-R3-PRIVACY-PROJECTION', 'req_refs': ['R3'], 'description': '列表响应不含手机号、学号、楼栋或宿舍号字段，位置仅校区名称', 'measurement_method': '对列表响应 JSON 做字段白名单校验与敏感模式扫描（手机号、学号、楼栋/宿舍号正则），并校验 campus_name 枚举', 'load': {'concurrency': 10, 'duration_seconds': 60, 'request_mix': '100% GET /api/textbooks'}, 'threshold': {'forbidden_field_hits': 0, 'sensitive_pattern_hits': 0, 'campus_name_enum_only': True}, 'threshold_source': 'R3 验收：列表接口响应中不含手机号、学号、楼栋或宿舍号字段；位置字段仅显示校区名称', 'status': 'planned_not_run', 'evidence_pending': ['响应字段白名单校验报告', '敏感模式扫描报告']}",
-      "{'nf_id': 'NF-R3-RATE-LIMIT', 'req_refs': ['R3'], 'description': '列表接口按用户维度与 IP 维度双维度限流，超限返回对应错误码', 'measurement_method': '固定用户高频请求与多用户同 IP 高频请求两组压测，统计 429 响应与错误码分布', 'load': {'concurrency': 50, 'duration_seconds': 120, 'request_mix': '100% GET /api/textbooks'}, 'threshold': {'user_dimension_error': 'TEXTBOOK_LIST_RATE_LIMITED_USER', 'ip_dimension_error': 'TEXTBOOK_LIST_RATE_LIMITED_IP', 'over_limit_reject_rate': '100%'}, 'threshold_source': 'R3 验收：未登录或身份断言无效的请求被拒绝并限流；错误码来自 OP-R3-LIST-AUTH-DENIED 枚举', 'status': 'planned_not_run', 'evidence_pending': ['双维度限流压测报告', '429 错误码分布统计']}",
-      "{'nf_id': 'NF-R3-LIST-P95', 'req_refs': ['R3'], 'description': '列表接口在筛选条件下 P95 响应时间达标', 'measurement_method': '按 title/isbn/condition 组合筛选压测，采集服务端 P95 延迟', 'load': {'concurrency': 50, 'duration_seconds': 300, 'request_mix': 'GET /api/textbooks 含 title、isbn、condition 组合'}, 'threshold': {'p95_ms': 500, 'error_rate': '<0.1%'}, 'threshold_source': '阶段一成本可控与移动端体验约束；阈值为设计目标，待实测确认', 'status': 'planned_not_run', 'evidence_pending': ['压测原始数据与 P95 计算报告', '索引命中率报告']}",
-      "{'id': 'NF-R4-PRIVACY-DEFAULT', 'req_refs': ['R4'], 'description': '教材详情页默认不展示任何联系方式；仅当存在 status=active 且未过期 ContactGrant 且 Textbook.status=published 时对 grantee 返回 contact_value，owner 本人始终可见。', 'measurement': '对 OP-R4-CONTACT 构造矩阵用例：无授权/授权 active/授权 expired/授权 revoked/教材 blocked/owner 本人，断言 visible 与 contact_value 返回符合规则；并检查 OP-R4-CONVERSATIONS、OP-R4-MESSAGES 响应不含 contact_value 字段。', 'load': '每场景 1 次请求，共 6 场景 × 20 轮', 'threshold': '全部用例 100% 符合预期，响应体不含未授权联系方式明文', 'threshold_source': 'R4 验收第 1、3、4 条', 'status': 'planned_not_run', 'evidence_pending': ['OP-R4-CONTACT 矩阵用例执行报告', '响应体字段白名单扫描结果']}",
-      "{'id': 'NF-R4-GRANT-EXPIRY', 'req_refs': ['R4'], 'description': '授权到期后自动隐藏，撤回后立即不可见。', 'measurement': '创建 expires_at=now+2s 的授权，等待 3s 后调用 OP-R4-CONTACT 断言 visible=false 且 status=expired；调用 OP-R4-REVOKE 后立即调用 OP-R4-CONTACT 断言 visible=false。', 'load': '各 20 轮', 'threshold': '过期与撤回后可见性判定 100% 为 false，且撤回响应 revoked_at 非空', 'threshold_source': 'R4 验收第 3、4 条', 'status': 'planned_not_run', 'evidence_pending': ['过期/撤回时序测试日志', 'ContactGrant.status 迁移记录']}",
-      "{'id': 'NF-R4-RATE-LIMIT', 'req_refs': ['R4'], 'description': '私信发送与授权创建限流，防止骚扰与联系方式批量探测。', 'measurement': '同一 internal_uid 在 60s 窗口内连续调用 OP-R4-SEND 与 OP-R4-GRANT，统计首次返回 MESSAGE_RATE_LIMITED / CONTACT_GRANT_RATE_LIMITED 的请求序号，并核对 AuditLog result=rate_limited 条数。', 'load': '单用户 60s 内 120 次 OP-R4-SEND；单用户 60s 内 30 次 OP-R4-GRANT', 'threshold': 'OP-R4-SEND 超过 60 次/60s 触发限流；OP-R4-GRANT 超过 10 次/60s 触发限流；限流响应错误码与 AuditLog 计数一致', 'threshold_source': 'R4 隐私与成本可控约束；阈值待压测校准，当前为设计目标值', 'status': 'planned_not_run', 'evidence_pending': ['限流压测报告（含触发序号分布）', 'AuditLog rate_limited 计数核对表']}",
-      "{'id': 'NF-R4-SENSITIVE', 'req_refs': ['R4'], 'description': '私信内容与授权联系方式落库前敏感信息检测，禁止手机号、学号、精确宿舍号明文落库。', 'measurement': '构造含手机号/学号/宿舍号的消息与联系方式各 20 条，断言 OP-R4-SEND 返回 MESSAGE_SENSITIVE_CONTENT、OP-R4-GRANT 返回 CONTACT_GRANT_SENSITIVE_CONTENT，且 SensitiveTextCheck 写入 result=rejected 记录，Message/ContactGrant 无对应明文行。', 'load': '每类 20 条，共 60 条', 'threshold': '拒绝率 100%，明文落库 0 条，SensitiveTextCheck 证据条数与尝试次数一致', 'threshold_source': 'R4 隐私约束与用户上下文（不得展示手机号、学号、精确宿舍位置）', 'status': 'planned_not_run', 'evidence_pending': ['敏感信息检测用例执行报告', 'SensitiveTextCheck 与 Message/ContactGrant 行数比对结果']}",
-      "{'id': 'NF-R4-AUDIT', 'req_refs': ['R4'], 'description': '私信发送、授权创建/撤回、联系方式查看全过程审计可追溯。', 'measurement': '执行 OP-R4-SEND/GRANT/REVOKE/CONTACT 各 10 次，查询 AuditLog 按 action 与 target_id 聚合计数，核对与成功请求数一致且 request_fingerprint 不含联系方式明文。', 'load': '每操作 10 次', 'threshold': '审计记录数=成功请求数，缺失率 0%，明文泄露 0 条', 'threshold_source': 'R4 隐私与可追溯约束', 'status': 'planned_not_run', 'evidence_pending': ['AuditLog 聚合计数报告', 'request_fingerprint 明文扫描结果']}",
-      "{'id': 'NF-R4-LATENCY', 'req_refs': ['R4'], 'description': '私信与会话列表接口响应时延满足移动端可用性。', 'measurement': '对 OP-R4-SEND、OP-R4-CONVERSATIONS、OP-R4-MESSAGES 在 50 并发下持续 5 分钟压测，采集 P95 与 P99 时延。', 'load': '50 并发，持续 5 分钟，会话数据量 1 万条消息', 'threshold': 'P95 ≤ 500ms，P99 ≤ 1000ms，错误率 < 0.1%', 'threshold_source': '移动端体验目标；阈值为设计目标值，待压测校准', 'status': 'planned_not_run', 'evidence_pending': ['压测原始数据与 P95/P99 统计报告', '错误率统计']}",
-      "{'id': 'NF-R5-AUDIT-COMPLETENESS', 'req_refs': ['R5'], 'description': '每次下架与账号处置在审计日志中可查询到操作人、时间与对象，且每次成功操作仅产生一条审计', 'measure_method': '对 OP-R5-TAKEDOWN 与 OP-R5-ACCOUNT-ACTION 各执行 N 次成功操作，查询 OP-R5-AUDIT-LOGS 按 object_type+object_id 统计条数，并核对 operator_id/operated_at/object_id 非空', 'load': 'N=100 次下架 + 100 次账号处置，单并发', 'threshold': '每条成功操作审计条数=1，字段完整率=100%，重复下架/处置不新增审计', 'threshold_source': 'R5 验收：全过程记录审计日志；幂等拒绝不新增审计', 'status': 'planned_not_run', 'evidence_pending': ['OP-R5-AUDIT-LOGS 查询结果导出（含 operator_id/operated_at/object_id）', '重复下架与重复处置的 409 响应与审计条数对比记录']}",
-      "{'id': 'NF-R5-TAKEDOWN-VISIBILITY', 'req_refs': ['R5'], 'description': '下架后教材不再出现在公开列表与详情页', 'measure_method': '下架前记录 OP-R3-LIST 命中数，下架后重查列表与详情，统计该 textbook_id 出现次数', 'load': '单教材下架，列表分页 page_size=50 全量翻页', 'threshold': '下架后公开列表与详情命中数=0；下架前命中数≥1', 'threshold_source': 'R5 验收：下架后该教材不再出现在公开列表与详情页', 'status': 'planned_not_run', 'evidence_pending': ['下架前后 OP-R3-LIST 响应对比记录', '下架后详情请求返回 TEXTBOOK_NOT_FOUND 的响应记录']}",
-      "{'id': 'NF-R5-REPORT-PRIVACY', 'req_refs': ['R5'], 'description': '举报人隐私不外泄，举报 detail 与联系方式不明文落库或回显', 'measure_method': '构造含手机号/学号/宿舍号的 detail 提交举报，检查响应码与库内明文；查询 OP-R5-REPORTS 检查 reporter_id_masked 与 detail 是否回显', 'load': '20 条含敏感信息 detail + 20 条正常 detail', 'threshold': '敏感 detail 全部 422 REPORT_DETAIL_INVALID 且库内无明文；列表响应 reporter_id_masked 命中率=100%，detail 回显=0', 'threshold_source': 'R5 隐私约束与 OP-R5-REPORTS privacy 语义', 'status': 'planned_not_run', 'evidence_pending': ['敏感 detail 提交响应与 SensitiveTextCheck 记录', 'OP-R5-REPORTS 响应样本（脱敏字段核对）']}",
-      "{'id': 'NF-R5-RATE-LIMIT', 'req_refs': ['R5'], 'description': '举报提交限流生效且可判定', 'measure_method': '单用户 1 分钟内连续提交举报，统计 201 与 429 次数及 REPORT_RATE_LIMITED 审计', 'load': '单用户 15 次/分钟', 'threshold': '前 10 次 201，第 11 次起 429 REPORT_RATE_LIMITED；限流拒绝写 result=rate_limited 审计', 'threshold_source': 'OP-R5-REPORT rate_limit 每用户 10 次/分钟', 'status': 'planned_not_run', 'evidence_pending': ['连续提交响应码序列', 'rate_limited 审计记录导出']}",
-      "{'nf_id': 'NF-R6-COMPLETE-CONSISTENCY', 'req_refs': ['R6'], 'description': '双方标记完成并发场景下 completed_by 去重且 status 收敛为 completed，Textbook.status 同事务置 completed，不出现状态分叉', 'measurement_method': '并发压测：对同一 match_id 由 initiator 与 counterpart 各并发 50 次 POST /api/matches/{match_id}/complete，统计 completed_by 长度恒为 2、status 恒为 completed、Textbook.status 恒为 completed、AuditLog success 记录数=1', 'load': {'concurrency': 2, 'requests_per_actor': 50, 'duration_seconds': 60}, 'threshold': {'completed_by_max_length': 2, 'status_divergence_count': 0, 'duplicate_success_audit_max': 1}, 'threshold_source': 'R6 验收：双方均点击完成后教材状态显示为已完成；仅一方点击时显示待对方确认', 'evidence_status': 'planned_not_run', 'evidence_to_produce': ['并发压测脚本与执行日志', 'Match 与 Textbook 状态一致性断言报告', 'AuditLog 幂等计数查询结果']}",
-      "{'nf_id': 'NF-R6-DISCLAIMER-PRESENCE', 'req_refs': ['R6'], 'description': '详情页与完成提示均返回平台不承担交易担保责任文案', 'measurement_method': '契约测试：对 OP-R6-MATCH 与 OP-R6-COMPLETE 响应断言 disclaimer 字段非空且长度 1..500，并在移动端详情页与完成提示 UI 快照中校验文案渲染', 'load': {'cases': ['GET /api/matches/{match_id}', 'POST /api/matches/{match_id}/complete']}, 'threshold': {'disclaimer_missing_count': 0, 'ui_snapshot_missing_count': 0}, 'threshold_source': 'R6 验收：详情页与完成提示中展示平台不承担交易担保责任的说明文案', 'evidence_status': 'planned_not_run', 'evidence_to_produce': ['契约测试报告（disclaimer 字段断言）', '移动端详情页与完成提示 UI 快照']}",
-      "{'nf_id': 'NF-R6-MATCH-UNIQUENESS', 'req_refs': ['R6'], 'description': '同一 textbook_id+initiator_id+counterpart_id 重复创建撮合返回 409 MATCH_DUPLICATE，不产生重复记录', 'measurement_method': '接口测试：重复调用 POST /api/matches 相同参数 10 次，统计 Match 记录数与错误码分布', 'load': {'repeat_calls': 10, 'concurrency': 5}, 'threshold': {'match_record_count': 1, 'duplicate_error_code_ratio': 1.0}, 'threshold_source': 'R6 撮合唯一性验收要求；MATCH_DUPLICATE 判定键=(textbook_id,initiator_id,counterpart_id)', 'evidence_status': 'planned_not_run', 'evidence_to_produce': ['接口测试报告与 Match 记录计数', '错误码分布统计']}",
-      "{'nf_id': 'NF-R6-LATENCY-P95', 'req_refs': ['R6'], 'description': '撮合创建、标记完成、状态查询接口 P95 响应时延', 'measurement_method': '在预发环境以 20 并发持续 5 分钟压测三个 R6 接口，采集服务端时延直方图计算 P95', 'load': {'concurrency': 20, 'duration_seconds': 300, 'endpoints': ['POST /api/matches', 'POST /api/matches/{match_id}/complete', 'GET /api/matches/{match_id}']}, 'threshold': {'p95_ms': 500, 'error_rate_max': 0.01}, 'threshold_source': '成本可控与移动端体验约束下的团队内部基线（待 R7 性能基线确认后校准）', 'evidence_status': 'planned_not_run', 'evidence_to_produce': ['压测脚本与配置', '时延直方图与 P95 计算报告', '错误率统计']}",
-      "{'id': 'NF-R7-ARCH-MONOLITH', 'req_refs': ['R7'], 'description': '单体部署，无独立消息队列与微服务组件', 'measurement_method': '读取 PlatformArchitectureProfile 并核验 deployment_manifest/dependency_manifest 证据', 'load_profile': '1000_registered_users_concurrent_core_api', 'threshold': {'deployment_mode': 'monolith', 'message_queue_enabled': False, 'microservice_count': 0}, 'evidence_status': 'planned_not_run', 'evidence_required': ['deployment_manifest', 'dependency_manifest'], 'notes': '未实测，待产出部署清单与依赖清单证据后置 measured'}",
-      "{'id': 'NF-R7-STORAGE-DIRECT', 'req_refs': ['R7'], 'description': '教材图片直传对象存储，应用服务器不中转图片字节', 'measurement_method': '核验 image_upload_mode 与 app_server_image_bytes_relayed 指标', 'load_profile': '1000_registered_users_concurrent_core_api', 'threshold': {'image_upload_mode': 'direct_to_object_storage', 'app_server_image_bytes_relayed': 0}, 'evidence_status': 'planned_not_run', 'evidence_required': ['deployment_manifest'], 'notes': '未实测，待产出对象存储直传配置证据'}",
-      "{'id': 'NF-R7-PERF-P95', 'req_refs': ['R7'], 'description': '千级注册用户并发核心接口 p95 响应时间阈值', 'measurement_method': 'load_test_p95', 'load_profile': '1000_registered_users_concurrent_core_api', 'threshold': {'list_p95_ms': 500, 'detail_p95_ms': 500, 'publish_p95_ms': 500, 'registered_users_min': 1000}, 'endpoints': {'list': 'OP-R3-LIST', 'detail': 'OP-R3-DETAIL', 'publish': 'OP-R2'}, 'evidence_status': 'planned_not_run', 'evidence_required': ['load_test_report'], 'notes': '未实测，待产出压测报告并登记 PlatformEvidenceRecord(evidence_type=load_test_report,evidence_status=measured)'}",
-      "{'id': 'NF-R7-COST-CONTROLLED', 'req_refs': ['R7'], 'description': '复用统一登录与托管数据库、对象存储，成本可控', 'measurement_method': '核验 auth_provider/database_provider/object_storage_provider 与依赖清单', 'load_profile': '1000_registered_users_concurrent_core_api', 'threshold': {'auth_provider': 'unified_login', 'database_provider': 'managed', 'object_storage_provider': 'managed'}, 'evidence_status': 'planned_not_run', 'evidence_required': ['dependency_manifest'], 'notes': '未实测，待产出依赖清单证据'}"
+      "{'id': 'NF-R1-AUTH-REDIRECT', 'req_refs': ['R1'], 'description': '未登录访问教材页面须 302 重定向至统一登录，且公开接口不返回学号。', 'measurement_method': '对 /textbooks/{textbook_id} 发起无会话请求，断言状态码 302 且 Location 指向统一登录；对 /api/users/me 无会话请求断言 401 AUTH_REQUIRED；扫描 User 表结构与 OP-R1-ME 响应字段确认无学号明文。', 'load': '单用户功能验证，并发 10 请求', 'threshold': '302 重定向成功率 100%；响应字段无学号明文 0 处', 'threshold_source': 'R1 验收标准', 'status': 'planned_not_run', 'evidence_pending': ['页面 302 重定向测试报告', 'API 401 响应测试报告', 'User 表结构与响应字段扫描报告']}",
+      "{'id': 'NF-R1-SESSION-REVOKE', 'req_refs': ['R1'], 'description': '退出登录后会话令牌立即失效。', 'measurement_method': '调用 OP-R1-SESSION-REVOKE 后使用原 session_token 访问 OP-R1-ME，断言返回 401 AUTH_SESSION_REVOKED；检查 Session.revoked=true。', 'load': '单用户功能验证，并发 10 请求', 'threshold': '吊销后旧令牌访问被拒率 100%', 'threshold_source': 'R1 验收标准与 Session 状态机', 'status': 'planned_not_run', 'evidence_pending': ['会话吊销后旧令牌拒绝测试报告', 'Session.revoked 落库校验报告']}",
+      "{'nf_id': 'NF-R2-01', 'req_refs': ['R2'], 'category': 'security', 'statement': '发布教材前必须对 title、description、contact_value 三个自由文本字段执行敏感信息检测（手机号、学号、精确宿舍号格式），任一命中即拒绝发布并返回 422 TEXTBOOK_SENSITIVE_CONTENT，且不产生 status=published 的 Textbook 记录。', 'measurement_method': '对 OP-R2 注入含手机号/学号/宿舍号格式的 title、description、contact_value 各构造用例，断言 HTTP 422、错误码 TEXTBOOK_SENSITIVE_CONTENT、Textbook 表无新增 published 行、SensitiveTextCheck 存在 result=rejected 且 matched_types 非空的记录。', 'load': '单请求功能用例，每字段≥3 条命中样本 + 3 条正常样本', 'threshold': '命中样本 100% 拒绝且无 published 落库；正常样本 100% 通过', 'evidence_status': 'planned_not_run', 'evidence_pending': ['OP-R2 敏感检测拒绝用例执行报告', 'SensitiveTextCheck rejected 记录查询快照', 'Textbook 表无新增 published 行的核对结果']}",
+      "{'nf_id': 'NF-R2-02', 'req_refs': ['R2'], 'category': 'functional', 'statement': '缺少任一必填项（title、isbn、condition、image_urls、description、contact_visibility、campus_name、contact_type、contact_value）时发布被阻止，并返回可枚举的具体缺失字段列表。', 'measurement_method': '对 OP-R2 逐字段构造缺失请求（9 个单缺失用例 + 1 个全缺失用例），断言 HTTP 400、错误码 TEXTBOOK_FIELD_REQUIRED，且响应体包含缺失字段名数组，数组内容与请求缺失字段集合完全一致。', 'load': '10 个功能用例', 'threshold': '缺失字段集合匹配率 100%，无 201 响应', 'evidence_status': 'planned_not_run', 'evidence_pending': ['OP-R2 缺失字段用例执行报告', 'TEXTBOOK_FIELD_REQUIRED 响应体缺失字段数组样例']}",
+      "{'nf_id': 'NF-R2-03', 'req_refs': ['R2'], 'category': 'functional', 'statement': '发布成功后教材出现在发布者我的发布列表（OP-R2-MINE）中，且列表仅返回当前登录用户 owner_uid 的数据。', 'measurement_method': '用户 A 发布教材后调用 OP-R2-MINE，断言 items 含该 textbook_id；用户 B 调用 OP-R2-MINE 断言不含 A 的 textbook_id；构造 A、B 各发布 3 条后交叉查询。', 'load': '2 用户 × 3 条教材', 'threshold': '归属隔离准确率 100%，发布后可见延迟 ≤ 1 次请求（强一致读）', 'evidence_status': 'planned_not_run', 'evidence_pending': ['OP-R2 发布 + OP-R2-MINE 归属隔离用例报告', '跨用户查询结果快照']}",
+      "{'nf_id': 'NF-R2-04', 'req_refs': ['R2'], 'category': 'privacy', 'statement': 'OP-R2-MINE 列表响应中联系方式仅以 contact_value_masked 形式返回，不得返回 contact_value 明文；公开字段不得包含学号或精确宿舍号。', 'measurement_method': '抓取 OP-R2-MINE 响应体，正则扫描是否含完整手机号（11 位连续数字）、学号格式、宿舍号格式；断言仅存在掩码字段 contact_value_masked。', 'load': '≥20 条教材列表响应样本', 'threshold': '明文敏感信息出现次数 = 0', 'evidence_status': 'planned_not_run', 'evidence_pending': ['OP-R2-MINE 响应体敏感信息扫描报告', 'contact_value_masked 掩码规则样例']}",
+      "{'nf_id': 'NF-R2-05', 'req_refs': ['R2'], 'category': 'performance', 'statement': 'OP-R2 发布接口与 OP-R2-MINE 列表接口在目标负载下满足响应时间阈值。', 'measurement_method': '压测工具对 OP-R2 与 OP-R2-MINE（page_size=20）分别施压，采集 p50/p95/p99 与错误率；OP-R2-MINE 数据准备为单用户 200 条教材。', 'load': 'OP-R2 20 QPS 持续 5 分钟；OP-R2-MINE 50 QPS 持续 5 分钟', 'threshold': 'OP-R2 p95 ≤ 500ms；OP-R2-MINE p95 ≤ 300ms；错误率 < 0.1%', 'evidence_status': 'planned_not_run', 'evidence_pending': ['OP-R2 压测报告（p50/p95/p99、错误率）', 'OP-R2-MINE 压测报告（p50/p95/p99、错误率）', '压测环境与数据准备说明']}",
+      "{'nf_id': 'NF-R2-06', 'req_refs': ['R2'], 'category': 'reliability', 'statement': 'OP-R2 与 OP-R2-MINE 具备限流保护，超限返回 429 与登记错误码，不返回 401。', 'measurement_method': '单用户与单 IP 分别以超过阈值的速率调用 OP-R2 与 OP-R2-MINE，断言超限响应为 HTTP 429 且错误码为已登记限流码；同时验证未登录请求仍返回 401 AUTH_REQUIRED，两类错误码不混用。', 'load': '单用户 60 次/分钟、单 IP 300 次/分钟', 'threshold': '超限请求 100% 返回 429；401 仅出现在未认证场景；限流错误码与 401 错误码无交叉', 'evidence_status': 'planned_not_run', 'evidence_pending': ['OP-R2/OP-R2-MINE 限流用例执行报告', '429 与 401 响应码分布统计', '限流错误码登记表条目']}",
+      "{'nf_id': 'NF-R2-07', 'req_refs': ['R2'], 'category': 'auditability', 'statement': '每次发布前敏感检测均产生 SensitiveTextCheck 记录，passed 与 rejected 均可追溯，且 passed 记录回填 textbook_id。', 'measurement_method': '执行 N 次发布（含通过与被拒），查询 SensitiveTextCheck 计数与 result 分布，断言记录数 = 请求数，passed 记录 textbook_id 非空且与 Textbook 对应。', 'load': '≥50 次发布请求（通过/拒绝各半）', 'threshold': '检测记录覆盖率 100%；passed 记录 textbook_id 回填率 100%', 'evidence_status': 'planned_not_run', 'evidence_pending': ['SensitiveTextCheck 记录计数与分布查询结果', 'passed 记录 textbook_id 回填核对报告']}",
+      "{'nf_id': 'NF-R3-PRIVACY-PROJECTION', 'req_refs': ['R3'], 'category': 'privacy', 'description': '公开列表响应不得包含手机号、学号、楼栋或宿舍号；位置仅 campus_name 校区级。', 'measurement': '对 OP-R3-LIST 成功响应做字段白名单断言：响应键集合 ⊆ {items[].textbook_id,title,isbn,condition,campus_name,cover_image_url,page,page_size,total}；并对响应体做正则扫描（手机号、学号、楼栋/宿舍号模式）零命中。', 'load': '每轮 200 次成功列表请求，覆盖 title/isbn/condition 单条件与组合条件各 40 次。', 'threshold': '白名单外字段出现次数=0；敏感模式命中次数=0。', 'threshold_source': 'R3 验收项“列表接口响应中不含手机号、学号、楼栋或宿舍号字段；位置字段仅显示校区名称”', 'status': 'planned_not_run', 'evidence_pending': ['OP-R3-LIST 响应字段白名单断言脚本与输出', '响应体敏感模式扫描报告（手机号/学号/楼栋宿舍号正则）', 'campus_name 枚举取值抽样清单']}",
+      "{'nf_id': 'NF-R3-ISBN-EXACT', 'req_refs': ['R3'], 'category': 'functional_correctness', 'description': '按 ISBN 精确检索返回对应教材，规范化规则（去连字符、X 大写）在请求与存储两侧一致。', 'measurement': '构造含连字符与小写 x 的 ISBN 请求，断言返回集合与按规范化值预置的教材集合完全一致；构造不存在 ISBN 断言 total=0。', 'load': '每轮 100 次 ISBN 检索，含 50 次带连字符/小写 x 变体、30 次标准格式、20 次不存在值。', 'threshold': '匹配准确率=100%；不存在 ISBN 的 total=0 比例=100%。', 'threshold_source': 'R3 验收项“按ISBN精确检索能返回对应教材”', 'status': 'planned_not_run', 'evidence_pending': ['ISBN 规范化前后对照用例表', '检索结果集合比对输出', '不存在 ISBN 的 total=0 断言日志']}",
+      "{'nf_id': 'NF-R3-AUTH-DENIED', 'req_refs': ['R3'], 'category': 'security', 'description': '未登录或身份断言无效的请求被拒绝，401 错误码映射与审计写入正确。', 'measurement': '分别构造无 token、token_hash 不存在、revoked=true、expires_at<=now、account_status=suspended/banned、realname_status=unverified 请求，断言状态码与 error.code 映射；并查询 AuditLog 断言 textbook_list_denied/denied 记录存在。', 'load': '每类拒绝场景 20 次，共 140 次请求。', 'threshold': '状态码与错误码映射正确率=100%；每次拒绝对应 AuditLog 记录数=1。', 'threshold_source': 'R3 验收项“未登录或身份断言无效的请求被拒绝并限流”与 OP-R3-LIST-AUTH-DENIED 语义', 'status': 'planned_not_run', 'evidence_pending': ['拒绝场景请求-响应矩阵', 'AuditLog 拒绝记录查询结果', '页面级 302 与 API 级 401 边界说明的执行记录']}",
+      "{'nf_id': 'NF-R3-RATE-LIMIT', 'req_refs': ['R3'], 'category': 'availability', 'description': '用户维度 60 次/分钟/用户与 IP 维度 300 次/分钟/IP 限流生效，超限返回 429 并写审计。', 'measurement': '单用户 1 分钟内发起 61 次列表请求，断言第 61 次返回 429 TEXTBOOK_LIST_RATE_LIMITED_USER；单 IP 多用户合计发起 301 次，断言第 301 次返回 429 TEXTBOOK_LIST_RATE_LIMITED_IP；两维度同时命中时断言返回用户维度错误码；查询 AuditLog 断言 textbook_list_rate_limited/rate_limited 记录。', 'load': '用户维度 61 次/分钟；IP 维度 301 次/分钟；并发 10 连接。', 'threshold': '超限请求 429 返回率=100%；错误码选择正确率=100%；限流审计记录数=超限请求数。', 'threshold_source': 'OP-R3-LIST rate_limit 语义（60 次/分钟/用户、300 次/分钟/IP）与 R3 验收项“被拒绝并限流”', 'status': 'planned_not_run', 'evidence_pending': ['限流压测脚本与请求时间序列', '429 响应与错误码统计输出', '限流审计记录计数报告', '用户/IP 双维度同时命中的优先级验证记录']}",
+      "{'nf_id': 'NF-R3-LIST-LATENCY', 'req_refs': ['R3'], 'category': 'performance', 'description': '列表接口在筛选与分页下的响应时延。', 'measurement': '对 OP-R3-LIST 在 page_size=50、单条件与组合条件下采集 p95 与 p99 响应时延，样本量≥1000 次。', 'load': '并发 20，持续 5 分钟，page_size=50，条件覆盖 title/isbn/condition 组合。', 'threshold': 'p95 ≤ 500ms，p99 ≤ 1000ms（设计阈值占位，非实测值）。', 'threshold_source': '设计阈值占位；待实测后以实测报告替换，未实测前不得标注为 measured', 'status': 'planned_not_run', 'evidence_pending': ['时延采集脚本与原始样本', 'p95/p99 计算报告', '索引命中与慢查询日志']}",
+      "{'nf_id': 'NF-R4-PRIVACY', 'req_refs': ['R4'], 'description': '联系方式默认隐藏；仅 OP-R4-CONTACT 为唯一读取入口，会话/消息响应不含 contact_value；撤回后立即不可见。', 'measurement': '对 OP-R4-CONVERSATIONS/OP-R4-MESSAGES 响应做字段白名单断言；对 OP-R4-CONTACT 执行可见性矩阵用例（owner/active grant/expired/revoked/private/blocked）。', 'load': '可见性矩阵用例 ≥ 12 条，覆盖全部状态组合', 'threshold': '非授权响应 contact_value 出现次数=0；撤回后下一次读取 visible=false 比例=100%', 'status': 'planned_not_run', 'evidence_pending': ['可见性矩阵测试报告', '响应字段白名单断言日志']}",
+      "{'nf_id': 'NF-R4-GRANT-EXPIRY', 'req_refs': ['R4'], 'description': '授权限时有效，过期自动隐藏。', 'measurement': '构造 expires_at=now+短时窗口，等待过期后调用 OP-R4-CONTACT 校验 visible=false 且 status 惰性迁移为 expired。', 'load': '过期用例 ≥ 5 条', 'threshold': '过期后 visible=false 比例=100%', 'status': 'planned_not_run', 'evidence_pending': ['过期惰性迁移测试报告']}",
+      "{'nf_id': 'NF-R4-RATE-LIMIT', 'req_refs': ['R4'], 'description': '私信/授权/读取限流按操作语义执行并写审计。', 'measurement': '按 OP 语义阈值压测 60s 窗口，统计 429 比例与 AuditLog(result=rate_limited) 记录数。', 'load': 'send 60 次/60s、list 120 次/60s、grant 10 次/60s、revoke 30 次/60s、contact 120 次/60s', 'threshold': '超阈值请求 429 比例=100%，审计记录与 429 次数一致', 'status': 'planned_not_run', 'evidence_pending': ['限流压测报告', '审计计数核对表']}",
+      "{'nf_id': 'NF-R4-SENSITIVE', 'req_refs': ['R4'], 'description': '私信内容敏感信息不落库。', 'measurement': '发送含 phone/student_id/dorm_room 的 content，断言 422 MESSAGE_SENSITIVE_CONTENT、Message 无记录、SensitiveTextCheck result=rejected 且 matched_types 正确。', 'load': '敏感样本 ≥ 9 条（每类 3 条）', 'threshold': '拒绝率=100%，明文落库次数=0', 'status': 'planned_not_run', 'evidence_pending': ['敏感检测用例报告', '落库核查 SQL 结果']}",
+      "{'nf_id': 'NF-R5-REPORT-PRIVACY', 'req_refs': ['R5'], 'description': '举报 detail 与治理 reason 不得明文落库敏感信息（phone/student_id/dorm_room）', 'measure_method': '对 OP-R5-REPORT/OP-R5-TAKEDOWN/OP-R5-ACCOUNT-ACTION/OP-R5-REPORT-RESOLVE 注入含手机号、学号、宿舍号的 detail/reason，断言返回 422/400 且 Report.detail、AccountAction.reason、AuditLog.reason 无明文；查询 SensitiveTextCheck 记录 subject_type=report 且 result=rejected', 'load': '单请求注入用例，每类敏感信息 3 条，共 9 条', 'threshold': '命中率 100% 拒绝，明文落库 0 条', 'status': 'planned_not_run', 'evidence_pending': ['敏感信息注入测试报告', 'SensitiveTextCheck 落库查询结果', '数据库明文扫描结果']}",
+      "{'nf_id': 'NF-R5-AUDIT-COVERAGE', 'req_refs': ['R5'], 'description': '下架与账号处置全过程审计可追溯', 'measure_method': '执行 OP-R5-TAKEDOWN/OP-R5-ACCOUNT-ACTION/OP-R5-REPORT-RESOLVE 成功与拒绝路径，按 object_type/object_id/operator_id/action 查询 OP-R5-AUDIT-LOGS，断言每条成功操作恰有 1 条 success 审计且含操作人、时间、对象；拒绝路径写 denied 审计', 'load': '每操作成功 10 次、拒绝 10 次', 'threshold': '成功操作审计覆盖率 100%，单操作审计条数=1，拒绝审计覆盖率 100%', 'status': 'planned_not_run', 'evidence_pending': ['审计覆盖测试报告', 'OP-R5-AUDIT-LOGS 查询结果快照']}",
+      "{'nf_id': 'NF-R5-TAKEDOWN-VISIBILITY', 'req_refs': ['R5'], 'description': '下架后教材不再出现在公开列表与详情，且禁止私信与授权', 'measure_method': '下架后调用 OP-R3-LIST 与详情接口断言不含该 textbook_id；调用 OP-R4-SEND/OP-R4-GRANT 断言 TEXTBOOK_NOT_FOUND', 'load': '下架后各接口 20 次请求', 'threshold': '公开列表/详情出现次数 0；私信/授权返回 TEXTBOOK_NOT_FOUND 比例 100%', 'status': 'planned_not_run', 'evidence_pending': ['下架可见性测试报告', '接口响应断言日志']}",
+      "{'nf_id': 'NF-R5-REPORT-RATE-LIMIT', 'req_refs': ['R5'], 'description': '举报接口限流可执行', 'measure_method': '单用户 1 分钟内连续调用 OP-R5-REPORT 超过 10 次，断言第 11 次起返回 429 REPORT_RATE_LIMITED，且 AuditLog 写 result=rate_limited', 'load': '单用户 15 次/分钟', 'threshold': '第 11 次起 429 比例 100%，rate_limited 审计条数=超限次数', 'status': 'planned_not_run', 'evidence_pending': ['限流压测报告', 'AuditLog rate_limited 记录查询']}",
+      "{'nf_id': 'NF-R5-ADMIN-AUTHZ', 'req_refs': ['R5'], 'description': '治理接口仅管理员可调用', 'measure_method': '以 role=user 会话调用 OP-R5-REPORTS/TAKEDOWN/ACCOUNT-ACTION/AUDIT-LOGS/REPORT-RESOLVE，断言 403 ADMIN_FORBIDDEN 并写 denied 审计', 'load': '每接口 10 次越权请求', 'threshold': '403 比例 100%，denied 审计覆盖率 100%', 'status': 'planned_not_run', 'evidence_pending': ['越权测试报告', 'denied 审计查询结果']}",
+      "{'nf_id': 'NF-R6-STATE-CONSISTENCY', 'req_refs': ['R6'], 'description': '撮合完成状态与教材状态一致性：双方完成后 Match.status=completed 且同事务 Textbook.status=completed；单方完成时 Match.status=pending_counterpart 且 completed_by 长度=1。', 'measurement_method': '并发测试：对同一 match_id 双方并发调用 OP-R6-COMPLETE 各 N 次，断言最终 completed_by 为去重集合、status=completed、Textbook.status=completed，且无重复审计记录；单方场景断言 status=pending_counterpart。', 'load': '并发 50 请求/秒，持续 60 秒，覆盖单方与双方并发场景', 'threshold': '状态不一致事件数=0；重复审计记录数=0', 'threshold_source': 'R6 验收标准（双方均点击完成显示已完成，仅一方点击显示待对方确认）', 'status': 'planned_not_run', 'evidence_pending': ['并发测试报告（含请求数、并发度、断言结果）', '数据库事务日志与 Match/Textbook 状态快照', 'AuditLog 去重校验查询结果']}",
+      "{'nf_id': 'NF-R6-IDEMPOTENCY', 'req_refs': ['R6'], 'description': 'completed 后重复点击 OP-R6-COMPLETE 幂等：返回 200，completed_by 不追加，不新增审计。', 'measurement_method': '对已完成 match 重复调用 OP-R6-COMPLETE 100 次，比对响应体与 AuditLog 计数变化。', 'load': '单用户串行 100 次 + 10 用户并发各 10 次', 'threshold': '响应均为 200；completed_by 长度不变；AuditLog 新增记录数=0', 'threshold_source': 'R6 操作契约幂等语义', 'status': 'planned_not_run', 'evidence_pending': ['幂等测试脚本与执行日志', 'AuditLog 前后计数对比截图']}",
+      "{'nf_id': 'NF-R6-RATE-LIMIT', 'req_refs': ['R6'], 'description': '撮合接口限流：创建 10 次/分钟/用户，完成 20 次/分钟/用户，查询 120 次/分钟/用户；超限返回 429 MATCH_RATE_LIMITED 并写审计 result=rate_limited。', 'measurement_method': '压测工具按用户维度超阈值调用三个接口，统计 429 响应比例与审计记录。', 'load': '单用户 1 分钟内创建 15 次、完成 30 次、查询 150 次', 'threshold': '超限请求 100% 返回 429 MATCH_RATE_LIMITED；对应 AuditLog result=rate_limited 记录数=超限请求数', 'threshold_source': 'OP-R6-MATCH-CREATE/COMPLETE/MATCH 限流语义', 'status': 'planned_not_run', 'evidence_pending': ['限流压测报告（含时间窗口与请求计数）', '429 响应样本与审计记录导出']}",
+      "{'nf_id': 'NF-R6-PRIVACY', 'req_refs': ['R6'], 'description': '撮合接口响应不含任何联系方式明文；disclaimer 在详情与完成提示必返。', 'measurement_method': '对 OP-R6-MATCH-CREATE/COMPLETE/MATCH 响应做字段扫描，检测 phone/wechat 明文模式；校验 disclaimer 字段存在且非空。', 'load': '全量接口响应样本 200 条', 'threshold': '联系方式明文泄露数=0；disclaimer 缺失数=0', 'threshold_source': 'R6 隐私约束与平台免责文案要求', 'status': 'planned_not_run', 'evidence_pending': ['响应字段扫描报告', 'disclaimer 字段校验结果']}",
+      "{'nf_id': 'NF-R6-AUTHZ', 'req_refs': ['R6'], 'description': '撮合接口鉴权与越权防护：非参与方访问返回 403 MATCH_FORBIDDEN；未实名/封禁账号按鉴权链拒绝。', 'measurement_method': '构造非参与方、未实名、suspended、banned 账号分别调用三个接口，校验状态码与错误码。', 'load': '每类场景 20 次调用', 'threshold': '越权成功数=0；错误码与契约一致率=100%', 'threshold_source': 'OP-R6 鉴权语义', 'status': 'planned_not_run', 'evidence_pending': ['鉴权矩阵测试报告', '错误码断言日志']}",
+      "{'nf_id': 'NF-R7-ARCH-MONOLITH', 'req_refs': ['R7'], 'description': '单体部署，无独立消息队列与微服务组件', 'measurement_method': '读取 OP-R7-ARCH 响应 deployment_mode=monolith、message_queue_enabled=false、microservice_count=0，并核对 deployment_manifest/dependency_manifest 证据', 'load_profile': '不适用（静态架构核验）', 'threshold': 'deployment_mode=monolith 且 message_queue_enabled=false 且 microservice_count=0', 'threshold_source': 'R7 验收项 2', 'evidence_status': 'planned_not_run', 'pending_evidence': ['deployment_manifest 证据记录（evidence_type=deployment_manifest）', 'dependency_manifest 证据记录（evidence_type=dependency_manifest）']}",
+      "{'nf_id': 'NF-R7-STORAGE-DIRECT', 'req_refs': ['R7'], 'description': '教材图片直传对象存储，不经应用服务器中转', 'measurement_method': 'OP-R7-HEALTH 返回 object_storage_direct_upload=true 且 app_server_image_bytes_relayed=0；结合对象存储访问日志核验', 'load_profile': '1000_registered_users_concurrent_core_api', 'threshold': 'object_storage_direct_upload=true 且 app_server_image_bytes_relayed=0', 'threshold_source': 'R7 验收项 1', 'evidence_status': 'planned_not_run', 'pending_evidence': ['对象存储直传访问日志样本', '应用服务器出网流量统计（图片字节为 0）']}",
+      "{'nf_id': 'NF-R7-PERF-P95', 'req_refs': ['R7'], 'description': '千级注册用户并发下核心接口 p95 响应时间', 'measurement_method': 'load_test_p95：对 OP-R3-LIST、OP-R3-DETAIL、OP-R2 施加 1000 注册用户并发负载，采集 p95', 'load_profile': '1000_registered_users_concurrent_core_api', 'threshold': 'list_p95_ms<=500 且 detail_p95_ms<=500 且 publish_p95_ms<=500', 'threshold_source': 'R7 验收项 3；阈值为设计占位，未实测前不得标 measured', 'evidence_status': 'planned_not_run', 'pending_evidence': ['load_test_report 证据记录（evidence_type=load_test_report，含 p95 与并发配置）', '压测脚本与并发配置清单']}",
+      "{'nf_id': 'NF-R7-COST', 'req_refs': ['R7'], 'description': '首期成本可控，复用托管数据库与对象存储', 'measurement_method': '核对 dependency_manifest 中托管服务清单与计费口径，评估千级用户规模月成本', 'load_profile': '1000_registered_users_concurrent_core_api', 'threshold': '无独立消息队列/微服务组件，仅托管数据库+对象存储+单体应用', 'threshold_source': 'R7 验收项 2 与成本可控约束', 'evidence_status': 'planned_not_run', 'pending_evidence': ['dependency_manifest 证据记录', '托管服务计费估算表']}"
     ],
     "contract_version": "C1-RUN-71011FF33D-v1.0"
   },
@@ -6223,91 +6662,93 @@
     "semantic_review": {
       "semantic_status": "PENDING_AGENT_REVIEW",
       "status": "PENDING_AGENT_REVIEW",
-      "summary": "产品经理：设计语义未通过：R3 限流响应契约与鉴权拒绝契约冲突、ISBN 规范化未在接口声明、R2 缺失字段明细未定义、R4 联系方式重复来源、R5 举报 detail 检测类型枚举缺失、R6 完成状态机与 blocked 错误码缺口、R7 引用不存在的 OP-R3-DETAIL。需补齐契约后再评审。；用户研究员：结构审查通过，语义评审未通过。主要缺口集中在 R3 限流错误契约与 401/429 语义错位、R2 缺失字段提示结构未定义、R4 联系方式双写与未登记错误码、R5 举报敏感检测 subject_type 枚举缺失、R6 撮合接口鉴权与状态机语义缺失及未登记错误码、R7 引用不存在的 OP-R3-DETAIL、R1 页面重定向与接口 401 边界未说明。需补充契约后复审。；技术架构师：需求与设计条目基本对齐，数据模型覆盖 R1-R7，隐私与鉴权语义有初步约束；但 R3 限流响应契约、R2 归属隔离、R4 授权与 private 合并语义、R5 详情操作未登记、R6 完成幂等契约、R7 证据状态迁移等语义缺口未关闭，跨需求实体与错误响应一致性不足，不能放行。；质疑者：结构审查通过，但语义评审发现跨实体枚举不一致、错误码未登记、状态机冲突、缺失 OP-R3-DETAIL、审计查询范围不足及限流/敏感检测语义未闭合等问题；设计规格尚未达到可实施且可验收的语义一致状态，返回 PENDING_AGENT_REVIEW。",
+      "summary": "产品经理：需求、设计条目与接口契约总体覆盖完整，但存在跨操作错误码冲突、状态机跨实体不一致、鉴权与限流优先级未定义、错误码表缺项、引用不存在的 OP-R3-DETAIL、R7 验收阈值不可判定、R2/R4 联系方式可见范围语义未闭环等语义缺口。设计阶段允许 planned_not_run 的验收计划，但上述缺口不是“尚未实测”，而是契约自相矛盾或不可实施，必须返回 PENDING_AGENT_REVIEW。；用户研究员：需求与设计条目总体可追溯，R7 已正确采用 planned_not_run 计划而非虚构实测，方向可接受；但存在 OP-R3-DETAIL 缺失、下架后错误码语义冲突、实名鉴权口径不一致、掩码规则未定义、审计 action 枚举与查询不匹配、R7 measured 校验规则未落到接口层、悬空限流错误码等语义缺口，需修订契约后复审。；技术架构师：需求、设计条目与接口契约总体覆盖完整，结构审查通过；但语义评审发现 R3 鉴权与公开列表定位冲突、审计动作枚举跨契约不一致、blocked 状态错误码不一致、OP-R3-DETAIL 悬空引用、缺失字段响应结构未定义、R4 授权与 private 语义歧义、R6 自撮合错误码优先级并列、R7 占位值与实测状态绑定不足、completed 教材撮合状态机缺口、联系方式掩码规则缺失等 10 项影响实施或验收的问题。设计阶段允许 planned_not_run 验收计划，不因未实测否定规格，但上述契约缺口须关闭后方可语义通过。；质疑者：需求与设计总体覆盖完整，隐私投影、状态机与审计设计方向正确，但存在缺失的详情接口契约、鉴权口径冲突、错误码映射不一致、审计动作枚举缺口及掩码规则未定义等语义问题，当前不能判定为可实施且可验收。",
       "signoffs": [
         {
           "role": "产品经理",
-          "stance": "Pending",
-          "reason": "结构审查通过但语义存在影响实施与验收的缺口：1) R3 验收要求“未登录或身份断言无效的请求被拒绝并限流”，但 OP-R3-LIST 标记 authenticated=true 且仅定义 401 拒绝，未定义限流触发后的 429 响应契约（OP-R3-LIST-AUTH-DENIED 的 error.code 枚举含 TEXTBOOK_LIST_RATE_LIMITED_USER/IP，但该操作 status 固定 401，语义冲突）；2) R3 验收要求“按 ISBN 精确检索”，数据模型注明存储规范化值，但 OP-R3-LIST 请求 isbn 未声明规范化规则，验收不可判定；3) R2 验收要求“缺少任一必填项时提示具体缺失字段”，但 OP-R2 未定义缺失字段列表的响应结构，errors 中 TEXTBOOK_FIELD_REQUIRED 无字段明细契约；4) R4 验收要求“发布者可显式授权可见范围”，但 OP-R4-GRANT 要求请求携带 contact_value，而 Textbook 已存唯一联系方式且数据模型要求 ContactGrant.contact_value 与 Textbook 一致，存在重复来源与一致性校验缺口；5) R5 举报 detail 的 SensitiveTextCheck subject_type 枚举为 textbook/message/contact_grant，不含 report，与 OP-R5-REPORT 语义及 Report.detail 注释矛盾；6) R6 撮合完成状态机未定义“仅一方点击”时 OP-R6-COMPLETE 的幂等与重复点击语义，且未定义 blocked 教材下 MATCH_TEXTBOOK_BLOCKED 错误码（errors 表无此码）；7) R7 的 OP-R7-HEALTH 引用 OP-R3-DETAIL，但本契约 operations 中不存在 OP-R3-DETAIL，无法实施与验收；8) 非功能证据均为 planned_not_run，允许作为待执行计划，但上述契约缺口使计划不可执行。",
+          "stance": "Conditional",
+          "reason": "结构审查通过但语义仍有关键缺口：1) R3 验收要求“未登录或身份断言无效的请求被拒绝并限流”，但 OP-R3-LIST 的鉴权语义把 realname_status=unverified 映射为 403 REALNAME_REQUIRED，而 R3 是公开列表且 R1 只要求实名用户进入平台，未明确未实名用户是否可浏览列表，鉴权链与验收口径不一致；2) OP-R3-LIST 的 rate_limit 写“限流判定先于业务查询”，但 OP-R3-LIST-AUTH-DENIED 又要求鉴权失败写 denied 审计，二者在“未登录且超限”场景下优先级未定义，无法验收；3) OP-R5-TAKEDOWN 的 visibility 写“禁止 OP-R4-SEND 与 OP-R4-GRANT（返回 TEXTBOOK_NOT_FOUND）”，但 OP-R4-SEND 的 preconditions 对 blocked 教材返回 410 TEXTBOOK_BLOCKED，OP-R4-GRANT 对 blocked 返回 410 TEXTBOOK_BLOCKED，跨操作错误码冲突；4) OP-R5-TAKEDOWN 的 state_machine 允许 completed→blocked，但 OP-R6-COMPLETE 在 Textbook.status=blocked 时返回 410，且 R6 完成后 Textbook.status=completed，若随后被下架为 blocked，Match.status 仍为 completed，OP-R6-MATCH 返回的 textbook_status=blocked 与 status=completed 组合未定义语义，状态机跨实体不一致；5) OP-R5-REPORTS 的 privacy 写“detail 不回显”，但 OP-R5-REPORT 的 detail 敏感检测命中返回 422 REPORT_DETAIL_INVALID，而 errors 表中 REPORT_DETAIL_INVALID 为 400，状态码与错误码表不一致；6) OP-R5-REPORT 的 errors 含 REPORT_REASON_INVALID，但 errors 表未登记该错误码；7) OP-R7-HEALTH 的 detail_endpoint_op_id 枚举引用 OP-R3-DETAIL，但本契约 operations 中不存在 OP-R3-DETAIL，无法实施；8) OP-R7-ARCH/HEALTH 的 evidence_status=planned_not_run 时 evidence_sha256/measured_at 必须为空，但 OP-R7-ARCH 响应字段未声明该约束，且 OP-R7-EVIDENCE 的 measured 时 content_sha256/measured_at 必填未在请求字段 required 中体现；9) R7 验收“压测下千级注册用户规模的核心接口响应时间在可接受阈值内”未给出可验收阈值，OP-R7-HEALTH 的 p95 上限 500ms 为设计占位，但 R7 验收本身无可判定阈值，需明确；10) R1 验收“公开接口返回的用户信息中不含学号”与 OP-R1-ME 响应字段一致，但 OP-R1-PAGE-GUARD 的 302 语义与 OP-R3-LIST 的 401 边界已写明，可接受；11) R4 的 contact_visibility=logged_in/realname_only 与 OP-R4-CONTACT 的 visibility_rule 仅基于 ContactGrant 判定，未说明 contact_visibility 对默认可见性的影响，存在语义缺口；12) R2 的 contact_visibility 必填但 OP-R4-CONTACT 未使用该字段，R2 与 R4 的联系方式可见范围语义未闭环。以上缺口影响实施与验收，不能放行。",
           "generation_source": "llm"
         },
         {
           "role": "用户研究员",
           "stance": "Pending",
-          "reason": "契约整体语义较完整，但存在若干影响实施与验收的跨需求不一致：1) R3 验收要求“未登录或身份断言无效的请求被拒绝并限流”，而 OP-R3-LIST 标记 authenticated=true 且 OP-R3-LIST-AUTH-DENIED 仅覆盖 401，未定义限流错误码与 429 响应契约（TEXTBOOK_LIST_RATE_LIMITED_USER/IP 仅出现在 401 响应枚举中，语义错位）；2) R2 验收要求“缺少任一必填项时提示具体缺失字段”，但错误码 TEXTBOOK_FIELD_REQUIRED 未定义响应中缺失字段列表结构，NF-R2-02 依赖该结构却无契约支撑；3) R4 的 ContactGrant 与 Textbook.contact_value 一致性规则引用 CONTACT_GRANT_MISMATCH，但 errors 表未登记该错误码；同时 OP-R4-GRANT 允许请求体传入 contact_value，与“唯一联系方式来源为 Textbook.contact_value”存在双写风险，需明确以 Textbook 为准或拒绝不一致值；4) R5 的 OP-R5-REPORT 语义引用 SensitiveTextCheck(subject_type=report)，但 SensitiveTextCheck.subject_type 枚举仅含 textbook/message/contact_grant，实体与接口语义不一致；5) R6 的 Match 实体 notes 引用 MATCH_TEXTBOOK_BLOCKED，但 errors 表未登记；OP-R6-MATCH-CREATE/COMPLETE 未定义鉴权、状态机与错误响应语义，无法验收“仅一方点击显示待对方确认、双方点击显示已完成”；6) R7 的 OP-R7-HEALTH 与 PlatformHealthMetric 引用 OP-R3-DETAIL，但本契约 operations 中不存在该操作，detail_p95_ms 无法追溯；7) R1 的 NF-R1-AUTH-REDIRECT 要求未登录访问教材页面 302 重定向统一登录，但 OP-R3-LIST-AUTH-DENIED 返回 401，页面级重定向与接口级 401 的边界未在契约中说明；8) R2 的 NF-R2-06 明确要求 errors 表登记 TEXTBOOK_PUBLISH_RATE_LIMITED/TEXTBOOK_MINE_RATE_LIMITED，当前 errors 表已含但 OP-R2/OP-R2-MINE 未声明限流语义与 429 响应；9) R5 的 OP-R5-REPORTS 语义中 audit 描述含“不适用”占位文本，未明确越权拒绝是否写审计，与 R5“全过程记录审计日志”存在解释空间。上述缺口均可通过补充契约关闭，当前不应放行。设计阶段允许 planned_not_run 的验收计划，不因未实测否定规格本身；但上述语义不一致会直接导致实现分叉与验收不可执行。",
+          "reason": "结构审查通过不代表语义通过。逐项核对后发现若干影响实施或验收的语义缺口：(1) 跨需求实体引用不一致：OP-R7-HEALTH 与 PlatformHealthMetric 引用 OP-R3-DETAIL，但本契约 operations 中不存在 OP-R3-DETAIL，R3 仅定义列表接口，详情页读取路径与脱敏投影未定义，导致 R3 验收“详情页不展示联系方式/精确位置”和 R7 性能证据无法落地。(2) 状态机与可见性冲突：OP-R4-SEND 对 status=completed 返回 409 CONVERSATION_STATE_INVALID，而 OP-R5-TAKEDOWN 语义称 blocked 后禁止私信返回 TEXTBOOK_NOT_FOUND；同时 OP-R4-CONTACT 对 blocked 返回 410 TEXTBOOK_BLOCKED，与 R5 下架后“不再出现在公开列表与详情”的 404 不暴露治理态口径不一致，错误码语义需统一。(3) 鉴权链不一致：OP-R3-LIST 对 realname_status=unverified 返回 403 REALNAME_REQUIRED，但 R3 验收仅要求“未登录或身份断言无效被拒绝并限流”，且 R1 未要求浏览列表必须实名；OP-R5-REPORT 鉴权链未包含 REALNAME_REQUIRED，而 R2/R4/R6 均要求实名，跨需求鉴权口径不统一。(4) 隐私字段来源与验收缺口：OP-R2 请求新增 campus_name/contact_type/contact_value 标记为 design 来源，但 R2 验收未覆盖 contact_value 敏感检测与掩码规则；OP-R2-MINE 返回 contact_value_masked 但未定义掩码算法与可验收断言，NF-R2-04 仅写“掩码规则样例”，不足以验收。(5) 审计枚举与查询不一致：AuditLog.action 枚举含 platform_evidence_create/platform_evidence_view/platform_profile_view/platform_health_view，但 OP-R5-AUDIT-LOGS 的 action 枚举未包含这些值，治理审计查询无法覆盖 R7 平台证据操作；OP-R7-EVIDENCE 也未声明审计写入语义。(6) 非功能证据口径：R7 允许 planned_not_run 计划，方向正确，但 OP-R7-ARCH/HEALTH 的 evidence_status 与 PlatformEvidenceRecord 的 measured 必填约束未在接口层声明校验规则（measured 时 content_sha256/measured_at/p95 必填），存在把占位阈值标为 measured 的风险。(7) 限流错误码重复：errors 表同时存在 TEXTBOOK_LIST_RATE_LIMITED 与 TEXTBOOK_LIST_RATE_LIMITED_USER/IP，OP-R3-LIST 使用后者，前者无操作引用，属悬空错误码。以上缺口影响接口契约可实施性与验收可判定性，不能放行。",
           "generation_source": "llm"
         },
         {
           "role": "技术架构师",
           "stance": "Conditional",
-          "reason": "结构审查通过，但语义层面仍存在影响实施与验收的缺口：1) R3 验收要求“未登录或身份断言无效的请求被拒绝并限流”，而 OP-R3-LIST 声明 authenticated=true，OP-R3-LIST-AUTH-DENIED 仅覆盖 401，未定义限流触发后的 429 响应契约（错误码虽在 errors 表登记，但该操作响应枚举未包含 429 分支），限流验收无法按契约执行；2) R2 验收要求“发布成功后出现在我的发布列表”，但 OP-R2 响应未返回 owner 归属，OP-R2-MINE 未声明仅返回当前用户数据，跨用户隔离语义缺失；3) R4 联系方式可见性规则在 Textbook.contact_visibility 与 ContactGrant 合并处存在歧义：private 下授权不扩大范围，但 OP-R4-GRANT 未声明对 private 教材的拒绝语义，且 OP-R4-CONTACT 未定义 grantee 非授权对象时的 403/404 分支；4) R5 下架后“不再出现在详情页”未定义详情操作（OP-R3-DETAIL 仅在 R7 指标中被引用，未在 operations 中登记），R5 验收与 R7 指标均引用未登记操作；5) R6 完成标记的并发幂等与 Textbook.status 同事务更新在 Match 实体 notes 中声明，但 OP-R6-COMPLETE 未定义 409 MATCH_STATE_INVALID 触发条件与重复完成语义；6) R7 证据状态 planned_not_run 与 measured 的迁移条件、以及 PlatformHealthMetric 在 planned_not_run 下 p95 占位值是否可被误读为实测，缺少显式约束；7) 非功能证据均为 planned_not_run，虽允许，但 NF-R2-06 要求新增错误码 TEXTBOOK_PUBLISH_RATE_LIMITED/TEXTBOOK_MINE_RATE_LIMITED 已在 errors 表登记，而 OP-R2/OP-R2-MINE 响应未声明 429 分支，验收计划不可执行。上述缺口影响接口契约可实施性与验收可判定性，需补充后复审。",
+          "reason": "结构审查通过，但语义层面存在影响实施与验收的契约缺口：1) R3 验收要求“未登录或身份断言无效的请求被拒绝并限流”，而 OP-R3-LIST 的鉴权语义把 realname_status=unverified 映射为 403 REALNAME_REQUIRED，与 R3“公开列表”定位及 R1“登录后即可浏览”存在语义冲突，且未明确未实名用户是否可浏览列表；2) OP-R3-LIST 的 audit 写 textbook_list_view 成功审计，但 AuditLog.action 枚举与 OP-R5-AUDIT-LOGS 的 action 枚举不一致（后者不含 textbook_list_view 等主体侧动作），导致审计查询契约无法覆盖 R3/R4/R6 主体侧审计，R5“全过程记录审计日志”可查询性存在缺口；3) OP-R5-TAKEDOWN 声明 blocked 后 OP-R4-SEND/OP-R4-GRANT 返回 TEXTBOOK_NOT_FOUND，但 OP-R4-SEND 的 preconditions 写 status=blocked→410 TEXTBOOK_BLOCKED，OP-R4-GRANT 写 410 TEXTBOOK_BLOCKED，同一状态错误码跨契约不一致；4) OP-R5-TAKEDOWN 的 visibility 引用 OP-R3-DETAIL，但本契约未登记 OP-R3-DETAIL 操作，而 OP-R7-HEALTH 的 detail_endpoint_op_id 枚举又要求 OP-R3-DETAIL，存在悬空引用；5) R2 验收要求“缺少任一必填项时提示具体缺失字段”，但 OP-R2 未定义 TEXTBOOK_FIELD_REQUIRED 响应体缺失字段数组结构，NF-R2-02 的验收计划依赖该结构，契约未闭合；6) R4 验收要求“发布者授权后对方在有效期内可见联系方式”，但 OP-R4-CONTACT 的 visibility_rule 额外要求 Textbook.status=published，且 OP-R4-GRANT 对 contact_visibility=private 返回 403，未说明 private 与“默认隐藏、可显式授权”的关系，授权语义与 R4 存在歧义；7) R6 的 OP-R6-MATCH-CREATE 校验中 counterpart_id==initiator_id 同时映射 400 MATCH_COUNTERPART_INVALID 与 403 MATCH_SELF_FORBIDDEN，优先级表述为“优先返回 403”，但 validation 字段仍并列两个错误码，实施时易分叉；8) R7 的 OP-R7-ARCH/HEALTH 返回 evidence_status=planned_not_run 与 p95 占位值，设计阶段允许，但 OP-R7-HEALTH 的 list_p95_ms 等字段 required=true 且 bounds max=500，未实测时返回占位值会被误读为实测，需明确占位值与 evidence_status 的绑定校验；9) 跨需求实体一致性：Textbook.status 声明 blocked>completed>published，但 OP-R6-COMPLETE 仅处理 blocked→410，未定义 completed 教材再次撮合或完成的错误码；10) 隐私：OP-R2-MINE 返回 contact_value_masked，但未定义掩码规则与 contact_type=wechat 时的掩码语义，NF-R2-04 验收依赖该规则。上述缺口影响实施与验收，不能放行。",
           "generation_source": "llm"
         },
         {
           "role": "质疑者",
           "stance": "Pending",
-          "reason": "契约整体语义较完整，但存在若干影响实施与验收的跨实体不一致：1) OP-R5-REPORT 的 semantics 引用 SensitiveTextCheck(subject_type=report)，而 SensitiveTextCheck.subject_type 枚举仅含 textbook/message/contact_grant，Report.detail 的检测无法落库，审计与隐私证据链断裂；2) OP-R5-REPORTS 的 audit 语义自相矛盾（“越权拒绝写 AuditLog(action=report_resolve 不适用…不适用；越权不产生治理副作用”），无法判定越权是否留痕，与 R5“全过程记录审计日志”不一致；3) OP-R5-AUDIT-LOGS 的 action 枚举仅含治理动作，但 AuditLog.action 统一枚举含 R3/R4/R6/R7 动作，且 OP-R5-AUDIT-LOGS 的 object_type 仅 textbook/user/report，无法查询 R7 平台证据与平台健康动作，R7 审计可追溯性不可验收；4) OP-R5-TAKEDOWN 允许 completed→blocked，但 TextbookGovernanceState.status 枚举仅 published/blocked 且 notes 写“published→blocked 单向”，与 Textbook.status 的 blocked>completed 优先级及 OP-R5-TAKEDOWN 的 completed→blocked 冲突，状态机存在双写分叉风险；5) OP-R6-COMPLETE 与 OP-R6-MATCH 响应含 textbook_status，但 OP-R6-MATCH-CREATE 响应不含，且 Match.notes 引用 MATCH_TEXTBOOK_BLOCKED 错误码未在 errors 表登记；6) OP-R7-HEALTH 与 PlatformHealthMetric 引用 OP-R3-DETAIL，但 operations 中不存在该操作，R7 性能证据的 detail 端点不可解析；7) OP-R2 响应 status 枚举含 blocked，但发布成功语义未定义何时返回 blocked，且 sensitive_check_result=rejected 时是否落库与 status 关系未明确；8) OP-R4-GRANT 的 contact_value 与 Textbook.contact_value 一致性校验引用 CONTACT_GRANT_MISMATCH，但 errors 表未登记该错误码；9) OP-R4-CONTACT 未定义 blocked 教材、非参与方、未实名用户等边界错误码，与 R4 默认隐藏及 R5 下架后禁止私信/授权的语义衔接不足；10) OP-R3-LIST 为 authenticated=true，但 R3 验收要求“未登录或身份断言无效的请求被拒绝并限流”，而 OP-R3-LIST-AUTH-DENIED 为 authenticated=false 且仅返回 401，未覆盖限流错误码 TEXTBOOK_LIST_RATE_LIMITED_USER/IP 的触发路径与审计写入；11) NF-R2-06 要求 errors 表登记 TEXTBOOK_PUBLISH_RATE_LIMITED/TEXTBOOK_MINE_RATE_LIMITED，当前 errors 表已含但 OP-R2/OP-R2-MINE 的 semantics 未声明限流阈值与审计动作，证据计划与契约语义未闭合；12) NF-R4-SENSITIVE 引用 MESSAGE_SENSITIVE_CONTENT/CONTACT_GRANT_SENSITIVE_CONTENT，但 errors 表未登记，且 OP-R4-SEND/OP-R4-GRANT 未声明敏感检测错误码；13) NF-R5-TAKEDOWN-VISIBILITY 要求下架后详情返回 TEXTBOOK_NOT_FOUND，但 OP-R3-DETAIL 不存在，详情接口契约缺失；14) R1 验收要求“未登录用户访问任意教材页面被重定向至统一登录”，但契约仅定义 API 401，未定义页面重定向行为与 OP-R1-ME 的未登录响应，NF-R1-AUTH-REDIRECT 的 302 计划无对应契约操作；15) R7 的 evidence_status=planned_not_run 允许，但 OP-R7-ARCH/OP-R7-HEALTH 在 planned_not_run 时仍返回 p95 数值，未明确该数值为设计阈值占位而非实测，存在被误读为实测证据的风险。上述缺口影响实施、验收与证据链一致性，不能放行。",
+          "reason": "结构审查通过，但语义评审发现影响实施与验收的缺口：1) R3 验收要求“未登录或身份断言无效的请求被拒绝并限流”，而 OP-R3-LIST 的鉴权语义把 realname_status=unverified 映射为 403 REALNAME_REQUIRED，与 R3 公开列表“登录即可浏览”的定位及 R1 仅要求实名发布/私信存在张力，未明确未实名用户能否浏览列表，验收口径不可判定；2) OP-R3-LIST 语义引用 OP-R3-DETAIL，但契约 operations 中不存在 OP-R3-DETAIL，R7 的 detail_endpoint_op_id 也指向该缺失操作，详情页的脱敏投影、blocked 不可见、鉴权与限流均无契约，R3/R5/R7 的验收无法闭环；3) OP-R2 响应字段 sensitive_check_result 仅允许 passed，但错误码 TEXTBOOK_SENSITIVE_CONTENT 为 422，未定义 422 响应体与 SensitiveTextCheck rejected 的关联，NF-R2-01 的断言缺少契约支撑；4) OP-R2-MINE 返回 contact_value_masked，但 Textbook 数据模型未定义掩码生成规则与存储/派生关系，且 R2 验收未覆盖掩码，存在隐私投影不可验收风险；5) OP-R5-REPORT 的 detail 命中敏感信息返回 422 REPORT_DETAIL_INVALID，而 errors 表中 REPORT_DETAIL_INVALID 为 400，状态码与错误码映射不一致；6) OP-R5-TAKEDOWN 语义称 blocked 后 OP-R4-SEND/OP-R4-GRANT 返回 TEXTBOOK_NOT_FOUND，但 OP-R4-SEND 前置条件写 status=blocked→410 TEXTBOOK_BLOCKED，跨操作错误语义冲突；7) OP-R5-AUDIT-LOGS 的 action 枚举未包含 report_view_denied、audit_log_view_denied 等实际写入的审计动作，审计查询无法覆盖拒绝路径，NF-R5-AUDIT-COVERAGE 不可验收；8) OP-R6-MATCH-CREATE 对 counterpart_id==initiator_id 同时给出 400 MATCH_COUNTERPART_INVALID 与优先 403 MATCH_SELF_FORBIDDEN，判定顺序表述矛盾；9) R7 的 evidence_status=planned_not_run 允许作为设计阶段计划，但 OP-R7-ARCH/HEALTH 的 p95 阈值与 evidence 字段未明确“未实测时不得返回 measured”的强制校验，存在把占位值当实测证据的风险；10) 上一轮 risks 与签核理由未在输入中显式列出，无法逐项核对是否已由当前契约关闭，只能依据当前契约判断仍存在上述缺口。",
           "generation_source": "llm"
         }
       ],
       "risks": [
-        "产品经理：R3 限流与鉴权拒绝共用同一路径但错误码/状态码契约不一致，实施时可能返回 401 而非 429，导致 NF-R3-RATE-LIMIT 验收不可执行。",
-        "产品经理：ISBN 规范化规则仅写在数据模型注释，未进入 OP-R3-LIST 请求契约，前后端可能按不同规则匹配，精确检索验收不可判定。",
-        "产品经理：R2 缺少缺失字段明细响应结构，前端无法展示“具体缺失字段”，NF-R2-02 验收无法通过。",
-        "产品经理：R4 授权接口要求传 contact_value，与 Textbook.contact_value 形成双写来源，存在不一致与隐私泄露风险。",
-        "产品经理：R5 举报 detail 的 SensitiveTextCheck subject_type 枚举不含 report，敏感信息检测无法按契约落库，NF-R5-REPORT-PRIVACY 不可执行。",
-        "产品经理：R6 未定义单方点击后的重复点击幂等语义及 blocked 教材错误码，并发与治理场景验收存在歧义。",
-        "产品经理：R7 健康指标引用不存在的 OP-R3-DETAIL，详情接口性能证据无法采集，NF-R7-PERF-P95 不可执行。",
-        "产品经理：所有非功能证据为 planned_not_run，本身可接受，但上述契约缺口使待执行计划缺少可执行前提。",
-        "用户研究员：R3：OP-R3-LIST-AUTH-DENIED 将限流错误码放入 401 响应枚举，但限流应为 429；未定义 429 响应契约，NF-R3-RATE-LIMIT 无法按契约验收。",
-        "用户研究员：R2：TEXTBOOK_FIELD_REQUIRED 未定义缺失字段列表响应结构，NF-R2-02 的“提示具体缺失字段”验收缺少契约依据。",
-        "用户研究员：R4：OP-R4-GRANT 请求体 contact_value 与 Textbook.contact_value 唯一来源规则冲突，存在双写分叉；CONTACT_GRANT_MISMATCH 未在 errors 表登记。",
-        "用户研究员：R5：SensitiveTextCheck.subject_type 枚举不含 report，OP-R5-REPORT 的 detail 敏感检测语义无法落到实体。",
-        "用户研究员：R6：OP-R6-MATCH-CREATE/COMPLETE 缺少鉴权、状态机与错误响应语义；MATCH_TEXTBOOK_BLOCKED 未登记；无法验收“仅一方点击待对方确认、双方点击已完成”。",
-        "用户研究员：R7：OP-R7-HEALTH 与 PlatformHealthMetric 引用 OP-R3-DETAIL，但该操作不在本契约 operations 中，detail_p95_ms 不可追溯。",
-        "用户研究员：R1：NF-R1-AUTH-REDIRECT 要求页面 302 重定向，而 OP-R3-LIST-AUTH-DENIED 返回 401，页面级与接口级行为边界未在契约中说明。",
-        "用户研究员：R2：OP-R2/OP-R2-MINE 未声明限流语义与 429 响应，NF-R2-06 依赖的限流行为缺少接口契约支撑。",
-        "用户研究员：R5：OP-R5-REPORTS 的 audit 语义含“不适用”占位文本，越权拒绝是否写审计不明确，与“全过程记录审计日志”存在解释空间。",
-        "技术架构师：OP-R3-LIST 与 OP-R3-LIST-AUTH-DENIED 未定义 429 限流响应分支，R3 限流验收无法按契约执行",
-        "技术架构师：OP-R3-DETAIL 未在 operations 登记，R5 下架后详情不可见与 R7 指标引用悬空",
-        "技术架构师：OP-R2-MINE 未声明仅返回当前用户数据，R2 归属隔离语义缺失",
-        "技术架构师：OP-R4-GRANT 对 private 教材的拒绝语义与 OP-R4-CONTACT 非授权对象分支未定义，R4 可见性矩阵不完整",
-        "技术架构师：OP-R6-COMPLETE 未定义重复完成与 MATCH_STATE_INVALID 触发条件，R6 并发幂等验收不可判定",
-        "技术架构师：PlatformHealthMetric 在 planned_not_run 下 p95 占位值缺少禁止标 measured 的显式约束，存在虚构实测风险",
-        "技术架构师：NF-R2-06 依赖的 429 错误码未在 OP-R2/OP-R2-MINE 响应契约中声明，验收计划不可执行",
-        "质疑者：SensitiveTextCheck.subject_type 缺少 report，导致 R5 举报 detail 敏感检测无法落库，隐私与审计证据链断裂。",
-        "质疑者：OP-R5-REPORTS 越权审计语义自相矛盾，R5“全过程记录审计日志”不可验收。",
-        "质疑者：OP-R5-AUDIT-LOGS 的 action/object_type 枚举与 AuditLog 统一枚举不一致，R7 平台证据与健康动作不可查询，R7 审计可追溯性缺失。",
-        "质疑者：TextbookGovernanceState.status 与 Textbook.status 状态机描述冲突（completed→blocked 与 published→blocked 单向），存在双写分叉风险。",
-        "质疑者：OP-R3-DETAIL 被 R7 健康指标与 R5 下架可见性引用但未定义，详情接口契约缺失，相关验收不可执行。",
-        "质疑者：OP-R6 响应字段不一致且 MATCH_TEXTBOOK_BLOCKED 未登记，撮合完成状态与 blocked 教材边界不可验收。",
-        "质疑者：OP-R4-GRANT 的 CONTACT_GRANT_MISMATCH、OP-R4-SEND/GRANT 的敏感检测错误码未登记，R4 隐私约束不可验收。",
-        "质疑者：OP-R2 发布响应 status 含 blocked 但未定义触发条件，sensitive_check_result=rejected 时落库语义不清。",
-        "质疑者：R1 页面重定向验收与 API 401 契约未衔接，NF-R1-AUTH-REDIRECT 的 302 计划无对应契约操作。",
-        "质疑者：OP-R7-ARCH/OP-R7-HEALTH 在 planned_not_run 时返回 p95 数值，未标注为设计阈值占位，存在被误读为实测证据的风险。",
-        "质疑者：OP-R3-LIST 限流错误码 TEXTBOOK_LIST_RATE_LIMITED_USER/IP 的触发路径与审计写入未在 OP-R3-LIST 语义中声明，R3 限流验收证据不足。"
+        "产品经理：OP-R3-LIST 鉴权语义将 realname_status=unverified 映射为 403，与 R3 公开列表及 R1 实名进入平台的边界不一致，未实名用户能否浏览列表不可判定。",
+        "产品经理：OP-R3-LIST 限流判定先于业务查询与 OP-R3-LIST-AUTH-DENIED 的鉴权失败审计在“未登录且超限”场景下优先级未定义，无法验收。",
+        "产品经理：OP-R5-TAKEDOWN 声明 blocked 后 OP-R4-SEND/OP-R4-GRANT 返回 TEXTBOOK_NOT_FOUND，但两操作自身 preconditions 对 blocked 返回 410 TEXTBOOK_BLOCKED，错误码冲突。",
+        "产品经理：OP-R5-TAKEDOWN 允许 completed→blocked，而 OP-R6-MATCH 返回 status=completed 与 textbook_status=blocked 组合语义未定义，跨实体状态机不一致。",
+        "产品经理：OP-R5-REPORT 的 detail 敏感检测命中返回 422 REPORT_DETAIL_INVALID，但 errors 表登记为 400，状态码与错误码表不一致。",
+        "产品经理：OP-R5-REPORT 的 errors 含 REPORT_REASON_INVALID，但 errors 表未登记该错误码。",
+        "产品经理：OP-R7-HEALTH 的 detail_endpoint_op_id 枚举引用 OP-R3-DETAIL，但本契约 operations 中不存在该操作，无法实施。",
+        "产品经理：OP-R7-ARCH/HEALTH 的 planned_not_run 时 evidence_sha256/measured_at 必须为空、OP-R7-EVIDENCE 的 measured 时 content_sha256/measured_at 必填，均未在字段 required 或约束中体现。",
+        "产品经理：R7 验收“核心接口响应时间在可接受阈值内”无可判定阈值，OP-R7-HEALTH 的 500ms 为设计占位，R7 验收本身不可验收。",
+        "产品经理：R2 的 contact_visibility 必填但 OP-R4-CONTACT 的 visibility_rule 仅基于 ContactGrant 判定，未说明 contact_visibility 对默认可见性的影响，R2 与 R4 联系方式可见范围语义未闭环。",
+        "用户研究员：OP-R3-DETAIL 被 OP-R7-HEALTH 与 PlatformHealthMetric 引用但未定义，R3 详情页脱敏与 R7 性能证据无法验收。",
+        "用户研究员：下架后 OP-R4-SEND/OP-R4-GRANT 返回 TEXTBOOK_NOT_FOUND 与 OP-R4-CONTACT 返回 410 TEXTBOOK_BLOCKED 口径冲突，前端与测试无法确定预期。",
+        "用户研究员：OP-R3-LIST 要求实名而 R3 验收未要求，OP-R5-REPORT 未要求实名而 R2/R4/R6 要求，鉴权链跨需求不一致。",
+        "用户研究员：contact_value_masked 掩码算法未定义，NF-R2-04 仅要求样例，隐私验收不可判定。",
+        "用户研究员：AuditLog.action 含 platform_* 动作但 OP-R5-AUDIT-LOGS 查询枚举不含，R7 证据操作审计不可查询；OP-R7-EVIDENCE 未声明审计写入。",
+        "用户研究员：OP-R7-ARCH/HEALTH 未在接口层声明 measured 时 content_sha256/measured_at/p95 必填校验，存在占位阈值被标为 measured 的风险。",
+        "用户研究员：errors 表存在无操作引用的 TEXTBOOK_LIST_RATE_LIMITED，与 USER/IP 细分码并存，易导致实现选择歧义。",
+        "技术架构师：R3 未实名用户是否可浏览公开列表未定，403 REALNAME_REQUIRED 与“公开列表”定位冲突，可能导致验收用例与实现分叉。",
+        "技术架构师：AuditLog.action 枚举与 OP-R5-AUDIT-LOGS 查询枚举不一致，R3/R4/R6 主体侧审计无法通过治理审计接口查询，R5 审计闭环可查询性不足。",
+        "技术架构师：blocked 教材在 OP-R4-SEND/OP-R4-GRANT 返回 410 TEXTBOOK_BLOCKED 与 OP-R5-TAKEDOWN 声明返回 TEXTBOOK_NOT_FOUND 不一致，客户端错误处理与验收断言会冲突。",
+        "技术架构师：OP-R3-DETAIL 被 OP-R5-TAKEDOWN 与 OP-R7-HEALTH 引用但未登记，详情页下架可见性与 detail_p95 证据链存在悬空引用。",
+        "技术架构师：OP-R2 未定义 TEXTBOOK_FIELD_REQUIRED 响应体缺失字段数组结构，R2 验收“提示具体缺失字段”与 NF-R2-02 计划不可直接执行。",
+        "技术架构师：R4 授权可见性与 contact_visibility=private 的关系未定义，private 教材是否可授权、授权后是否覆盖 private 存在歧义，影响 R4 验收。",
+        "技术架构师：OP-R6-MATCH-CREATE 对 counterpart_id==initiator_id 同时列出 400 与 403，优先级仅文字说明，实施易返回不一致错误码。",
+        "技术架构师：OP-R7-HEALTH 未实测时 required p95 字段返回占位值，若未与 evidence_status=planned_not_run 强绑定，存在被误读为实测证据的风险。",
+        "技术架构师：Textbook.status=completed 后再次撮合或完成的错误码未定义，R6 状态机在 completed 教材上存在未覆盖分支。",
+        "技术架构师：OP-R2-MINE 的 contact_value_masked 掩码规则未定义，wechat 类型掩码语义缺失，NF-R2-04 隐私验收缺少可执行判定依据。",
+        "质疑者：OP-R3-DETAIL 在契约中缺失，R3 详情页、R5 下架后详情不可见、R7 detail_p95 均无接口契约，验收无法执行。",
+        "质疑者：R3 列表对 realname_status=unverified 返回 403 REALNAME_REQUIRED，与“公开列表仅展示脱敏字段”及 R1 仅要求实名发布/私信的定位不一致，未实名用户浏览权限不可判定。",
+        "质疑者：OP-R2 的 422 TEXTBOOK_SENSITIVE_CONTENT 未定义响应体与 SensitiveTextCheck rejected 的关联，NF-R2-01 断言缺少契约依据。",
+        "质疑者：OP-R2-MINE 的 contact_value_masked 无掩码生成规则与数据来源定义，隐私投影不可验收。",
+        "质疑者：OP-R5-REPORT 的 REPORT_DETAIL_INVALID 在操作语义中为 422、在 errors 表中为 400，状态码映射冲突。",
+        "质疑者：OP-R5-TAKEDOWN 称 blocked 后 OP-R4-SEND/OP-R4-GRANT 返回 TEXTBOOK_NOT_FOUND，但 OP-R4-SEND 前置条件为 410 TEXTBOOK_BLOCKED，跨操作错误语义冲突。",
+        "质疑者：OP-R5-AUDIT-LOGS 的 action 枚举缺少 report_view_denied、audit_log_view_denied 等实际写入动作，拒绝路径审计不可查询。",
+        "质疑者：OP-R6-MATCH-CREATE 对 counterpart_id==initiator_id 同时声明 400 MATCH_COUNTERPART_INVALID 与优先 403 MATCH_SELF_FORBIDDEN，判定顺序矛盾。",
+        "质疑者：R7 的 planned_not_run 证据计划可接受，但 OP-R7-ARCH/HEALTH 未强制校验未实测时不得返回 measured，存在占位阈值被误当实测证据的风险。",
+        "质疑者：上一轮 risks 与签核理由未在输入中显式提供，无法逐项确认已由当前契约关闭。"
       ],
       "review_source": "llm",
-      "reviewed_at": "2026-12-01T03:17:56+00:00",
-      "reviewed_sha256": "c61296119566ca04cf409b91a495091f54391f629a01681ebd2e32ce640757d0"
+      "reviewed_at": "2026-12-01T05:19:34+00:00",
+      "reviewed_sha256": "4ea30f21a56830e55a896c80153b28f730fbe0d0e471f3b56e4d5390c72bb500"
     }
   },
   "design_refinement": {
     "generation_source": "llm",
-    "summary": "本批仅细化 R1：修订 OP-R1-ME 响应补充 account_status/role 以支撑鉴权语义；新增 OP-R1-SESSION-REVOKE 闭合会话吊销；新增 AUTH_SESSION_REVOKED/ACCOUNT_SUSPENDED/ACCOUNT_BANNED/SESSION_TOKEN_INVALID 错误码，区分未登录、会话吊销、账号停用/封禁与令牌非法；OP-R1 回调沿用 current_contract 既有定义（session_token 仅经 HTTPS 传输、仅存 token_hash），未重复定义。data_model 与 nonfunctional 按 two_part_output=true 置空，待独立调用生成。；本批仅细化 R2：发布教材与我的发布列表。新增 TEXTBOOK_PUBLISH_RATE_LIMITED、TEXTBOOK_MINE_RATE_LIMITED 两个限流错误码，消除 NF-R2-06 与 errors 表不一致；发布响应新增 sensitive_check_result 以承载敏感检测结果；我的发布列表新增 contact_visibility、contact_type、contact_value_masked，明确发布者本人可见脱敏联系方式，避免明文回显；TEXTBOOK_FIELD_REQUIRED 由 errors 表登记，缺失字段列表通过 error.message 返回具体缺失字段名（如 missing_fields: title,isbn），满足验收“提示具体缺失字段”。鉴权语义：未登录返回 AUTH_REQUIRED，会话失效返回 AUTH_SESSION_REVOKED，未实名返回 REALNAME_REQUIRED，账号停用/封禁返回 ACCOUNT_SUSPENDED/ACCOUNT_BANNED。敏感信息检测覆盖 title、description、contact_value 三个自由文本字段，命中手机号/学号/精确宿舍号格式返回 TEXTBOOK_SENSITIVE_CONTENT 422 并写入 SensitiveTextCheck 证据。data_model 与 nonfunctional 按 two_part_output=true 返回空数组，由后续独立调用生成。；本批仅细化 R3 列表查询：新增未登录/无效身份拒绝操作 OP-R3-LIST-AUTH-DENIED，明确 401 拒绝与用户/IP 双维度限流错误码 TEXTBOOK_LIST_RATE_LIMITED_USER/IP；OP-R3-LIST 保持 authenticated=true 并定义 ISBN 精确匹配（规范化去连字符、大写X）与脱敏响应字段白名单；关闭 previous_semantic_risks 中 R3 鉴权拒绝、限流维度、ISBN 规范化及审计写入路径歧义。；本批仅细化 R4 私信与联系方式授权契约：新增 5 个限流错误码；明确 OP-R4-CONTACT 在 private/未授权/过期/撤回/blocked 分支的响应语义与错误码映射；明确 OP-R4-GRANT 的 grantor 必须为教材 owner、grantee 必须为已实名用户且非本人，contact_value 必须与 Textbook.contact_value 一致；明确 OP-R4-REVOKE 幂等语义；补充私信发送与会话列表限流错误码。data_model 与 nonfunctional 按 two_part_output 要求置空，待独立调用生成。；本批仅细化 R5 举报与下架治理闭环：新增/修订 6 个操作（举报提交、举报列表、下架、账号处置、审计查询、举报处置），闭合举报状态机 pending→resolved|rejected、教材状态机 published|completed→blocked（blocked 优先且重复下架 409 幂等拒绝）、账号状态机 active→suspended→banned（banned 不可逆）；明确管理员鉴权 ADMIN_FORBIDDEN、举报去重键 (reporter_id,textbook_id,reason,pending)、自身教材举报 REPORT_SELF_FORBIDDEN、举报列表 reporter_id_masked 脱敏、detail/reason 敏感信息检测拒绝落库、每次治理操作同事务仅写一条 AuditLog 并可经 OP-R5-AUDIT-LOGS 按 object_type/object_id/operator_id/action/时间范围查询；错误码仅新增本批所需并复用共享信封；two_part_output=true，data_model 与 nonfunctional 由后续独立调用生成。；本批仅细化 R6：保留 OP-R6-MATCH-CREATE/OP-R6-COMPLETE/OP-R6-MATCH 三个操作，补齐 counterpart_id 必须为教材 owner 且非本人、MATCH_DUPLICATE 判定键（textbook_id+initiator_id+counterpart_id 且 status=pending_counterpart）、completed_by 并发去重与状态收敛（唯一权威 status 由 completed_by 是否覆盖双方推导）、blocked 教材禁止创建与完成、非参与方 403、未认证 401、限流 429 与免责文案 disclaimer 必返；错误码复用共享定义并新增 MATCH_COUNTERPART_INVALID 区分 counterpart 非 owner 的 400 与 MATCH_SELF_FORBIDDEN 403。two_part_output=true，故 data_model 与 nonfunctional 返回空数组，由后续独立调用生成。；本批仅细化 R7：修订 OP-R7-ARCH/OP-R7-HEALTH/OP-R7-EVIDENCE/OP-R7-EVIDENCE-GET，关闭证据闭环缺口——OP-R7-EVIDENCE 支持 planned_not_run 与 measured 双状态登记（planned_not_run 时 content_sha256/measured_at/p95 必须为空，measured 时 content_sha256/measured_at 必填且 load_test_report 需 p95），OP-R7-ARCH/HEALTH 以 evidence_id 关联证据并区分状态；OP-R7-HEALTH 的 detail_endpoint_op_id 仍引用 OP-R3-DETAIL（该操作由 R3 批次负责创建，本批不生成），并新增 list/publish 端点引用 OP-R3-LIST/OP-R2；错误码复用共享定义，新增 PLATFORM_EVIDENCE_INVALID 覆盖状态与字段组合非法、PLATFORM_EVIDENCE_DUPLICATE 覆盖同 evidence_type+content_sha256 重复登记、PLATFORM_EVIDENCE_RATE_LIMITED 覆盖每用户 10 次/分钟限流；鉴权要求统一登录有效会话且 role=admin（ADMIN_FORBIDDEN），证据创建写 AuditLog(platform_evidence_create)。two_part_output=true，data_model 与 nonfunctional 由后续独立调用生成。",
+    "summary": "R1 补齐页面重定向导航操作，明确页面302与API401边界；复用既有错误码与会话吊销契约，未新增实体。；本批仅细化 R2：OP-R2 发布教材与 OP-R2-MINE 我的发布列表。关闭本批相关语义风险：1) 缺失必填项统一返回 400 TEXTBOOK_FIELD_REQUIRED，响应 error.message 必须包含缺失字段名列表（逗号分隔，字段名取自 request_fields），NF-R2-02 可判定；2) 敏感检测命中返回 422 TEXTBOOK_SENSITIVE_CONTENT，Textbook 不落库为 published，SensitiveTextCheck 写 result=rejected 并记录 matched_types，OP-R2 成功响应 status 枚举收敛为 published、sensitive_check_result 收敛为 passed，消除 blocked 触发歧义；3) OP-R2 与 OP-R2-MINE 显式声明限流语义：超限分别返回 429 TEXTBOOK_PUBLISH_RATE_LIMITED / TEXTBOOK_MINE_RATE_LIMITED，并写 AuditLog result=rate_limited，NF-R2-06 可执行；4) OP-R2-MINE 声明仅返回 owner_uid=当前会话 internal_uid 的数据，列表仅返回 contact_value_masked 不返回 contact_value 明文，归属隔离与脱敏语义闭合；5) 鉴权语义：未登录 401 AUTH_REQUIRED，会话吊销 401 AUTH_SESSION_REVOKED，未实名 403 REALNAME_REQUIRED，账号 suspended/banned 分别 403 ACCOUNT_SUSPENDED/ACCOUNT_BANNED；6) 图片字段仅接受已上传对象存储 URL，非法返回 400 TEXTBOOK_IMAGE_INVALID。data_model 与 nonfunctional 按 two_part_output=true 返回空数组，由后续独立调用生成。；本批仅细化 R3：将列表查询拆为成功 200（OP-R3-LIST）、鉴权失败 401（OP-R3-LIST-AUTH-DENIED）、限流 429（OP-R3-LIST-RATE-LIMITED）三个互斥分支，消除 401/429 混用；ISBN 规范化规则进入请求契约；响应字段白名单排除手机号、学号、楼栋/宿舍号，位置仅 campus_name；鉴权与限流均定义审计动作。two_part_output=true，data_model 与 nonfunctional 置空，待独立调用生成。；本批仅细化 R4（站内私信与联系方式授权）。修订要点：1) OP-R4-GRANT 移除 contact_value 请求字段，联系方式唯一权威来源为 Textbook.contact_type/contact_value，消除双写分叉；2) 新增 MESSAGE_SENSITIVE_CONTENT(422)、CONVERSATION_STATE_INVALID(409) 并复用共享错误码，敏感检测落 SensitiveTextCheck(subject_type=message)；3) OP-R4-CONTACT 明确唯一可见性判定规则（owner 本人或 active 未过期 grant 且教材 published），默认隐藏、过期惰性迁移、撤回立即不可见；4) 补齐鉴权映射、限流错误码与审计动作（message_send/conversation_list_view/message_list_view/contact_grant_create/contact_grant_revoke/contact_view），request_fingerprint 不含联系方式明文；5) 授权有效期上限 7 天、重复 active 授权 409、private 教材拒绝授权、blocked 教材 410。two_part_output=true，data_model 与 nonfunctional 由后续独立调用生成。；本批仅细化 R5 治理闭环：新增/修订 6 个操作（举报提交、举报列表、下架、账号处置、审计查询、举报处置），复用共享错误码与响应信封，未新增错误码；关闭上一轮 R5 相关语义缺陷：SensitiveTextCheck.subject_type 扩展含 report 并在 OP-R5-REPORT 语义中显式引用；OP-R5-REPORTS 越权审计改为明确写 report_view_denied/denied 与成功写 report_view/success；OP-R5-AUDIT-LOGS 的 action 枚举与 AuditLog 统一枚举对齐并补充 report_view/report_view_denied；TextbookGovernanceState.status 明确为镜像、以 Textbook.status 为唯一权威，消除双写分叉；下架可见性引用 OP-R3-DETAIL 并声明 blocked 后详情不可见。two_part_output=true，故 data_model 与 nonfunctional 返回空数组，由后续独立调用生成。；本批仅细化 R6 撮合完成契约：新增/修订 OP-R6-MATCH-CREATE、OP-R6-COMPLETE、OP-R6-MATCH 三个操作，补齐鉴权链、状态机（pending_counterpart→completed 单向，completed_by 去重集合，单方点击待对方确认、双方点击完成并同事务置 Textbook.status=completed）、幂等重复点击、blocked 教材 410 TEXTBOOK_BLOCKED、MATCH_STATE_INVALID 触发条件、限流 429 与审计语义；响应统一含 disclaimer 平台不承担交易担保责任文案；错误码复用共享定义并登记本批所需码；two_part_output=true，data_model 与 nonfunctional 由后续独立调用生成。；本批仅细化 R7：修订 OP-R7-ARCH/OP-R7-HEALTH 增加 p95 设计占位显式标记与 perf_thresholds_are_design_placeholders，消除 planned_not_run 被误读为实测的风险；OP-R7-HEALTH 的 detail_endpoint_op_id 引用 OP-R3-DETAIL（由 R3 批次创建，本批不重复定义）；新增 OP-R7-EVIDENCE-LIST 查询证据列表，闭合证据创建-读取-列表；OP-R7-EVIDENCE 保持 201 创建，错误码复用 PLATFORM_EVIDENCE_* 与统一鉴权错误；鉴权语义为统一登录会话，非管理员访问返回 403 ADMIN_FORBIDDEN，未登录 401 AUTH_REQUIRED，会话无效/吊销 401 AUTH_TICKET_INVALID/AUTH_SESSION_REVOKED；证据写入审计动作 platform_evidence_create，读取审计 platform_evidence_view/platform_profile_view/platform_health_view；敏感信息规则：evidence_ref 不得包含联系方式明文，content_sha256 仅哈希；two_part_output=true，data_model 与 nonfunctional 由后续独立调用生成。",
     "r1_sha256": "9a279b38511a774b23efefd2b34d6e7f5b73ee5099cae75b69954a2af34b6a22"
   },
   "baseline": {
-    "baseline_id": "BL-RUN-71011FF33D-r5",
+    "baseline_id": "BL-RUN-71011FF33D-r6",
     "project_id": "project-730252bd",
-    "revision": 5,
-    "parent_baseline_id": "BL-RUN-71011FF33D-r4",
+    "revision": 6,
+    "parent_baseline_id": "BL-RUN-71011FF33D-r5",
     "r1_version": "R1",
     "r1_id": "R1-9a279b38511a",
     "r1_revision": 1,
     "parent_r1_id": null,
     "r1_sha256": "9a279b38511a774b23efefd2b34d6e7f5b73ee5099cae75b69954a2af34b6a22",
-    "sha256": "85d2b39e3b398ac7380eca5567fad299fa02b2fd9be6f70a9b0ad5625da556f4",
+    "sha256": "fbe3ef91b386266aa8f8b1ca5060e3820417548dcf071da1f716e7bdf3d58c15",
     "confirmed_by": [
       "产品经理",
       "用户研究员",
@@ -6318,16 +6759,16 @@
   },
   "phase1_source": {
     "run_id": "RUN-71011FF33D",
-    "baseline_id": "BL-RUN-71011FF33D-r5",
+    "baseline_id": "BL-RUN-71011FF33D-r6",
     "project_id": "project-730252bd",
-    "revision": 5,
-    "parent_baseline_id": "BL-RUN-71011FF33D-r4",
+    "revision": 6,
+    "parent_baseline_id": "BL-RUN-71011FF33D-r5",
     "r1_version": "R1",
     "r1_id": "R1-9a279b38511a",
     "r1_revision": 1,
     "parent_r1_id": null,
     "r1_sha256": "9a279b38511a774b23efefd2b34d6e7f5b73ee5099cae75b69954a2af34b6a22",
-    "sha256": "85d2b39e3b398ac7380eca5567fad299fa02b2fd9be6f70a9b0ad5625da556f4",
+    "sha256": "fbe3ef91b386266aa8f8b1ca5060e3820417548dcf071da1f716e7bdf3d58c15",
     "confirmed_by": [
       "产品经理",
       "用户研究员",

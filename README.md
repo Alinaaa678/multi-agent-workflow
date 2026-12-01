@@ -90,9 +90,9 @@
 | 案例 | 真实来源与基线 | 阶段二验证 | 当前级别 |
 | --- | --- | --- | --- |
 | 校园活动报名与签到工具 | DeepSeek `deepseek-chat` 多智能体讨论；运行 `RUN-577464C9A0`；基线 `BL-RUN-577464C9A0`；`generation_source=llm` | 真实 runner `TASK-RUN-C3-20261130151957`；23/23 任务 `SUCCEEDED`；182 个事件；24 次模型调用；回放一致；R1—R7 浏览器核心交互实测通过 | **C3** |
-| 校园二手教材交换平台 | DeepSeek `deepseek-chat` 四角色讨论；运行 `RUN-71011FF33D`；R1 `R1-9a279b38511a` 已确认；最新细化基线 `BL-RUN-71011FF33D-r5`，父基线 `BL-RUN-71011FF33D-r4`；两条用户插话分别在 INTAKE、DIVERGE 边界消费 | r5 mock 计划 `PLAN-project-730252bd-v1.0`；运行 `TASK-RUN-96612DCC`；41/41 任务 `SUCCEEDED`；321 个事件；DAG 41 节点 / 397 边；回放一致 | **C2** |
+| 校园二手教材交换平台 | DeepSeek `deepseek-chat` 四角色讨论；运行 `RUN-71011FF33D`；R1 `R1-9a279b38511a` 已确认；最新可复核细化基线 `BL-RUN-71011FF33D-r6`，父基线 `BL-RUN-71011FF33D-r5`；两条用户插话分别在 INTAKE、DIVERGE 边界消费 | r6 mock 计划 `PLAN-project-730252bd-v1.0`；运行 `TASK-RUN-94710369`；44/44 任务 `SUCCEEDED`；345 个事件；DAG 44 节点 / 442 边；回放一致 | **C2** |
 
-两个案例的规格证据分别保存在 `b01-spec-planner/docs/fixtures/campus-activity-signup.spec.json` 与 `campus-textbook-exchange.spec.json`。教材交换案例另有 `campus-textbook-exchange.evidence.json`，保存真实观点、异议、四角色签核、134 次模型调用及两条消息的消费事件；r5 基线哈希为 `85d2b39e3b398ac7380eca5567fad299fa02b2fd9be6f70a9b0ad5625da556f4`，结构评审通过，但真实语义评审结论仍为 `PENDING_AGENT_REVIEW`，风险原样保留，未伪装为通过。验收报告保留 r2—r5 的 Pending 历史及 r6 因模型余额不足而中断的记录。活动案例的 C3 证据见同目录 `campus-activity-signup.c3.json`：原始网页哈希与验收后登录守卫补丁哈希分别记录，浏览器通过的是补丁后的本地单页预览；这不代表真实 SSO、后端持久化或性能验收。
+两个案例的规格证据分别保存在 `b01-spec-planner/docs/fixtures/campus-activity-signup.spec.json` 与 `campus-textbook-exchange.spec.json`。教材交换案例另有 `campus-textbook-exchange.evidence.json`，保存真实观点、异议、四角色签核、180 次模型调用及两条消息的消费事件；r6 基线哈希为 `fbe3ef91b386266aa8f8b1ca5060e3820417548dcf071da1f716e7bdf3d58c15`，结构评审通过，但真实语义评审结论仍为 `PENDING_AGENT_REVIEW`，风险原样保留，未伪装为通过。验收报告保留 r2—r6 的 Pending 历史、早期余额不足，以及 r7 的 503、实体恢复、输出截断和跨批错误码冲突等失败记录；这些尝试均未生成 r7 基线。活动案例的 C3 证据见同目录 `campus-activity-signup.c3.json`：原始网页哈希与验收后登录守卫补丁哈希分别记录，浏览器通过的是补丁后的本地单页预览；这不代表真实 SSO、后端持久化或性能验收。
 
 ## 快速开始
 
