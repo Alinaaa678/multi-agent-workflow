@@ -77,7 +77,6 @@ export function RoundTableView({
     setReceipt('');
     try {
       const queued = await onSend(discussion.run_id, request);
-      onChatDraftChange('');
       setReceipt(`已收到，将在下一阶段边界应用。待应用 ${queued.pending_count} 条（${queued.message_id}）。`);
     } catch (caught) {
       setSendError(caught instanceof Error ? caught.message : String(caught));

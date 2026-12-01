@@ -32,26 +32,31 @@ async function fill(page, selector, value) {
 
 function mockDiscussion() {
   const fetchReal = window.fetch;
-  const run = {
-    run_id: 'RUN-F-MOCK', stage: 'INTAKE', status: 'READY', round: 1,
-    blackboard: { claims: [], objections: [], stances: [], open_questions: [] }, events: [],
-  };
-  let messages = [];
+  const discussions = new Map();
   window.fetch = async (input, options) => {
     const { pathname } = new URL(input, location.href);
     const method = options?.method ?? 'GET';
-    if (pathname === '/api/runs' && method === 'POST') return Response.json({ run }, { status: 201 });
-    if (!pathname.startsWith('/api/runs/RUN-F-MOCK')) return fetchReal(input, options);
+    if (pathname === '/api/runs' && method === 'POST') {
+      const run = {
+        run_id: `RUN-F-MOCK-${discussions.size + 1}`, stage: 'INTAKE', status: 'READY', round: 1,
+        blackboard: { claims: [], objections: [], stances: [], open_questions: [] }, events: [],
+      };
+      discussions.set(run.run_id, { run, messages: [] });
+      return Response.json({ run }, { status: 201 });
+    }
+    const item = discussions.get(pathname.split('/')[3]);
+    if (!item) return fetchReal(input, options);
+    const { run, messages } = item;
     if (pathname.endsWith('/messages')) return Response.json({ messages: [...messages].reverse() });
     if (pathname.endsWith('/roundtable')) {
       const { text, action, target_role, opponent_role, ref_id } = JSON.parse(options.body);
-      const id = `MSG-F-${messages.length + 1}`;
+      const id = `MSG-${run.run_id}-${messages.length + 1}`;
       const message = { run_id: run.run_id, message_id: id, role: 'user', content: text, action, target_role, opponent_role, ref_id };
       messages.push(message);
       return Response.json({ queued: true, message_id: id, pending_count: messages.filter((item) => !item.consumed_at).length, message }, { status: 202 });
     }
     if (pathname.endsWith('/step')) {
-      messages = messages.map((message) => {
+      item.messages = messages.map((message) => {
         if (message.consumed_at) return message;
         run.events.push({ payload: { message_id: message.message_id, responses: [message.target_role ?? '质疑者', message.opponent_role]
           .filter(Boolean).map((role) => ({ role, reply: '圆桌测试回应' })) } });
@@ -76,10 +81,22 @@ function rejectFirstRoundtable() {
   };
 }
 
+function delayRoundtableReceipt() {
+  const fetchReal = window.fetch;
+  window.fetch = async (input, options) => {
+    const response = await fetchReal(input, options);
+    if (new URL(input, location.href).pathname.endsWith('/roundtable')
+      && JSON.parse(options.body).text === '上一场讨论的迟到回执') {
+      await new Promise((resolve) => { window.releaseRoundtableReceipt = resolve; });
+    }
+    return response;
+  };
+}
+
 async function verifyRoundtable({ cdp, base, openPage, openStage, check, integration }) {
   console.log('\n[F-1 圆桌]');
   const scripts = integration ? [] : [mockDiscussion];
-  scripts.push(rejectFirstRoundtable);
+  scripts.push(rejectFirstRoundtable, delayRoundtableReceipt);
   const page = await openPage(cdp, base, scripts.map((fn) => `(${fn})();`).join('\n'));
   await click(page, '.source-switch button', '真实接口');
   await openStage(page, '项目总览');
@@ -126,6 +143,19 @@ async function verifyRoundtable({ cdp, base, openPage, openStage, check, integra
     return [...context.querySelectorAll(':scope > .chat-msg b')].map((name) => name.textContent);
   });
   check(debate.length === 3 && debate[1].includes('技术架构师') && debate[2].includes('质疑者'), '四项指令在阶段边界应用，辩论双方回复');
+
+  await click(page, '.chat-tools button', '插话');
+  await fill(page, input, '上一场讨论的迟到回执');
+  await click(page, '.roundtable-composer button', '发送');
+  await waitFor(page, 'Boolean(window.releaseRoundtableReceipt)');
+  await openStage(page, '项目总览');
+  await fill(page, '#project-idea', '创建第二场讨论以验证草稿隔离');
+  await click(page, '.project-create-card button', '提交想法，创建项目');
+  await waitFor(page, `document.querySelector('${input}')?.disabled === false`);
+  await fill(page, input, '第二场讨论的新草稿');
+  await page.evaluate('window.releaseRoundtableReceipt()');
+  await sleep(200);
+  check(await page.evaluate(`document.querySelector('${input}').value === '第二场讨论的新草稿'`), '上一场讨论的迟到回执保留当前草稿');
 }
 
 function mockPlan() {

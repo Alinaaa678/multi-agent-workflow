@@ -143,7 +143,7 @@ function App() {
   const [discussion, setDiscussion] = useState<DiscussionRun | null>(null);
   const [discussionBusy, setDiscussionBusy] = useState(false);
   const [discussionRunId, setDiscussionRunId] = useState('');
-  const [chatDraft, setChatDraft] = useState('');
+  const [chatDraft, setChatDraft] = useState<{ runId: string; text: string } | null>(null);
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [workbenchError, setWorkbenchError] = useState('');
 
@@ -419,7 +419,7 @@ function App() {
 
   /** 从项目总览 / 历史项目进入某次需求讨论。 */
   const handleOpenDiscussion = useCallback((runId: string) => {
-    setChatDraft('');
+    setChatDraft(null);
     setWorkbenchError('');
     setDiscussionRunId(runId);
     setStage('roundtable');
@@ -433,7 +433,7 @@ function App() {
     max_rounds: number;
   }) => {
     const created = await createDiscussionRun(apiBase, payload);
-    setChatDraft('');
+    setChatDraft(null);
     setDiscussion(created.run);
     setDiscussionRunId(created.run.run_id);
     setSourceRunId(created.run.run_id);
@@ -460,6 +460,7 @@ function App() {
 
   async function handleRoundtableSend(runId: string, request: RoundtableRequest) {
     const result = await sendRoundtableAction(apiBase, runId, request);
+    setChatDraft((current) => current?.runId === runId && current.text.trim() === request.text ? null : current);
     const receipt = result.message;
     setMessages((current) => current.some((message) => message.message_id === receipt.message_id)
       ? current : [receipt, ...current]);
@@ -838,8 +839,8 @@ function App() {
                 key={discussionRunId}
                 discussion={discussion?.run_id === discussionRunId ? discussion : null}
                 designSpec={designSpec}
-                chatDraft={chatDraft}
-                onChatDraftChange={setChatDraft}
+                chatDraft={chatDraft?.runId === discussionRunId ? chatDraft.text : ''}
+                onChatDraftChange={(text) => setChatDraft({ runId: discussionRunId, text })}
                 messages={messages.filter((message) => message.run_id === discussionRunId)}
                 onSend={handleRoundtableSend}
                 onStep={() => void handleAdvanceDiscussion(true)}
