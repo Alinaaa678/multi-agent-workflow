@@ -99,6 +99,13 @@
 | 已并入 main（8 个） | `b06-quality-consensus`、`feat/b02-b05-single-port`、`feat/llm-adaptive-workbench`、`feat/second-stage-closed-loop`、`feat/unify-b05-and-fix-bridge`、`feat/workbench-gantt-export`、`feature/b03-platform-store`、（`integration` 本身） | 11-16 ~ 11-27 | 确认无本地依赖后**删除远端** |
 | 未并入 main（5 个） | `b01-spec-planner`(11-18)、`feat/b02-discussion-controller`(11-17)、`feature/b03-blackboard`(11-17)、`feat/b05-frontend-viz`(11-18)、`b04-agent-integration-task-delivery`(11-18) | 均早于闭环完成 | 指定人逐个评审：有价值内容 cherry-pick 或写明放弃理由，然后删除 |
 
+F-6 于 2026-12-01 对照 `origin/integration` 的 `acf9533` 评审了以下两条旧分支。
+
+| 旧分支 | 对照范围 | 结论 |
+|---|---|---|
+| `feat/b05-frontend-viz` | `91832ba`、`2415b7c`、`87aa328` | 无需 cherry-pick。三份 TypeScript 配置一致。现有导出覆盖旧分支的格式，Vite 配置保留 React 插件并增加 B02 代理，源代码 lint 已保留。旧 mock 服务与手工数据已由同源 B02 API 和编排器快照接替。 |
+| `feat/b02-discussion-controller` | `f09c1c2`、`eaa0331` | 无需 cherry-pick。`browser_smoke.mjs` 的 Git blob 一致，旧静态样式与 WebSocket 测试一致，现有控制器测试已跟进现行讨论阶段。`eaa0331` 的补丁已等效进入集成分支。 |
+
 ### 2.2 治理任务（0-2，合计约 6h，一周内完成）
 
 | 责任人 | 任务 | 步骤 |
