@@ -1,28 +1,145 @@
 from __future__ import annotations
 
 import json
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from workflow_runtime.canonical import canonical_hash
 
 from .errors import AgentExecutionError, WorkflowError
 from .llm import OpenAICompatibleClient
 
 ROLES = ("产品经理", "用户研究员", "技术架构师", "质疑者")
-MEMBERS = ("成员 A", "成员 B", "成员 C", "成员 D", "成员 E", "成员 F")
 
 
 class LocalAgentGateway:
-    """B04 test adapter. It supplies role outputs but never controls stage transitions."""
+    """可插拔角色网关；只有未配置模型时才使用明确标记的离线规则。"""
 
-    def frame(self, idea: str, constraints: str) -> dict:
+    def __init__(self, llm_client: OpenAICompatibleClient | None = None):
+        self.llm_client = llm_client or OpenAICompatibleClient()
+
+    @staticmethod
+    def _source(blackboard: dict | None, key: str, source: str) -> str:
+        if isinstance(blackboard, dict):
+            sources = blackboard.setdefault("generation_sources", {})
+            sources[key] = source
+        return source
+
+    def _complete(self, *, system: str, user: dict, context: dict) -> dict:
+        if not context.get("run_id"):
+            raise AgentExecutionError("模型调用缺少 run_id，无法建立可追溯工件。")
+        return self.llm_client.complete_json(
+            system=system,
+            user=json.dumps(user, ensure_ascii=False),
+            context=context,
+        )
+
+    @staticmethod
+    def _parallel_roles(call):
+        """四个角色分别调用；任一真实调用失败都向上抛出，不伪造其余结果。"""
+        with ThreadPoolExecutor(max_workers=len(ROLES)) as pool:
+            return list(pool.map(call, ROLES))
+
+    def _dynamic_questions(self, idea: str, constraints: str, extra_context: list[str]) -> list[str]:
+        text = f"{idea} {constraints} {' '.join(extra_context)}".lower()
+        questions: list[str] = []
+        if any(token in text for token in ("失物", "招领", "物品", "认领")):
+            questions.append("失物信息需要记录哪些地点、时间和图片字段，哪些字段允许公开？")
+            questions.append("认领流程是否需要人工核验身份，还是仅需提交申请和理由？")
+        if any(token in text for token in ("预约", "设备", "借用", "会议室", "实验室")):
+            questions.append("预约冲突按时间重叠还是资源占用判定？")
+            questions.append("取消预约是否需要审批以及是否保留历史记录？")
+        if any(token in text for token in ("聊天", "社交", "消息", "通讯")):
+            questions.append("消息是否需要端到端私密性，还是仅做会话级权限控制？")
+        if any(token in text for token in ("成本", "预算", "性能", "隐私", "权限")):
+            questions.append("你提到的约束中，哪一个是本轮不可妥协的验收条件？")
+        if not questions:
+            questions.append(f"对于“{idea}”，本轮最小可发布范围必须包含哪三类用户操作？")
+        if extra_context:
+            questions.append(f"已消费用户回答“{extra_context[-1]}”，还需确认该回答改变了哪项验收条件？")
+        return list(dict.fromkeys(questions))[:4]
+
+    def frame(
+        self,
+        idea: str,
+        constraints: str,
+        extra_context: list[str] | None = None,
+        run_id: str = "",
+    ) -> dict:
+        answers = list(extra_context or [])
+        if self.llm_client.enabled():
+            result = self._complete(
+                system=(
+                    "你是需求分析 Agent。请围绕用户想法生成有针对性的澄清问题，"
+                    "问题要依据想法、约束和已回答内容而变化，不要输出固定模板。"
+                    "只输出 JSON: problem, assumptions, open_questions, needs_more_context。"
+                ),
+                user={"idea": idea, "constraints": constraints, "answers": answers},
+                context={"run_id": run_id, "node_id": "INTAKE", "role": "产品经理"},
+            )
+            raw_questions = result.get("open_questions")
+            if not isinstance(raw_questions, list):
+                raise AgentExecutionError("模型澄清结果的 open_questions 必须是数组。")
+            questions = [str(item).strip() for item in raw_questions if str(item).strip()]
+            if not questions:
+                raise AgentExecutionError("模型未给出澄清问题。")
+            return {
+                "problem": str(result.get("problem") or f"围绕“{idea}”形成可评审的 MVP 建设方案。"),
+                "assumptions": [str(item) for item in result.get("assumptions", [])] or ["目标用户与真实使用频率尚待验证"],
+                "open_questions": questions[:4],
+                "needs_more_context": bool(result.get("needs_more_context", bool(answers) and len(answers) < 2)),
+                "generation_source": "llm",
+            }
         return {
             "problem": f"围绕“{idea}”形成可评审的 MVP 建设方案。",
             "assumptions": ["目标用户与真实使用频率尚待验证", "团队优先实现可验证的最小流程"],
-            "open_questions": ["哪些价值取舍需要由六名成员最终确认？"],
-            "constraints": constraints,
+            "open_questions": self._dynamic_questions(idea, constraints, answers),
+            "needs_more_context": bool(answers) and len(answers) < 2,
+            "generation_source": "local-offline-fallback",
         }
 
-    def independent(self, idea: str, constraints: str, scenario: str) -> list[dict]:
+    def independent(
+        self,
+        idea: str,
+        constraints: str,
+        scenario: str,
+        extra_context: list[str] | None = None,
+        run_id: str = "",
+    ) -> list[dict]:
         if scenario == "agent_failure":
             raise AgentExecutionError("B04 角色调用失败：已模拟模型超时，未生成任何观点。")
+        if self.llm_client.enabled():
+            def one_role(role: str) -> dict:
+                result = self._complete(
+                    system=(
+                        f"你是{role}，现在执行独立发散。你只能依据输入形成本角色观点，"
+                        "不得代替其他角色作答，也不得假设已看过其他角色答案。"
+                        "只输出 JSON: claim, reason, evidence, assumptions, impact。"
+                    ),
+                    user={"idea": idea, "constraints": constraints, "user_context": extra_context or []},
+                    context={"run_id": run_id, "node_id": "DIVERGE", "role": role},
+                )
+                normalized = {
+                    "role": role,
+                    "claim": str(result.get("claim") or "").strip(),
+                    "reason": str(result.get("reason") or "").strip(),
+                    "evidence": str(result.get("evidence") or "").strip(),
+                    "assumptions": [str(item) for item in result.get("assumptions", [])],
+                    "impact": str(result.get("impact") or "").strip(),
+                    "generation_source": "llm",
+                }
+                if not all(normalized.get(field) for field in ("claim", "reason", "evidence", "impact")):
+                    raise AgentExecutionError(f"{role} 的独立观点缺少理由、证据或影响。")
+                return normalized
+
+            return self._parallel_roles(one_role)
         content = {
             "产品经理": "先把核心价值、MVP 范围和非目标写清楚，避免未经评审持续扩张功能。",
             "用户研究员": "目标用户、场景频率和痛点真实性仍需要用户证据，不能把角色推测写成事实。",
@@ -31,13 +148,98 @@ class LocalAgentGateway:
         }
         return [{
             "role": role, "claim": content[role],
-            "reason": f"该观点只来自{role}的专业职责，首轮未读取其他角色答案。",
+            "reason": (
+                f"该观点只来自{role}的专业职责，首轮未读取其他角色答案。"
+                + (f" 已纳入 {len(extra_context or [])} 条阶段边界用户补充。" if extra_context else "")
+            ),
             "evidence": "当前仅有用户输入，无外部事实证据。",
             "assumptions": ["输入想法具有进一步评审价值"],
             "impact": "影响 Proposal 的范围、风险与验证计划。",
+            "generation_source": "local-offline-fallback",
         } for role in ROLES]
 
-    def critique(self, blackboard: dict, round_number: int, scenario: str) -> dict:
+    def critique(self, blackboard: dict, round_number: int, scenario: str, extra_context: list[str] | None = None) -> dict:
+        if self.llm_client.enabled():
+            valid_ids = {item["claim_id"] for item in blackboard.get("claims", [])}
+            existing_objections = {
+                item["objection_id"] for item in blackboard.get("objections", [])
+                if item.get("status") in ("open", "responded")
+            }
+
+            def one_role(role: str) -> dict:
+                result = self._complete(
+                    system=(
+                        f"你是{role}，现在执行第 {round_number} 轮结构化批判。只能代表本角色，"
+                        "请阅读当前观点、已有异议和用户补充；不要虚构外部证据。"
+                        "只输出 JSON: objections, resolved_ids, stance。"
+                        "objections 最多 2 项，每项含 target_id/category/content/severity/evidence/status；"
+                        "content 不超过 120 字，evidence 不超过 100 字，不得重复已有异议。"
+                        "category 只能 fact/value/tradeoff，severity 只能 low/medium/high，status 为 open。"
+                        "resolved_ids 只列本轮已有充分回应且可以关闭的已有 objection_id；"
+                        "stance 含 stance/reason，stance 只能 Agree/Conditional/Disagree/Pending，reason 不超过 120 字。"
+                    ),
+                    user={
+                        "claims": blackboard.get("claims", []),
+                        "objections": blackboard.get("objections", []),
+                        "round": round_number,
+                        "scenario": scenario,
+                        "user_context": extra_context or [],
+                    },
+                    context={
+                        "run_id": str(blackboard.get("run_id") or ""),
+                        "node_id": "CRITIQUE", "role": role, "max_tokens": 3000,
+                    },
+                )
+                raw_objections = result.get("objections")
+                resolved_ids = result.get("resolved_ids")
+                stance = result.get("stance")
+                if not isinstance(raw_objections, list) or not isinstance(resolved_ids, list) or not isinstance(stance, dict):
+                    raise AgentExecutionError(f"{role} 的批判结果结构不完整。")
+                objections = []
+                for item in raw_objections:
+                    if not isinstance(item, dict):
+                        raise AgentExecutionError(f"{role} 返回了非对象异议。")
+                    normalized = {
+                        "raised_by": role,
+                        "target_id": str(item.get("target_id") or ""),
+                        "category": str(item.get("category") or ""),
+                        "content": str(item.get("content") or "").strip(),
+                        "severity": str(item.get("severity") or ""),
+                        "evidence": str(item.get("evidence") or "").strip(),
+                        "status": str(item.get("status") or ""),
+                        "generation_source": "llm",
+                    }
+                    if (
+                        normalized["target_id"] not in valid_ids
+                        or normalized["category"] not in ("fact", "value", "tradeoff")
+                        or normalized["severity"] not in ("low", "medium", "high")
+                        or normalized["status"] != "open"
+                        or not normalized["content"]
+                        or not normalized["evidence"]
+                    ):
+                        raise AgentExecutionError(f"{role} 返回了无效异议。")
+                    objections.append(normalized)
+                resolved = [str(item) for item in resolved_ids]
+                if any(item not in existing_objections for item in resolved):
+                    raise AgentExecutionError(f"{role} 试图关闭不存在的异议。")
+                normalized_stance = {
+                    "role": role,
+                    "stance": str(stance.get("stance") or ""),
+                    "reason": str(stance.get("reason") or "").strip(),
+                    "generation_source": "llm",
+                }
+                if normalized_stance["stance"] not in ("Agree", "Conditional", "Disagree", "Pending") or not normalized_stance["reason"]:
+                    raise AgentExecutionError(f"{role} 的批判立场或理由无效。")
+                return {"objections": objections, "resolved_ids": resolved, "stance": normalized_stance}
+
+            results = self._parallel_roles(one_role)
+            return {
+                "objections": [item for result in results for item in result["objections"]],
+                "resolved_ids": list(dict.fromkeys(
+                    item for result in results for item in result["resolved_ids"]
+                )),
+                "stances": [result["stance"] for result in results],
+            }
         objections = blackboard["objections"]
         stances = []
         new_objections = []
@@ -50,7 +252,7 @@ class LocalAgentGateway:
             if scenario == "value_conflict":
                 new_objections.append({
                     "raised_by": "质疑者", "target_id": claims[0]["claim_id"], "category": "value",
-                    "content": "功能完整性与隐私、成本之间存在需要人类选择的价值冲突，不能由模型投票代替。",
+                    "content": "功能完整性与隐私、成本之间存在需要显式取舍的价值冲突，不能由模型投票代替。",
                     "severity": "high", "evidence": "当前规格没有给出团队的价值优先级。", "status": "open",
                 })
             elif scenario == "budget_exhaustion":
@@ -73,9 +275,40 @@ class LocalAgentGateway:
                     },
                 ])
             stances = [{"role": role, "stance": "Disagree" if role == "质疑者" else "Conditional", "reason": "需要回应本轮具体异议并补充验证条件。"} for role in ROLES]
-        return {"objections": new_objections, "stances": stances}
+        for item in new_objections:
+            item["generation_source"] = "local-offline-fallback"
+        for item in stances:
+            item["generation_source"] = "local-offline-fallback"
+        return {"objections": new_objections, "resolved_ids": [], "stances": stances}
 
-    def draft_proposal(self, blackboard: dict) -> str:
+    def draft_proposal(self, blackboard: dict, extra_context: list[str] | None = None) -> str:
+        if self.llm_client.enabled():
+            result = self._complete(
+                system=(
+                    "你是 Proposal 起草 Agent。基于观点、异议、用户补充起草方案。"
+                    "只输出 JSON: proposal。内容必须包含背景、目标、MVP、风险与验证计划。"
+                ),
+                user={
+                    "idea": blackboard.get("idea", ""),
+                    "claims": blackboard.get("claims", []),
+                    "objections": blackboard.get("objections", []),
+                    "decisions": blackboard.get("decisions", []),
+                    "user_context": extra_context or [],
+                },
+                context={
+                    "run_id": str(blackboard.get("run_id") or ""),
+                    "node_id": "PROPOSAL_REVIEW", "role": "方案整合者",
+                },
+            )
+            proposal = str(result.get("proposal") or "").strip()
+            if len(proposal) < 80:
+                raise AgentExecutionError("模型 Proposal 过短，未覆盖所需评审内容。")
+            self._source(blackboard, "proposal_draft", "llm")
+            return proposal + "\n\n<!-- generation_source: llm -->"
+        self._source(blackboard, "proposal_draft", "local-offline-fallback")
+        supplement = ""
+        if extra_context:
+            supplement = "\n\n## 阶段边界用户补充\n" + "\n".join(f"- {item}" for item in extra_context)
         return (
             f"# Proposal：{blackboard['idea']}\n\n"
             "## 背景与问题\n形成范围明确、可验证、保留分歧的最小建设方案。\n\n"
@@ -83,15 +316,480 @@ class LocalAgentGateway:
             "## MVP 范围与非目标\n仅纳入经评审的核心能力；证据不足或未经确认的功能不进入基线。\n\n"
             "## 技术方案概要\n使用职责明确的角色适配器、结构化黑板和受控 Workflow；模型输出不代替质量证据。\n\n"
             "## 风险与成功指标\n重点检查隐私、权限、成本、失败路径；以规定用例和人工评审记录作为阶段证据。"
+            + supplement
         )
 
-    def review_proposal(self, blackboard: dict) -> list[dict]:
+    def review_proposal(self, blackboard: dict, extra_context: list[str] | None = None) -> list[dict]:
+        if self.llm_client.enabled():
+            def one_role(role: str) -> dict:
+                result = self._complete(
+                    system=(
+                        f"你是{role}，现在独立审阅 Proposal。只能代表本角色给出立场，"
+                        "必须阅读方案、未决异议和决定，不能替其他角色签名。"
+                        "只输出 JSON: stance, reason；stance 只能 Agree/Conditional/Disagree/Pending。"
+                    ),
+                    user={
+                        "proposal": blackboard.get("proposal_draft", ""),
+                        "requirements_draft": blackboard.get("requirements_draft"),
+                        "objections": blackboard.get("objections", []),
+                        "decisions": blackboard.get("decisions", []),
+                        "user_context": extra_context or [],
+                    },
+                    context={
+                        "run_id": str(blackboard.get("run_id") or ""),
+                        "node_id": "PROPOSAL_REVIEW", "role": role,
+                    },
+                )
+                normalized = {
+                    "role": role,
+                    "stance": str(result.get("stance") or ""),
+                    "reason": str(result.get("reason") or "").strip(),
+                    "generation_source": "llm",
+                }
+                if normalized["stance"] not in ("Agree", "Conditional", "Disagree", "Pending") or not normalized["reason"]:
+                    raise AgentExecutionError(f"{role} 的 Proposal 审阅立场或理由无效。")
+                return normalized
+
+            return self._parallel_roles(one_role)
         unresolved_high = any(item["status"] == "open" and item["severity"] == "high" for item in blackboard["objections"])
         return [{
             "role": role,
             "stance": "Pending" if unresolved_high else "Agree",
-            "reason": "仍有高影响异议，暂不审阅通过。" if unresolved_high else "已阅读 Proposal、未决项和保留分歧，同意提交人类需求确认。",
+            "reason": "仍有高影响异议，暂不审阅通过。" if unresolved_high else "已阅读 Proposal、未决项和保留分歧，同意提交 agent 共识确认。",
+            "generation_source": "local-offline-fallback",
         } for role in ROLES]
+
+
+    @staticmethod
+    def _scope_request_field_bounds(contract: dict[str, Any]) -> dict[str, Any]:
+        """把请求边界绑定到具体操作，避免同名查询筛选与写字段互相覆盖。"""
+        raw_bounds = contract.get("field_bounds")
+        if not isinstance(raw_bounds, dict):
+            raise AgentExecutionError("设计契约细化的 field_bounds 必须是对象。")
+        scoped: dict[str, Any] = {}
+        used: set[str] = set()
+        for operation in contract.get("operations") or []:
+            if not isinstance(operation, dict) or not str(operation.get("op_id") or "").strip():
+                raise AgentExecutionError("设计契约细化的操作缺少 op_id。")
+            op_id = str(operation["op_id"])
+            for field in operation.get("request_fields") or []:
+                if not isinstance(field, dict):
+                    raise AgentExecutionError(f"{op_id} 的请求字段必须是对象。")
+                name = str(field.get("name") or "")
+                bound_ref = f"{op_id}.request.{name}"
+                # 同时接受模型原样返回的 op_id.request.field 与未限定字段名。
+                # 若两者同时出现，内容必须一致，否则不能猜测应该采用哪一份。
+                original_ref = f"{operation.get('model_op_id')}.request.{name}"
+                candidates = list(dict.fromkeys(
+                    key for key in (bound_ref, name, original_ref) if key in raw_bounds
+                ))
+                if not candidates:
+                    continue
+                values = [raw_bounds[key] for key in candidates]
+                if any(not isinstance(value, dict) for value in values):
+                    raise AgentExecutionError(f"field_bounds.{name} 必须是对象。")
+                if any(value != values[0] for value in values[1:]):
+                    raise AgentExecutionError(f"{bound_ref} 的限定与未限定定义冲突。")
+                if bound_ref in scoped:
+                    raise AgentExecutionError(f"{op_id} 存在重复请求字段 {name}。")
+                bound = json.loads(json.dumps(values[0], ensure_ascii=False))
+                if field.get("required") is not None:
+                    bound["required"] = field["required"]
+                bound["operation_ref"] = op_id
+                scoped[bound_ref] = bound
+                field["bound_ref"] = bound_ref
+                used.update(candidates)
+        unused = sorted(set(raw_bounds) - used)
+        if unused:
+            raise AgentExecutionError(
+                "field_bounds 未关联任何操作请求字段: " + ", ".join(unused)
+            )
+        return scoped
+
+    def _complete_with_refinement_budget(self, **request: Any) -> dict:
+        """真实输出超限或 JSON 不完整时只做一次紧凑重试；原始失败仍保留。"""
+        try:
+            return self._complete(**request)
+        except AgentExecutionError as error:
+            message = str(error)
+            if "max_tokens" not in message and "不是合法 JSON" not in message:
+                raise
+            recovery = dict(request)
+            recovery["system"] = request["system"] + (
+                "【输出预算恢复】上一次真实输出被截断，或 JSON 不完整 / 不合法。"
+                "本次只输出满足本批验收所需的最小完整契约；操作、字段、实体和边界均不得复述其他需求，"
+                "不写解释性长文，summary 不超过 80 字；不得为缩短输出而省略本批必需操作、"
+                "错误语义、有限状态枚举或旧风险修复。输出前自行检查所有括号、引号与逗号。"
+            )
+            recovery["user"] = {
+                **request["user"],
+                "output_budget_recovery": (
+                    "上一响应达到 max_tokens 或不是合法 JSON；请生成紧凑且完整的本批 JSON。"
+                ),
+            }
+            return self._complete(**recovery)
+
+    def _reconcile_duplicate_entities(
+        self, design_spec: dict, merged: dict[str, Any], previous: dict,
+    ) -> None:
+        """同名实体单独做一次真实合并，避免跨批字段互斥；需求追溯集合不得缩小。"""
+        groups: dict[str, list[dict]] = {}
+        for entity in merged["data_model"]:
+            if isinstance(entity, dict) and entity.get("entity"):
+                groups.setdefault(str(entity["entity"]), []).append(entity)
+        for name, definitions in groups.items():
+            if len(definitions) < 2:
+                continue
+            req_refs = list(dict.fromkeys(
+                str(ref) for item in definitions for ref in item.get("req_refs") or []
+            ))
+            field_names = {
+                str(field.get("name")) for item in definitions
+                for field in item.get("fields") or []
+                if isinstance(field, dict) and field.get("name")
+            }
+            def merge_entity(missing_fields: list[str] | None = None) -> dict:
+                recovery = bool(missing_fields)
+                return self._complete_with_refinement_budget(
+                    system=(
+                        "你是方案整合者，正在执行设计契约细化中的同名实体合并。"
+                        "把 definitions 合并成唯一、可实施的实体；保留所有验收所需字段，统一主键、字段名、"
+                        "状态枚举、关系和索引，不得让两个版本并存。字段类型或取值必须一致，"
+                        "有限状态使用 bounds.enum；同名操作与审计记录必须引用此唯一实体。"
+                        "只输出紧凑 JSON: {entity:{entity,req_refs,fields,relations,indexes}}, summary。"
+                        + (
+                            "【字段完整性恢复】上一次合并遗漏了 missing_fields 列出的原字段。"
+                            "本次必须保留 definitions 中全部字段的并集，不得只返回常用字段或省略恢复字段。"
+                            if recovery else ""
+                        )
+                    ),
+                    user={
+                        "entity_name": name,
+                        "definitions": definitions,
+                        "requirements": [
+                            item for item in design_spec.get("requirements") or []
+                            if str(item.get("req_id")) in req_refs
+                        ],
+                        "previous_semantic_risks": [
+                            risk for risk in previous.get("risks") or [] if name in str(risk)
+                        ],
+                        **({"missing_fields": missing_fields} if recovery else {}),
+                    },
+                    context={
+                        "run_id": str((design_spec.get("phase1_source") or {}).get("run_id") or ""),
+                        "node_id": "DESIGN_ENTITY_RECONCILIATION", "role": "方案整合者",
+                        "max_tokens": 4096,
+                    },
+                )
+
+            entity = merge_entity().get("entity")
+            if not isinstance(entity, dict) or entity.get("entity") != name:
+                raise AgentExecutionError(f"同名实体 {name} 的合并结果无效。")
+            merged_names = {
+                str(field.get("name")) for field in entity.get("fields") or []
+                if isinstance(field, dict) and field.get("name")
+            }
+            if not field_names <= merged_names:
+                missing = sorted(field_names - merged_names)
+                entity = merge_entity(missing).get("entity")
+                if not isinstance(entity, dict) or entity.get("entity") != name:
+                    raise AgentExecutionError(f"同名实体 {name} 的字段恢复结果无效。")
+                merged_names = {
+                    str(field.get("name")) for field in entity.get("fields") or []
+                    if isinstance(field, dict) and field.get("name")
+                }
+            if not field_names <= merged_names:
+                raise AgentExecutionError(
+                    f"同名实体 {name} 合并后仍丢失字段：{', '.join(sorted(field_names - merged_names))}"
+                )
+            entity["req_refs"] = req_refs
+            first = merged["data_model"].index(definitions[0])
+            merged["data_model"] = [
+                item for item in merged["data_model"]
+                if not isinstance(item, dict) or item.get("entity") != name
+            ]
+            merged["data_model"].insert(first, entity)
+
+    def refine_design(self, design_spec: dict, extra_context: list[str] | None = None) -> dict:
+        """分批细化契约并确定性合并，避免长 JSON 在单次响应中被截断。"""
+        if not self.llm_client.enabled():
+            raise AgentExecutionError("模型未启用，不能生成真实设计契约细化。")
+        run_id = str((design_spec.get("phase1_source") or {}).get("run_id") or "")
+        previous = (design_spec.get("design_review") or {}).get("semantic_review") or {}
+        requirements = list(design_spec.get("requirements") or [])
+        if not requirements:
+            raise AgentExecutionError("设计契约细化缺少需求。")
+        merged: dict[str, Any] = {
+            "operations": [], "errors": {}, "field_bounds": {},
+            "response_envelope": {}, "data_model": [], "nonfunctional": [],
+        }
+        summaries: list[str] = []
+        operation_ids: set[str] = set()
+        # 普通细化两条一批；带旧语义缺陷时逐条修订，为错误、状态与跨实体约束预留输出空间。
+        batch_size = 1 if previous.get("risks") else 2
+        current = design_spec.get("contract") or {}
+        design_review = design_spec.get("design_review") or {}
+        for start in range(0, len(requirements), batch_size):
+            batch = requirements[start:start + batch_size]
+            batch_req_ids = {str(item.get("req_id") or "") for item in batch}
+            current_operations = [
+                item for item in current.get("operations") or []
+                if isinstance(item, dict) and batch_req_ids & {str(ref) for ref in item.get("req_refs") or []}
+            ]
+            current_op_ids = {str(item.get("op_id") or "") for item in current_operations}
+            current_bounds = {
+                name: value for name, value in (current.get("field_bounds") or {}).items()
+                if name.split(".request.", 1)[0] in current_op_ids
+                or any(field.get("name") == name for op in current_operations for field in op.get("request_fields") or [])
+            }
+            current_view = {
+                "operations": current_operations,
+                "errors": current.get("errors") or {},
+                "field_bounds": current_bounds,
+                "response_envelope": current.get("response_envelope") or {},
+                "data_model": [
+                    item for item in current.get("data_model") or []
+                    if isinstance(item, dict) and batch_req_ids & {str(ref) for ref in item.get("req_refs") or []}
+                ],
+                "nonfunctional": current.get("nonfunctional") or [],
+            }
+            result = self._complete_with_refinement_budget(
+                system=(
+                    "你是方案整合者，现在执行设计契约细化。只处理输入 requirements 列出的需求，"
+                    "不得修改需求含义或 req_id，不得为其他需求生成操作。"
+                    "current_contract 只含本批相关旧定义，shared_definitions 只供引用与复用；"
+                    "输出仅含本批新增或修订内容，不得复述、包装修改其他需求，也不得复制上述输入对象。"
+                    "每个 req_id 至少一个操作；GET 查询必须定义具体筛选请求字段和列表响应字段；"
+                    "写操作必须定义具体业务字段、状态、错误响应和鉴权语义；隐私、授权、审计、状态机、"
+                    "文件上传等需求必须在 operations、field_bounds、data_model、nonfunctional 中有对应设计。"
+                    "previous_semantic_risks 与 previous_semantic_signoffs 是上一轮真实评审发现的待关闭缺陷；"
+                    "凡涉及本批需求或共享定义，必须在输出中逐项消除歧义，不得原样重复问题或仅写说明而不改契约。"
+                    "区分页面导航与 API 响应，明确成功、失败、无权限、撤回、限流及审计语义；"
+                    "若本批操作的 path 或请求字段引用某实体 id，必须提供该实体的创建操作，或在 data 中明确"
+                    "指向 current_contract/shared_definitions 已有的创建 op_id；只写前置假设或只提供查询/状态变更不合格。"
+                    "同一实体的创建、读取、更新、治理与完成状态必须闭合；多个字段表达同一状态时须指定唯一权威来源和映射。"
+                    "敏感信息规则覆盖本批全部自由文本、联系方式与文件元数据；同一错误码不得用于无法区分的冲突条件。"
+                    "status/state/visibility 等有限取值字段必须在对应字段 bounds.enum 中列全取值，"
+                    "并与操作状态码、错误码、data_model 和验收条件一致；空 bounds 不能代替有限状态约束。"
+                    "非功能需求必须写明可验证的测量方法、负载条件与阈值来源，不得以健康或架构自述接口代替实测；"
+                    "设计阶段尚未执行测量时，必须把证据状态标为 planned_not_run，并列出待产出的独立报告、"
+                    "内容哈希、测量时间和负载，禁止虚构报告编号或实测数值；已有实测才允许引用真实证据。"
+                    "禁止 payload/value 泛化字段，禁止 source=default；字段边界只能来自 requirement、"
+                    "acceptance 或 design。shared_definitions 是前序批次已经确定的共享定义；"
+                    "相同 op_id 不得重复，相同错误码和响应信封必须原样复用；同名实体必须复用同一规范定义，"
+                    "不得重复定义或使用不一致字段名，跨批关联必须引用已有实体与字段。field_bounds 只描述请求字段；"
+                    "required 以各 operation.request_fields 为准，同名字段在查询与写操作中可以是不同必填性，"
+                    "系统会按 op_id.request.field 分别登记并写入 bound_ref，不得为消除差异而篡改 required。"
+                    "只输出紧凑 JSON: contract{operations,errors,field_bounds,"
+                    "response_envelope,data_model,nonfunctional}, summary。每个 operation 包含 op_id,name,"
+                    "method,path,authenticated,req_refs,request_fields,response_fields,required,status,data；"
+                    "operation 的请求/响应字段包含 name,type,required,bounds,source；field_bounds 的每个值"
+                    "直接包含 type,required,source 以及 min_length/max_length 等约束，不要再嵌套 bounds；"
+                    "data_model 每项包含 entity,req_refs,fields,relations,indexes。response_envelope 固定为 "
+                    "{data:'object|null',error:{code:'string',message:'string'},meta:{}}。"
+                    "当输入 two_part_output=true 时，本次只生成 operations/errors/field_bounds/response_envelope，"
+                    "data_model 和 nonfunctional 必须返回空数组，由紧随其后的独立调用生成。"
+                    "不要输出 contract_version 或 Markdown。"
+                ),
+                user={
+                    "title": design_spec.get("title"),
+                    "requirements": batch,
+                    "two_part_output": bool(previous.get("risks")),
+                    "current_contract": current_view,
+                    "shared_definitions": {
+                        "errors": merged["errors"],
+                        "field_bounds": merged["field_bounds"],
+                        "response_envelope": merged["response_envelope"],
+                        "data_model": merged["data_model"],
+                        "operation_ids": sorted(operation_ids),
+                    },
+                    "structural_review": {
+                        key: value for key, value in design_review.items() if key != "semantic_review"
+                    },
+                    "previous_semantic_risks": previous.get("risks", []),
+                    "previous_semantic_signoffs": previous.get("signoffs", []),
+                    "user_context": extra_context or [],
+                },
+                context={
+                    "run_id": run_id, "node_id": "DESIGN_REFINEMENT", "role": "方案整合者",
+                    "max_tokens": 8192 if previous.get("risks") else 6000,
+                },
+            )
+            contract = result.get("contract")
+            if not isinstance(contract, dict):
+                raise AgentExecutionError("设计契约细化缺少 contract 对象。")
+            contract.pop("contract_version", None)
+            if previous.get("risks"):
+                model_result = self._complete_with_refinement_budget(
+                    system=(
+                        "你是方案整合者，现在执行设计契约细化的数据模型段。根据本批需求与已确定操作，"
+                        "只生成 data_model 和 nonfunctional，不重复输出操作。实体必须覆盖本批需求，"
+                        "统一共享实体字段、主键、关系、索引和有限状态枚举；非功能项必须包含测量方法、"
+                        "负载与阈值来源。未实测时标 planned_not_run 并列明待产出的证据，不得虚构实测报告。"
+                        "只输出紧凑 JSON: "
+                        "contract{data_model,nonfunctional}, summary。"
+                        "data_model 与 nonfunctional 必须直接是 JSON 数组；不得省略，不得返回 null，"
+                        "不得改用 entities 字段或按实体名组织成对象。即使数组为空也必须显式返回 []。"
+                    ),
+                    user={
+                        "requirements": batch,
+                        "operations": contract.get("operations") or [],
+                        "current_data_model": current_view["data_model"],
+                        "shared_data_model": merged["data_model"],
+                        "previous_semantic_risks": previous.get("risks", []),
+                        "user_context": extra_context or [],
+                    },
+                    context={
+                        "run_id": run_id, "node_id": "DESIGN_MODEL_REFINEMENT", "role": "方案整合者",
+                        "max_tokens": 4096,
+                    },
+                )
+                model_contract = model_result.get("contract")
+                if not isinstance(model_contract, dict):
+                    raise AgentExecutionError("设计契约细化的数据模型段缺少 contract 对象。")
+                for key in ("data_model", "nonfunctional"):
+                    if not isinstance(model_contract.get(key), list):
+                        detail = json.dumps({
+                            "returned_keys": sorted(model_contract),
+                            "value_type": type(model_contract.get(key)).__name__,
+                        }, ensure_ascii=False)
+                        raise AgentExecutionError(
+                            f"设计契约细化的数据模型段 {key} 必须是数组：{detail}"
+                        )
+                    contract[key] = model_contract[key]
+            for key in ("operations", "data_model"):
+                if not isinstance(contract.get(key), list):
+                    raise AgentExecutionError(f"设计契约细化的 {key} 必须是数组。")
+            for operation in contract["operations"]:
+                op_id = str(operation.get("op_id") or "") if isinstance(operation, dict) else ""
+                if not op_id:
+                    raise AgentExecutionError("设计契约细化存在空 op_id。")
+                if op_id in operation_ids:
+                    original = op_id
+                    suffix = 2
+                    while op_id in operation_ids:
+                        op_id = f"{original}-{suffix}"
+                        suffix += 1
+                    operation["model_op_id"] = original
+                    operation["op_id"] = op_id
+                operation_ids.add(op_id)
+            contract["field_bounds"] = self._scope_request_field_bounds(contract)
+            merged["operations"].extend(contract["operations"])
+            for entity in contract["data_model"]:
+                if entity not in merged["data_model"]:
+                    merged["data_model"].append(entity)
+            for key in ("errors", "field_bounds"):
+                values = contract.get(key)
+                if not isinstance(values, dict):
+                    raise AgentExecutionError(f"设计契约细化的 {key} 必须是对象。")
+                for name, value in values.items():
+                    if name in merged[key] and merged[key][name] != value:
+                        detail = json.dumps(
+                            {"existing": merged[key][name], "incoming": value},
+                            ensure_ascii=False, sort_keys=True,
+                        )
+                        raise AgentExecutionError(f"不同批次的 {key}.{name} 定义冲突: {detail}")
+                    merged[key][name] = value
+            envelope = contract.get("response_envelope")
+            if not isinstance(envelope, dict) or not envelope:
+                raise AgentExecutionError("设计契约细化缺少 response_envelope。")
+            if merged["response_envelope"] and merged["response_envelope"] != envelope:
+                raise AgentExecutionError("不同批次的 response_envelope 定义冲突。")
+            merged["response_envelope"] = envelope
+            nonfunctional = contract.get("nonfunctional")
+            if not isinstance(nonfunctional, list):
+                raise AgentExecutionError("设计契约细化的 nonfunctional 必须是数组。")
+            merged["nonfunctional"] = list(dict.fromkeys(
+                [*merged["nonfunctional"], *(str(item) for item in nonfunctional)]
+            ))
+            summaries.append(str(result.get("summary") or "完成本批契约细化。").strip())
+        self._reconcile_duplicate_entities(design_spec, merged, previous)
+        return {
+            "contract": merged,
+            "summary": "；".join(summaries),
+            "generation_source": "llm",
+        }
+
+    def semantic_review(self, design_spec: dict, extra_context: list[str] | None = None) -> dict:
+        """四角色分别执行真实语义评审；失败会抛出，未配置模型则明确保持待审。"""
+        reviewed_sha256 = canonical_hash({
+            "requirements": design_spec.get("requirements", []),
+            "design_entries": design_spec.get("design_entries", []),
+            "contract": design_spec.get("contract", {}),
+        })
+        if self.llm_client.enabled():
+            run_id = str((design_spec.get("phase1_source") or {}).get("run_id") or "")
+
+            def one_role(role: str) -> dict:
+                result = self._complete(
+                    system=(
+                        f"你是{role}，现在执行设计语义评审。只能代表本角色判断需求、设计条目"
+                        "和接口契约是否语义一致、可实施且可验收；结构审查通过不等于语义通过。"
+                        "必须逐项核对上一轮 risks 与签核理由是否已由当前契约关闭，并检查跨需求实体、"
+                        "错误响应、鉴权、隐私、状态机及非功能证据是否一致；不得把接口自述当作实测证据。"
+                        "设计阶段允许写明 planned_not_run 的待执行验收计划，这不等于实测通过；只要计划可执行、"
+                        "不虚构证据，就不能仅因尚未实测而否定设计规格本身。仍有影响实施或验收的缺口时"
+                        "必须返回 PENDING_AGENT_REVIEW，不能为了完成流程而放行。"
+                        "不得虚构外部事实。只输出 JSON: status(PASSED/PENDING_AGENT_REVIEW), "
+                        "stance(Agree/Conditional/Disagree/Pending), reason, summary, risks。"
+                    ),
+                    user={
+                        "title": design_spec.get("title"),
+                        "requirements": design_spec.get("requirements", []),
+                        "design_entries": design_spec.get("design_entries", []),
+                        "contract": design_spec.get("contract", {}),
+                        "structural_review": design_spec.get("design_review", {}),
+                        "user_context": extra_context or [],
+                    },
+                    context={"run_id": run_id, "node_id": "DESIGN_SEMANTIC_REVIEW", "role": role},
+                )
+                status = str(result.get("status") or "")
+                stance = str(result.get("stance") or "")
+                reason = str(result.get("reason") or "").strip()
+                risks = result.get("risks")
+                if (
+                    status not in ("PASSED", "PENDING_AGENT_REVIEW")
+                    or stance not in ("Agree", "Conditional", "Disagree", "Pending")
+                    or not reason
+                    or not isinstance(risks, list)
+                    or (status == "PASSED" and stance not in ("Agree", "Conditional"))
+                ):
+                    raise AgentExecutionError(f"{role} 的语义评审结果不完整或互相矛盾。")
+                return {
+                    "role": role,
+                    "status": status,
+                    "signoff": {
+                        "role": role, "stance": stance, "reason": reason,
+                        "generation_source": "llm",
+                    },
+                    "summary": str(result.get("summary") or reason),
+                    "risks": [str(item) for item in risks],
+                }
+
+            results = self._parallel_roles(one_role)
+            passed = all(
+                item["status"] == "PASSED" and item["signoff"]["stance"] in ("Agree", "Conditional")
+                for item in results
+            )
+            return {
+                "semantic_status": "PASSED" if passed else "PENDING_AGENT_REVIEW",
+                "status": "PASSED" if passed else "PENDING_AGENT_REVIEW",
+                "summary": "；".join(f"{item['role']}：{item['summary']}" for item in results),
+                "signoffs": [item["signoff"] for item in results],
+                "risks": [f"{item['role']}：{risk}" for item in results for risk in item["risks"]],
+                "review_source": "llm",
+                "reviewed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "reviewed_sha256": reviewed_sha256,
+            }
+        return {
+            "semantic_status": "PENDING_AGENT_REVIEW",
+            "status": "PENDING_AGENT_REVIEW",
+            "summary": "模型未启用，尚未执行真实 agent 语义评审；结构审查不能替代语义通过。",
+            "signoffs": [],
+            "risks": ["请配置并启用模型后再执行语义评审。"],
+            "review_source": "none",
+            "reviewed_sha256": reviewed_sha256,
+        }
 
 
 class ConsensusEvaluator:
@@ -105,7 +803,7 @@ class ConsensusEvaluator:
         return {
             "open_count": len(open_items), "high_count": len(high), "new_count": len(current),
             "needs_human": needs_human, "can_proceed": not open_items,
-            "reason": "存在需要人类裁决的高影响价值分歧。" if needs_human else (f"仍有 {len(open_items)} 项开放异议。" if open_items else "开放异议均已处理，可进入 Proposal 审阅。"),
+            "reason": "存在需要 agent 自动辩论的高影响价值分歧。" if needs_human else (f"仍有 {len(open_items)} 项开放异议。" if open_items else "开放异议均已处理，可进入 Proposal 审阅。"),
             "stance_counts": self._stance_counts(blackboard["stances"]),
         }
 
@@ -135,7 +833,7 @@ class RequirementGateway:
     The fallback is intentionally domain-sensitive so the prototype remains
     useful without credentials.  When an OpenAI-compatible API is configured,
     the model supplies the requirements and the same validation gate still
-    requires six independent human confirmations.
+    requires all four agent roles to sign off.
     """
 
     def __init__(self, llm_client: OpenAICompatibleClient | None = None):
@@ -162,7 +860,15 @@ class RequirementGateway:
             "objections": blackboard.get("objections", []),
             "open_questions": blackboard.get("open_questions", []),
         }
-        result = self.llm_client.complete_json(system=system, user=json.dumps(user, ensure_ascii=False))
+        result = self.llm_client.complete_json(
+            system=system,
+            user=json.dumps(user, ensure_ascii=False),
+            context={
+                "run_id": str(blackboard.get("run_id") or "unknown"),
+                "node_id": str(blackboard.get("stage") or "PROPOSAL_REVIEW"),
+                "role": "产品经理",
+            },
+        )
         requirements = self._normalize_requirements(result.get("requirements"))
         return self._draft(requirements, blackboard, source="llm")
 
@@ -236,19 +942,40 @@ class RequirementGateway:
         }
 
     @staticmethod
-    def publish(draft: dict, members: list[str]) -> dict:
-        if len(members) != 6 or set(members) != set(MEMBERS):
-            raise WorkflowError("R1 发布必须由六名成员分别确认，沉默或 Pending 不算赞同。")
+    def publish(draft: dict, roles: list[str]) -> dict:
+        if not isinstance(roles, list) or set(roles) != set(ROLES):
+            raise WorkflowError("R1 发布必须由四个 agent 角色分别确认，沉默或 Pending 不算赞同。")
+        signoffs = draft.get("signoffs")
+        if not isinstance(signoffs, list) or {item.get("role") for item in signoffs if isinstance(item, dict)} != set(ROLES):
+            raise WorkflowError("四个角色必须逐一给出 signoff，缺角色不能发布 R1。")
+        for item in signoffs:
+            if not isinstance(item, dict) or item.get("stance") not in ("Agree", "Conditional"):
+                raise WorkflowError("角色表态必须是 Agree 或 Conditional，Disagree 不能发布 R1。")
+            if not str(item.get("reason") or "").strip():
+                raise WorkflowError("角色表态必须附带理由，空理由不能发布 R1。")
         requirements = draft.get("requirements", [])
         if not requirements or any(not item.get("acceptance") or not item.get("req_id") for item in requirements):
             raise WorkflowError("需求草案缺少编号或验收条件，不能发布 R1。")
-        confirmed = list(requirements)
-        for item in confirmed:
-            item["status"] = "CONFIRMED"
+        confirmed = [{**item, "status": "CONFIRMED"} for item in requirements]
+        generation_source = str(draft.get("generation_source") or "unknown")
+        decision_refs = [str(item) for item in (draft.get("decision_refs") or [])]
+        # R1 也是内容寻址基线，而不只是一个叫 "R1" 的需求列表。
+        # 角色签名放在哈希外：同一需求内容不会因 signoff 列表顺序变化而漂移。
+        r1_sha256 = canonical_hash({
+            "version": "R1",
+            "requirements": confirmed,
+            "generation_source": generation_source,
+            "decision_refs": decision_refs,
+        })
         return {
             "version": "R1",
+            "r1_id": f"R1-{r1_sha256[:12]}",
+            "revision": 1,
+            "parent_r1_id": None,
+            "sha256": r1_sha256,
             "status": "CONFIRMED",
             "requirements": confirmed,
-            "generation_source": str(draft.get("generation_source") or "unknown"),
-            "confirmed_by": list(members),
+            "generation_source": generation_source,
+            "decision_refs": decision_refs,
+            "confirmed_by": list(roles),
         }

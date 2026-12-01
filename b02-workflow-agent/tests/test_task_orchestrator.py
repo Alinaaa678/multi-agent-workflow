@@ -483,7 +483,7 @@ class TransitionTableTests(OrchestratorTestCase):
         "REVIEWING": {"SUCCEEDED", "FAILED", "RETRYING", "BLOCKED"},
         "RETRYING": {"READY", "FAILED", "BLOCKED"},
         "FAILED": {"BLOCKED", "READY"},
-        "BLOCKED": {"READY"},
+        "BLOCKED": {"READY", "WAITING_DEPENDENCY"},
         "SUCCEEDED": set(),
     }
 
@@ -933,7 +933,163 @@ class EventContractTests(OrchestratorTestCase):
 
 
 # --------------------------------------------------------------------------- #
-# 9. Replay consistency
+# 9. Process-restart recovery
+# --------------------------------------------------------------------------- #
+
+
+class InterruptedRecoveryTests(OrchestratorTestCase):
+    def test_active_attempt_recovers_without_retry_budget_and_uses_new_attempt(self):
+        for active_state in ("RUNNING", "REVIEWING"):
+            with self.subTest(active_state=active_state):
+                self.setUp()
+                orchestrator, _ = self.loaded_run(
+                    [make_task("T01"), make_task("T02", depends_on=("T01",))],
+                    run_id=f"TASK-RUN-RECOVER-{active_state}",
+                )
+                run_id = f"TASK-RUN-RECOVER-{active_state}"
+                run = orchestrator._require_run(run_id)
+                orchestrator._transition(
+                    run, "T01", "RUNNING", event_type="TASK_DISPATCHED", attempt_id=1
+                )
+                if active_state == "REVIEWING":
+                    orchestrator._transition(
+                        run, "T01", "REVIEWING", event_type="TASK_OUTPUT_SUBMITTED",
+                        candidate_commit="abc1234",
+                    )
+                before = self.task(orchestrator, run_id, "T01")
+                event_count = len(self.all_events(run_id))
+
+                recovered = orchestrator.recover_interrupted(run_id)
+                task = self.task(orchestrator, run_id, "T01")
+                self.assertEqual("READY", task["state"])
+                self.assertEqual(0, task["retry_count"])
+                self.assertEqual(before["attempt_id"], task["attempt_id"])
+                self.assertIsNone(task["candidate_commit"])
+                self.assertEqual("INTERRUPTED", task["attempts"][-1]["state"])
+                self.assertEqual(active_state, recovered["recovered_tasks"][0]["previous_state"])
+                retry_event = self.events_of_type(run_id, "TASK_RETRY_SCHEDULED")[-1]
+                self.assertEqual("process_restart", retry_event["payload"]["reason"])
+                self.assertEqual(0, retry_event["payload"]["retry_count"])
+                self.assertTrue(orchestrator.replay(run_id)["consistent"])
+
+                orchestrator.step(run_id)
+                completed = self.task(orchestrator, run_id, "T01")
+                self.assertEqual("SUCCEEDED", completed["state"])
+                self.assertEqual(before["attempt_id"] + 1, completed["attempt_id"])
+                self.assertEqual(0, completed["retry_count"])
+                self.assertGreater(len(self.all_events(run_id)), event_count)
+
+    def test_recovery_is_idempotent_and_does_not_repeat_completed_tasks(self):
+        calls: list[str] = []
+
+        def executor(request):
+            calls.append(request["task_id"])
+            return execution_result(request)
+
+        orchestrator, _ = self.loaded_run(
+            [make_task("T01"), make_task("T02")], executor=executor
+        )
+        orchestrator.step("TASK-RUN-TEST")
+        self.assertEqual(["T01"], calls)
+        first = orchestrator.recover_interrupted("TASK-RUN-TEST")
+        second = orchestrator.recover_interrupted("TASK-RUN-TEST")
+        self.assertEqual([], first["recovered_tasks"])
+        self.assertEqual([], second["recovered_tasks"])
+        self.assertEqual(["T01"], calls)
+        self.assertEqual("SUCCEEDED", self.task(orchestrator, "TASK-RUN-TEST", "T01")["state"])
+        self.assertTrue(orchestrator.replay("TASK-RUN-TEST")["consistent"])
+
+    def test_exhausted_model_timeout_recovers_without_resetting_retry_history(self):
+        calls: list[str] = []
+
+        def executor(request):
+            calls.append(request["task_id"])
+            if request["task_id"] == "T01" and request["attempt_id"] <= 2:
+                return execution_result(
+                    request, status="FAILED",
+                    error="MODEL_OUTPUT_INVALID: 大模型 API 连接失败: The read operation timed out",
+                )
+            return execution_result(request)
+
+        orchestrator, _ = self.loaded_run(
+            [
+                make_task("T01", retry_budget=1),
+                make_task("T02", depends_on=("T01",)),
+                make_task("T03", depends_on=("T02",)),
+            ],
+            executor=executor,
+        )
+        orchestrator.run("TASK-RUN-TEST", max_steps=10)
+        failed = self.task(orchestrator, "TASK-RUN-TEST", "T01")
+        self.assertEqual("FAILED", failed["state"])
+        self.assertEqual(1, failed["retry_count"])
+        self.assertEqual("BLOCKED", self.task(orchestrator, "TASK-RUN-TEST", "T03")["state"])
+
+        recovered = orchestrator.recover_technical_failure("TASK-RUN-TEST", "T01")
+        self.assertEqual(["T02", "T03"], recovered["resumed_downstream"])
+        self.assertEqual(3, recovered["next_attempt_id"])
+        ready = self.task(orchestrator, "TASK-RUN-TEST", "T01")
+        self.assertEqual("READY", ready["state"])
+        self.assertEqual(1, ready["retry_count"])
+        self.assertEqual("TECHNICAL_RECOVERY", ready["attempts"][-1]["state"])
+        self.assertEqual("WAITING_DEPENDENCY", self.task(orchestrator, "TASK-RUN-TEST", "T02")["state"])
+        self.assertTrue(orchestrator.replay("TASK-RUN-TEST")["consistent"])
+
+        final = orchestrator.run("TASK-RUN-TEST", max_steps=10)["run"]
+        self.assertEqual("SUCCEEDED", final["status"])
+        self.assertEqual(["T01", "T01", "T01", "T02", "T03"], calls)
+        completed = self.task(orchestrator, "TASK-RUN-TEST", "T01")
+        self.assertEqual(3, completed["attempt_id"])
+        self.assertEqual(1, completed["retry_count"])
+        self.assertTrue(orchestrator.replay("TASK-RUN-TEST")["consistent"])
+
+    def test_exhausted_output_budget_can_use_explicit_technical_recovery(self):
+        def executor(request):
+            if request["attempt_id"] == 1:
+                return execution_result(
+                    request, status="FAILED",
+                    error="MODEL_INVALID_JSON: 大模型输出达到 max_tokens 上限，JSON 不完整",
+                )
+            return execution_result(request)
+
+        orchestrator, _ = self.loaded_run([make_task("T01")], executor=executor)
+        orchestrator.run("TASK-RUN-TEST", max_steps=5)
+        self.assertEqual("FAILED", self.task(orchestrator, "TASK-RUN-TEST", "T01")["state"])
+
+        recovered = orchestrator.recover_technical_failure("TASK-RUN-TEST", "T01")
+
+        self.assertEqual(2, recovered["next_attempt_id"])
+        final = orchestrator.run("TASK-RUN-TEST", max_steps=5)["run"]
+        self.assertEqual("SUCCEEDED", final["status"])
+        self.assertTrue(orchestrator.replay("TASK-RUN-TEST")["consistent"])
+
+    def test_ordinary_invalid_json_cannot_use_output_budget_recovery(self):
+        orchestrator, _ = self.loaded_run(
+            [make_task("T01")],
+            executor=lambda request: execution_result(
+                request, status="FAILED", error="MODEL_INVALID_JSON: 大模型输出不是合法 JSON",
+            ),
+        )
+        orchestrator.run("TASK-RUN-TEST", max_steps=5)
+        with self.assertRaisesRegex(TaskOrchestrationError, "拒绝恢复"):
+            orchestrator.recover_technical_failure("TASK-RUN-TEST", "T01")
+
+    def test_business_failure_cannot_use_technical_recovery(self):
+        orchestrator, _ = self.loaded_run(
+            [make_task("T01"), make_task("T02", depends_on=("T01",))],
+            executor=lambda request: execution_result(request, status="FAILED", error="compile error"),
+        )
+        orchestrator.run("TASK-RUN-TEST", max_steps=10)
+        before = len(self.all_events("TASK-RUN-TEST"))
+        with self.assertRaisesRegex(TaskOrchestrationError, "拒绝恢复"):
+            orchestrator.recover_technical_failure("TASK-RUN-TEST", "T01")
+        self.assertEqual("FAILED", self.task(orchestrator, "TASK-RUN-TEST", "T01")["state"])
+        self.assertEqual("BLOCKED", self.task(orchestrator, "TASK-RUN-TEST", "T02")["state"])
+        self.assertEqual(before, len(self.all_events("TASK-RUN-TEST")))
+
+
+# --------------------------------------------------------------------------- #
+# 10. Replay consistency
 # --------------------------------------------------------------------------- #
 
 

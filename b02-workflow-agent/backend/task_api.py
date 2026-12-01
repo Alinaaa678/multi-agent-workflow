@@ -38,22 +38,48 @@ def _ensure_blocks_on_path() -> None:
             sys.path.insert(0, str(path))
 
 
-def default_stack(db_path: Path, *, execution_mode: str = "mock", scenario: dict[str, Any] | None = None):
-    """装配 (store, orchestrator)；失败时抛出 WorkflowError，由调用方决定是否回退。"""
+def default_stack(
+    db_path: Path,
+    *,
+    execution_mode: str = "mock",
+    scenario: dict[str, Any] | None = None,
+    llm_client: Any | None = None,
+    deliverables_root: Path | None = None,
+):
+    """装配 (store, orchestrator, observation)；runner 使用真实模型且不回退 mock。"""
     _ensure_blocks_on_path()
     try:
         from b03_implementation.task_state import TaskStateStore  # type: ignore[import-not-found]
+        from b03_implementation.observation import ObservationStore  # type: ignore[import-not-found]
     except ModuleNotFoundError as error:
         raise WorkflowError(f"B03 任务状态库不可用: {error}", 500) from error
     store = TaskStateStore(db_path)
+    # E-2：观测表与任务状态共用同一 SQLite 文件，但表互相独立。
+    observation = ObservationStore(db_path)
     executor = None
     reviewer = None
     try:
         from b04.gateway import TaskExecutionGateway  # type: ignore[import-not-found]
 
-        gateway = TaskExecutionGateway(mode=execution_mode, scenario=scenario)
+        runner_callable = None
+        if execution_mode == "runner":
+            if llm_client is None:
+                raise WorkflowError("runner 模式必须注入 llm_client；模型可通过 /api/llm/config 启用。", 500)
+            from b04.gateway_runner import ModelFileRunner  # type: ignore[import-not-found]
+
+            runner_callable = ModelFileRunner(
+                llm_client,
+                deliverables_root=deliverables_root or (REPO_ROOT / "work" / "deliverables"),
+            )
+        gateway = TaskExecutionGateway(
+            mode=execution_mode, scenario=scenario, runner_callable=runner_callable
+        )
         executor = gateway
-    except ModuleNotFoundError:
+    except ModuleNotFoundError as error:
+        if execution_mode == "runner":
+            raise WorkflowError(
+                f"runner 模式的 B04 真实执行器不可用: {error}；禁止回退模拟执行。", 500
+            ) from error
         executor = None
     try:
         from multiagent_quality.task_gate import review_task  # type: ignore[import-not-found]
@@ -61,7 +87,10 @@ def default_stack(db_path: Path, *, execution_mode: str = "mock", scenario: dict
         reviewer = review_task
     except ModuleNotFoundError:
         reviewer = None
-    return store, TaskOrchestrator(store, executor=executor, reviewer=reviewer)
+    orchestrator = TaskOrchestrator(
+        store, executor=executor, reviewer=reviewer, on_observation=observation.record
+    )
+    return store, orchestrator, observation
 
 
 class TaskApi:
@@ -74,14 +103,26 @@ class TaskApi:
         orchestrator: TaskOrchestrator | None = None,
         execution_mode: str = "mock",
         scenario: dict[str, Any] | None = None,
+        llm_client: Any | None = None,
+        deliverables_root: Path | None = None,
     ):
+        self.deliverables_root = Path(
+            deliverables_root or (REPO_ROOT / "work" / "deliverables")
+        ).resolve()
         if orchestrator is not None:
             self.orchestrator = orchestrator
             self.store = orchestrator.store
             self.execution_mode = execution_mode
+            # 显式注入编排器时（测试用），观测库按同路径自建，保证查询接口可用。
+            from b03_implementation.observation import ObservationStore  # type: ignore[import-not-found]
+            self.observation = ObservationStore(db_path)
         else:
-            self.store, self.orchestrator = default_stack(
-                db_path, execution_mode=execution_mode, scenario=scenario
+            self.store, self.orchestrator, self.observation = default_stack(
+                db_path,
+                execution_mode=execution_mode,
+                scenario=scenario,
+                llm_client=llm_client,
+                deliverables_root=self.deliverables_root,
             )
             self.execution_mode = execution_mode
         self.db_path = Path(db_path)
@@ -420,7 +461,10 @@ class TaskApi:
         if existing is not None:
             existing_document = self.store.get_plan_document(existing["plan_id"])
             existing_snapshot = (existing_document or {}).get("input_snapshot") or {}
-            if existing_snapshot.get("spec_sha256") == plan["input_snapshot"].get("spec_sha256"):
+            if (
+                existing_snapshot.get("spec_sha256") == plan["input_snapshot"].get("spec_sha256")
+                and (existing_document or {}).get("input_hash") == plan_input_hash(plan)
+            ):
                 plan = existing_document or plan
                 stored = existing
             else:
@@ -457,7 +501,10 @@ class TaskApi:
         return {"runs": self.store.list_runs()}
 
     def get_run(self, run_id: str) -> dict[str, Any]:
-        return {"run": self.orchestrator.snapshot(run_id)}
+        run = self.orchestrator.snapshot(run_id)
+        if re.fullmatch(r"[A-Z0-9-]+", run_id) and (self.deliverables_root / run_id / "index.html").is_file():
+            run["deliverable_url"] = f"/preview/{run_id}/"
+        return {"run": run}
 
     def step(self, run_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         return self.orchestrator.step(run_id)
@@ -495,8 +542,46 @@ class TaskApi:
     def replay(self, run_id: str) -> dict[str, Any]:
         return {"replay": self.orchestrator.replay(run_id)}
 
+    def recover(self, run_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        task_id = payload.get("task_id")
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise WorkflowError("技术故障恢复必须指定 task_id。", 400)
+        return {"recovery": self.orchestrator.recover_technical_failure(run_id, task_id)}
+
     def restore(self, run_id: str) -> dict[str, Any]:
         return {"restore": self.store.restore_run(run_id)}
+
+    # ---------- E-2 观测查询 ----------
+
+    @staticmethod
+    def _positive_int(raw: Any, name: str, default: int, maximum: int = 5000) -> int:
+        if raw is None:
+            return default
+        try:
+            value = int(raw)
+        except (TypeError, ValueError) as error:
+            raise WorkflowError(f"{name} 必须是整数。", 400) from error
+        if value < 0 or value > maximum:
+            raise WorkflowError(f"{name} 必须在 0—{maximum} 之间。", 400)
+        return value
+
+    def task_observations(self, run_id: str, query: dict[str, list[str]]) -> dict[str, Any]:
+        """GET /api/task-runs/{id}/observations。"""
+        subject = (query.get("subject") or [None])[0]
+        after = self._positive_int((query.get("after") or [None])[0], "after", 0)
+        limit = self._positive_int((query.get("limit") or [None])[0], "limit", 200)
+        return {"observations": self.observation.list_observations(
+            run_id, subject_type=subject, after=after, limit=limit
+        )}
+
+    def model_calls(self, run_id: str, query: dict[str, list[str]]) -> dict[str, Any]:
+        """GET /api/task-runs/{id}/model-calls。"""
+        after = self._positive_int((query.get("after") or [None])[0], "after", 0)
+        limit = self._positive_int((query.get("limit") or [None])[0], "limit", 200)
+        output_hash = (query.get("output_hash") or [None])[0]
+        return {"model_calls": self.observation.list_model_calls(
+            run_id, after=after, limit=limit, output_hash=output_hash
+        )}
 
     def describe(self) -> dict[str, Any]:
         return {

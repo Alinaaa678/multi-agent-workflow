@@ -4,25 +4,27 @@ import argparse
 import json
 import mimetypes
 import re
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
-# Windows 上 mimetypes 可能把 .js 映射为 application/javascript；
-# 前端静态资源统一用 text/javascript，避免浏览器与测试解析不一致。
-mimetypes.add_type("text/javascript", ".js")
-
-from .adapters import MEMBERS, RequirementGateway
+from .adapters import ROLES, LocalAgentGateway, RequirementGateway
 from .controller import DiscussionController
 from .errors import WorkflowError
 from .exporter import export_run
-from .phase_bridge import r1_to_design_spec
+from .phase_bridge import apply_semantic_review, r1_to_design_spec
 from .llm import OpenAICompatibleClient
 from .store import BlackboardStore
 from .task_api import TaskApi
 from .websocket import WorkflowEventHub, WebSocketClient, serve_websocket, websocket_accept
 from .workflow_definition import PSEUDOCODE, STAGES, TRANSITIONS
+
+B03_ROOT = Path(__file__).resolve().parents[2] / "b03"
+if str(B03_ROOT) not in sys.path:
+    sys.path.insert(0, str(B03_ROOT))
+from b03_implementation.conversation import ConversationStore  # noqa: E402
 
 
 class ApplicationService:
@@ -31,6 +33,9 @@ class ApplicationService:
         root: Path,
         task_root: Path | None = None,
         frontend_root: Path | None = None,
+        *,
+        execution_mode: str = "mock",
+        deliverables_root: Path | None = None,
     ):
         self.root = root
         # B02 is the single HTTP origin for the integrated demo.  The built
@@ -39,13 +44,41 @@ class ApplicationService:
         self.frontend_root = (frontend_root or root.parent / "frontend" / "dist").resolve()
         self.events = WorkflowEventHub()
         self.llm_client = OpenAICompatibleClient()
+        self.conversation = ConversationStore(root / "data" / "conversation.db")
+        from b03_implementation.baseline_history import BaselineHistory  # type: ignore[import-not-found]
+
+        self.baseline_history = BaselineHistory(root / "data" / "baseline-history.db")
+        # runner 与讨论共用同一个模型客户端；Key 仍可由页面在启动后启用。
+        self.task_api = TaskApi(
+            task_root or (root / "data" / "task-state.db"),
+            execution_mode=execution_mode,
+            llm_client=self.llm_client,
+            deliverables_root=deliverables_root,
+        )
+        self.observation_store = self.task_api.observation
+        self.llm_client.set_model_call_recorder(self.observation_store.record_model_call)
+        # 服务刚启动，旧进程留下的 RUNNING/REVIEWING 已没有执行者；只在此处
+        # 回收，避免正常 step 把正在同步执行的任务误判为孤儿。
+        for persisted_run in self.task_api.store.list_runs():
+            self.task_api.orchestrator.recover_interrupted(persisted_run["run_id"])
+
+        # 复用 A 的 on_event 钩子：同一事件既推 WebSocket，也写观测投影。
+        from .observation_bridge import make_discussion_observer
+
+        discussion_observer = make_discussion_observer(self.observation_store)
+
+        def _publish_and_observe(run: dict, event: dict) -> None:
+            self.events.publish(run, event)
+            discussion_observer(run, event)
+
         self.controller = DiscussionController(
             BlackboardStore(root / "data"),
+            agents=LocalAgentGateway(self.llm_client),
             requirements=RequirementGateway(self.llm_client),
-            on_event=self.events.publish,
+            on_event=_publish_and_observe,
+            conversation=self.conversation,
+            baseline_history=self.baseline_history,
         )
-        # 任务编排与讨论流程共用同一 HTTP 服务，但状态存于独立的任务库里。
-        self.task_api = TaskApi(task_root or (root / "data" / "task-state.db"))
 
 
 class RequestHandler(BaseHTTPRequestHandler):
@@ -64,7 +97,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         if origin:
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type, Accept")
             self.send_header("Access-Control-Max-Age", "600")
 
@@ -100,9 +133,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         return parse_qs(urlparse(self.path).query)
 
     def _error(self, error: Exception) -> None:
-        if hasattr(error, "error_body"):
-            self._json({"error": getattr(error, "error_body")}, int(getattr(error, "status")))
-        elif isinstance(error, WorkflowError):
+        if isinstance(error, WorkflowError):
             self._json({"error": str(error)}, error.status)
         elif hasattr(error, "http_status"):
             # B03 领域错误自带 HTTP 映射（VersionConflict=409、NotFound=404 等）。
@@ -122,13 +153,16 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self._json({"status": "ok", "block": "B02", "role": "WorkflowAgent", "controllers": ["discussion_controller", "task_orchestrator"], "websocket": "/ws/runs/{run_id}", "task_api": service.task_api.describe(), "llm": service.llm_client.config.public()})
                 return
             if path == "/api/workflow":
-                self._json({"stages": STAGES, "transitions": TRANSITIONS, "pseudocode": PSEUDOCODE, "members": MEMBERS})
+                self._json({"stages": STAGES, "transitions": TRANSITIONS, "pseudocode": PSEUDOCODE, "roles": list(ROLES)})
                 return
             if path == "/api/llm/config":
                 self._json({"llm": service.llm_client.config.public()})
                 return
             if path == "/api/runs":
                 self._json({"runs": service.controller.store.list()})
+                return
+            if path.startswith("/preview/"):
+                self._preview(path)
                 return
             parts = path.strip("/").split("/")
             if len(parts) == 3 and parts[:2] == ["ws", "runs"]:
@@ -139,10 +173,28 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return
             if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "design-spec":
                 run = service.controller.get(parts[2])
-                self._json({"design_spec": r1_to_design_spec(run), "source_run_id": parts[2]})
+                spec = r1_to_design_spec(run, self.service.baseline_history)
+                saved_review = run["blackboard"].get("semantic_review")
+                if saved_review:
+                    spec = apply_semantic_review(spec, saved_review)
+                self._json({"design_spec": spec, "source_run_id": parts[2]})
+                return
+            if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "visualization":
+                run = service.controller.get(parts[2])
+                self._json({
+                    "visual_history": run["blackboard"].get("visual_history", []),
+                    "scorecard": run["blackboard"].get("scorecard", []),
+                    "clarification_history": run["blackboard"].get("clarification_history", []),
+                })
                 return
             if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "replay":
                 self._json({"replay": service.controller.replay(parts[2])})
+                return
+            if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "observations":
+                self._json(service.task_api.task_observations(parts[2], query))
+                return
+            if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "messages":
+                self._json({"messages": service.controller.list_messages(parts[2])})
                 return
             if self._task_get(parts, query):
                 return
@@ -184,6 +236,12 @@ class RequestHandler(BaseHTTPRequestHandler):
             if suffix == "restore":
                 self._json(api.restore(run_id))
                 return True
+            if suffix == "observations":
+                self._json(api.task_observations(run_id, query))
+                return True
+            if suffix == "model-calls":
+                self._json(api.model_calls(run_id, query))
+                return True
         return False
 
     def _websocket(self, run_id: str) -> None:
@@ -207,7 +265,13 @@ class RequestHandler(BaseHTTPRequestHandler):
             payload = self._payload()
             controller = self.service.controller
             if path == "/api/runs":
-                run = controller.create_run(str(payload.get("idea") or ""), str(payload.get("constraints") or ""), str(payload.get("scenario") or "normal"), int(payload.get("max_rounds") or 2))
+                run = controller.create_run(
+                    str(payload.get("idea") or ""),
+                    str(payload.get("constraints") or ""),
+                    str(payload.get("scenario") or "normal"),
+                    int(payload.get("max_rounds") or 2),
+                    str(payload.get("mode") or "full"),
+                )
                 self._json({"run": run}, 201)
                 return
             if self._task_post(path, payload):
@@ -215,6 +279,33 @@ class RequestHandler(BaseHTTPRequestHandler):
             parts = path.strip("/").split("/")
             if len(parts) == 4 and parts[:2] == ["api", "runs"]:
                 run_id, action = parts[2], parts[3]
+                if action == "messages":
+                    message = controller.add_message(run_id, str(payload.get("content") or ""))
+                    self._json({"message": message}, 202)
+                    return
+                if action == "clarify":
+                    run = controller.clarify(run_id, payload.get("answer"))
+                    self._json({
+                        "questions": run["blackboard"].get("open_questions", []),
+                        "history": run["blackboard"].get("clarification_history", []),
+                    })
+                    return
+                if action == "refine-design":
+                    self._json({"design_spec": controller.refine_design(run_id)})
+                    return
+                if action == "semantic-review":
+                    self._json({"design_spec": controller.semantic_review(run_id)})
+                    return
+                if action == "roundtable":
+                    message = controller.add_roundtable_message(
+                        run_id,
+                        str(payload.get("action") or ""),
+                        str(payload.get("content") or ""),
+                        payload.get("target_role"),
+                        str(payload.get("role") or "产品经理"),
+                    )
+                    self._json({"message": message}, 202)
+                    return
                 if action == "step":
                     run = controller.step(run_id)
                 elif action == "until-control-point":
@@ -226,7 +317,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 elif action == "human-decision":
                     run = controller.resolve_human_decision(run_id, str(payload.get("decision") or ""))
                 elif action == "confirm":
-                    run = controller.confirm_requirements(run_id, payload.get("members") or [])
+                    roles = payload.get("roles")
+                    run = controller.confirm_requirements(run_id, roles if roles else None)
                 elif action == "export":
                     run = controller.get(run_id)
                     self._json(export_run(run, controller.replay(run_id), str(payload.get("format") or "json")))
@@ -240,31 +332,10 @@ class RequestHandler(BaseHTTPRequestHandler):
         except Exception as error:
             self._error(error)
 
-    def do_PATCH(self) -> None:
-        try:
-            path = urlparse(self.path).path
-            payload = self._payload()
-            if self._task_patch(path, payload):
-                return
-            self._json({"error": "API endpoint not found"}, 404)
-        except Exception as error:
-            self._error(error)
-
-    def _task_patch(self, path: str, payload: dict) -> bool:
-        """计划编辑写接口；PATCH /api/task-plans/{plan_id}。"""
-        parts = path.strip("/").split("/")
-        if len(parts) == 3 and parts[:2] == ["api", "task-plans"]:
-            self._json(self.service.task_api.edit_plan(parts[2], payload))
-            return True
-        return False
-
     def _task_post(self, path: str, payload: dict) -> bool:
         """任务编排写接口；返回 True 表示已处理。"""
         api = self.service.task_api
         parts = path.strip("/").split("/")
-        if len(parts) == 4 and parts[:2] == ["api", "task-plans"] and parts[3] == "rederive":
-            self._json(api.rederive(parts[2], payload))
-            return True
         if path == "/api/llm/config":
             changes = {key: payload[key] for key in ("base_url", "model", "api_key", "timeout_seconds", "enabled") if key in payload}
             if "enabled" in changes:
@@ -283,7 +354,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return True
         if path == "/api/task-runs/from-discussion":
             run = self.service.controller.get(str(payload.get("discussion_run_id") or ""))
-            spec = r1_to_design_spec(run)
+            spec = r1_to_design_spec(run, self.service.baseline_history)
             self._json(api.create_run_from_spec({
                 **payload,
                 "spec": spec,
@@ -303,7 +374,34 @@ class RequestHandler(BaseHTTPRequestHandler):
             if action == "replay":
                 self._json(api.replay(run_id))
                 return True
+            if action == "recover":
+                self._json(api.recover(run_id, payload))
+                return True
         return False
+
+    def _preview(self, path: str) -> None:
+        """在同一端口提供真实 runner 产物；拒绝伪造 run_id 与目录穿越。"""
+        decoded = unquote(path)
+        parts = decoded.split("/", 3)
+        run_id = parts[2] if len(parts) >= 3 else ""
+        relative = parts[3] if len(parts) == 4 and parts[3] else "index.html"
+        if not re.fullmatch(r"[A-Z0-9-]+", run_id):
+            self._json({"error": "Resource not found"}, 404)
+            return
+        self.service.task_api.get_run(run_id)
+        deliverables = self.service.task_api.deliverables_root
+        run_root = (deliverables / run_id).resolve()
+        try:
+            run_root.relative_to(deliverables)
+            file_path = (run_root / relative).resolve()
+            file_path.relative_to(run_root)
+        except ValueError:
+            self._json({"error": "Resource not found"}, 404)
+            return
+        if not file_path.is_file():
+            self._json({"error": "Resource not found"}, 404)
+            return
+        self._send_file(file_path)
 
     def _static(self, path: str) -> None:
         relative = "index.html" if path in ("", "/") else path.lstrip("/")
@@ -336,7 +434,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         if file_path is None:
             self._json({"error": "Resource not found"}, 404)
             return
+        self._send_file(file_path)
 
+    def _send_file(self, file_path: Path) -> None:
         body = file_path.read_bytes()
         self.send_response(200)
         content_type = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
@@ -357,6 +457,8 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=7100)
     parser.add_argument("--task-db", default=None, help="任务编排状态库路径，默认 <root>/data/task-state.db")
+    parser.add_argument("--execution-mode", choices=("mock", "runner"), default="mock", help="任务执行模式，默认确定性 mock")
+    parser.add_argument("--deliverables-root", default=None, help="runner 产物根目录，默认 <repo>/work/deliverables")
     parser.add_argument(
         "--frontend-dir",
         default=None,
@@ -366,7 +468,14 @@ def main() -> None:
     root = Path(__file__).resolve().parent.parent
     task_db = Path(args.task_db) if args.task_db else root / "data" / "task-state.db"
     frontend_dir = Path(args.frontend_dir) if args.frontend_dir else None
-    RequestHandler.service = ApplicationService(root, task_db, frontend_dir)
+    deliverables_root = Path(args.deliverables_root) if args.deliverables_root else None
+    RequestHandler.service = ApplicationService(
+        root,
+        task_db,
+        frontend_dir,
+        execution_mode=args.execution_mode,
+        deliverables_root=deliverables_root,
+    )
     server = ThreadingHTTPServer((args.host, args.port), RequestHandler)
     server.daemon_threads = True
     print(f"B02 WorkflowAgent: http://{args.host}:{args.port}/")

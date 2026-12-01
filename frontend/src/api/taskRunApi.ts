@@ -28,6 +28,7 @@ export interface RunSnapshot {
   events_count: number;
   tasks: Record<string, unknown>[];
   topological_order: string[];
+  deliverable_url?: string;
 }
 
 export interface DagNode {
@@ -114,6 +115,7 @@ export interface TaskApiResult {
     status: string;
     completed: number;
     total: number;
+    deliverable_url?: string;
   };
   dag: DagPayload;
   events: RunEvent[];
@@ -424,6 +426,7 @@ export async function fetchTaskRun(
       status: run.status,
       completed: run.completed,
       total: run.total,
+      deliverable_url: run.deliverable_url,
     },
     dag: dagResponse.dag,
     events: eventsResponse.events ?? [],

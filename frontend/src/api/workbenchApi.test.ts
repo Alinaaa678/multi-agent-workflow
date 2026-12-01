@@ -3,8 +3,11 @@ import {
   createDiscussionRun,
   getDesignSpec,
   getDiscussionRun,
+  getVisualization,
   listDiscussionRuns,
   listTaskRuns,
+  refineDesignContract,
+  reviewDesignSemantics,
 } from './workbenchApi';
 
 afterEach(() => {
@@ -73,6 +76,29 @@ describe('workbenchApi 真实接口适配', () => {
     expect(fetchMock).toHaveBeenNthCalledWith(1, 'http://127.0.0.1:7100/api/runs/RUN%2F3', expect.anything());
     expect(fetchMock).toHaveBeenNthCalledWith(2, 'http://127.0.0.1:7100/api/runs/RUN%2F3/design-spec', expect.anything());
     expect(spec.design_spec).toEqual({ project_id: 'demo' });
+  });
+
+  it('读取真实可视化证据，并支持契约细化与语义评审', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ visual_history: [], scorecard: [], clarification_history: [] }))
+      .mockResolvedValueOnce(jsonResponse({ design_spec: { design_review: { semantic_status: 'PENDING_AGENT_REVIEW' } } }))
+      .mockResolvedValueOnce(jsonResponse({ design_spec: { design_review: { semantic_status: 'PASSED' } } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await getVisualization('http://127.0.0.1:7100', 'RUN/4');
+    await refineDesignContract('http://127.0.0.1:7100', 'RUN/4');
+    const reviewed = await reviewDesignSemantics('http://127.0.0.1:7100', 'RUN/4');
+
+    expect(fetchMock).toHaveBeenNthCalledWith(1, 'http://127.0.0.1:7100/api/runs/RUN%2F4/visualization', expect.anything());
+    expect(fetchMock).toHaveBeenNthCalledWith(2, 'http://127.0.0.1:7100/api/runs/RUN%2F4/refine-design', expect.objectContaining({
+      method: 'POST',
+      body: '{}',
+    }));
+    expect(fetchMock).toHaveBeenNthCalledWith(3, 'http://127.0.0.1:7100/api/runs/RUN%2F4/semantic-review', expect.objectContaining({
+      method: 'POST',
+      body: '{}',
+    }));
+    expect(reviewed.design_spec.design_review).toEqual({ semantic_status: 'PASSED' });
   });
 
   it('读取任务运行列表，并在接口报错时抛出后端错误信息', async () => {

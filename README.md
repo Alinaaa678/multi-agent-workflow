@@ -85,6 +85,15 @@
 4. 复用通用 Agent 协议、编排规则和质量门跑完整 Workflow。
 5. 将领域结果与通用过程证据分开保存，避免污染核心模型。
 
+## 案例成熟度
+
+| 案例 | 真实来源与基线 | 阶段二验证 | 当前级别 |
+| --- | --- | --- | --- |
+| 校园活动报名与签到工具 | DeepSeek `deepseek-chat` 多智能体讨论；运行 `RUN-577464C9A0`；基线 `BL-RUN-577464C9A0`；`generation_source=llm` | 真实 runner `TASK-RUN-C3-20261130151957`；23/23 任务 `SUCCEEDED`；182 个事件；24 次模型调用；回放一致；R1—R7 浏览器核心交互实测通过 | **C3** |
+| 校园二手教材交换平台 | DeepSeek `deepseek-chat` 四角色讨论；运行 `RUN-71011FF33D`；R1 `R1-9a279b38511a` 已确认；最新细化基线 `BL-RUN-71011FF33D-r5`，父基线 `BL-RUN-71011FF33D-r4`；两条用户插话分别在 INTAKE、DIVERGE 边界消费 | r5 mock 计划 `PLAN-project-730252bd-v1.0`；运行 `TASK-RUN-96612DCC`；41/41 任务 `SUCCEEDED`；321 个事件；DAG 41 节点 / 397 边；回放一致 | **C2** |
+
+两个案例的规格证据分别保存在 `b01-spec-planner/docs/fixtures/campus-activity-signup.spec.json` 与 `campus-textbook-exchange.spec.json`。教材交换案例另有 `campus-textbook-exchange.evidence.json`，保存真实观点、异议、四角色签核、134 次模型调用及两条消息的消费事件；r5 基线哈希为 `85d2b39e3b398ac7380eca5567fad299fa02b2fd9be6f70a9b0ad5625da556f4`，结构评审通过，但真实语义评审结论仍为 `PENDING_AGENT_REVIEW`，风险原样保留，未伪装为通过。验收报告保留 r2—r5 的 Pending 历史及 r6 因模型余额不足而中断的记录。活动案例的 C3 证据见同目录 `campus-activity-signup.c3.json`：原始网页哈希与验收后登录守卫补丁哈希分别记录，浏览器通过的是补丁后的本地单页预览；这不代表真实 SSO、后端持久化或性能验收。
+
 ## 快速开始
 
 环境要求：Python 3.12+、Node.js 22+ 和 npm。
@@ -168,6 +177,24 @@ python -m backend.app --host 127.0.0.1 --port 7100
 浏览器打开 `http://127.0.0.1:7100/`。页面、B02 API 和任务编排接口均来自同一个地址，
 不再需要单独启动 5173/4321 端口。
 
+真实模型验收必须单独启动 runner 模式，并在「05 规格与计划 → 模型 API 配置」中保存有效 Key：
+
+```powershell
+cd b02-workflow-agent
+python -m backend.app --host 127.0.0.1 --port 7100 --execution-mode runner
+
+# 另开终端，在仓库根目录执行；真实调用会产生模型费用
+python workflow_runtime/run_real_c2_textbook.py
+python workflow_runtime/run_real_c3_activity.py
+
+# 应用或服务中断后，从证据中的同一运行恢复，不重复执行已完成任务
+# PowerShell: $env:C3_EXISTING_RUN_ID = "TASK-RUN-C3-..."
+# bash:       C3_EXISTING_RUN_ID=TASK-RUN-C3-... python workflow_runtime/run_real_c3_activity.py
+```
+
+runner 不会回退 mock；网页静态检查通过后仍需在 `/preview/<run_id>/` 实际操作核心交互，
+才能登记 C3。教材复审可设置 `TEXTBOOK_EXISTING_RUN_ID` 复用已确认的真实 R1，避免重复讨论费用。
+
 前端有两个数据源，界面会明确标注当前来源：
 
 - **模拟推演**：展示由真实编排器（B02+B03+B04+B06）跑出的历史运行快照，
@@ -189,7 +216,7 @@ B05 采用分组侧栏十页面工作台（01 项目总览 / 02 项目主理人 
 「04 需求与方案」页：需求分析、PRD、候选方案与 agent 角色表态。
 「05 规格与计划」页的“模型 API 配置”支持 DeepSeek 和其他 OpenAI-compatible 服务。没有 API Key 时，
 系统使用领域规则兜底，聊天社交、失物招领、设备预约和通用系统会生成不同的 R1 需求集合；
-同页的设计规格基线卡展示 baseline_id / sha256 / 父链（revision / hash 待后端补齐），可查看桥接后的 design spec，并从设计规格启动任务运行。
+同页的设计规格基线卡展示 baseline_id / revision / sha256 / 父链，可查看桥接后的 design spec，并从设计规格启动任务运行。
 「06 编排与执行」提供依赖 DAG、甘特排期、时间线、事件流四种视图，
 可导出 `workflow.json`、`task.md`、快照 JSON 等六种成果。
 「09 观测与回溯」页：跨阶段时间轴、模型调用工件表、三级回溯入口（均为阶段三占位）。

@@ -16,11 +16,18 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import hashlib
 import heapq
 import json
+import sys
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Iterable
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from workflow_runtime.canonical import canonical_hash
 
 from .spec_input import SpecDocument
 
@@ -68,9 +75,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def canonical_hash(value: Any) -> str:
-    body = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha256(body).hexdigest()
+# canonical_hash 由 workflow_runtime 统一提供，供 B01 计划与 B02 基线复用。
 
 
 def topological_sort(tasks: Iterable[dict[str, Any]]) -> list[str]:
@@ -339,11 +344,11 @@ def _integration_and_delivery(
             req_refs=requirement_ids,
             design_refs=spec.design_ids(),
             inputs=["集成报告", "全部任务产物", "追溯表"],
-            outputs=[f"delivery-package-{_slug(spec.project_id)}"],
+            outputs=[f"delivery-package-{_slug(spec.project_id)}", "runnable-web-preview"],
             depends_on=[integration_id],
-            write_scope=[f"docs/delivery-{_slug(spec.project_id)}.md"],
-            acceptance=["必需文件齐全", "可按说明复现", "版本对应已验收快照"],
-            required_test_ids=["TC-DELIVERY-01"],
+            write_scope=[f"docs/delivery-{_slug(spec.project_id)}.md", "index.html"],
+            acceptance=["必需文件齐全", "可按说明复现", "版本对应已验收快照", "index.html 可打开且核心交互可用"],
+            required_test_ids=["TC-DELIVERY-01", "TC-WEB-PREVIEW-01"],
             spec=spec,
             priority="P0",
             escalation_target="B01 SpecPlannerAgent",

@@ -1,0 +1,42 @@
+# 案例成熟度台账（E-7 维护）
+
+>  maturity 口径见主文档 1.5：C0 = 手写规格；C1 = 手写但闭环跑通；
+> C2 = 有讨论来源的规格但未真实执行；C3 = 讨论产出 + 真实执行产物 + 可运行网页 + 浏览器核心交互实测。
+> 本文件由 D-5 创建案例条目，E-7 每两周重跑后更新成熟度列与哈希。
+> 未跑过的案例一律标注"待跑"，不填编造数字。
+
+## 成熟度定义
+
+| 级别 | 判定标准 |
+|---|---|
+| C0 | 手写规格 fixture，仅用于回归/演示输入 |
+| C1 | 手写规格，但能在 pipeline 闭环里跑通（B01→B06） |
+| C2 | 规格由真实讨论产出（`baseline.generation_source == "llm"`），尚未真实执行 |
+| C3 | C2 基础上，`execution_mode == "runner"` 产出真实网页，且核心交互已在浏览器中实际操作通过；仅 HTTP 200 不算 C3 |
+
+## 案例台账
+
+| 案例 | 规格文件 | 成熟度 | 输入 hash (`baseline.sha256` / `input_hash`) | 最近重跑 | 备注 |
+|---|---|---|---|---|---|
+| 校园失物招领 | `b01-spec-planner/docs/fixtures/campus-lost-found.spec.json` | **C1** | `spec_version=S1-v1.0`（无 baseline 字段，C0 手写升级） | 2026-11-29 | 闭环回归基线：`pipeline --spec` 通过；B01 动态计划默认输入 |
+| 实验室设备借用 | `b01-spec-planner/docs/fixtures/lab-equipment-loan.spec.md` | **C1** | 待记录 | 待重跑 | md 格式规格，`pipeline --spec` 通过 |
+| 四则计算器（L1） | `calculator.spec.json` | **待建** | — | — | D-5 规划：最小链路验证，非产品目标 |
+| 待办事项（L2） | `todo.spec.json` | **待建** | — | — | D-5 规划：8—12 条需求 |
+| 校园活动报名与签到 | `campus-activity-signup.spec.json` | **C3** | `079af8fedbf3a872f84b80fc780e4454be4915707ff749888c5e43253ae045c3` | 2026-11-30 | 来源 `RUN-577464C9A0`；真实 runner `TASK-RUN-C3-20261130151957`，R1—R7 浏览器核心交互通过；详见 C3 证据 |
+| 校园二手教材交换 | `campus-textbook-exchange.spec.json` | **C2** | `85d2b39e3b398ac7380eca5567fad299fa02b2fd9be6f70a9b0ad5625da556f4` | 2026-12-01 | 最新细化基线 `BL-RUN-71011FF33D-r5`；结构通过，语义 `PENDING_AGENT_REVIEW`；r5 mock 41/41 成功且回放一致 |
+
+## E-7 维护约定
+
+1. 每两周重跑一次上表案例，把 `baseline.sha256` 与计划 `input_hash` 记入"输入 hash"列。
+2. C3 案例必须额外记录：run_id、模型 ID、usage 总和、产物 hash、预览 URL（见
+   [`REAL_ACCEPTANCE_REPORT.md`](testing/REAL_ACCEPTANCE_REPORT.md)）。
+3. 主文档 1.5 的"至少一个 C3"目标已由校园活动案例达成；教材案例仍为 C2。活动 C3 的
+   浏览器结论对应验收后登录守卫补丁，原始 runner 哈希与补丁哈希均保留，不能混为同一版本。
+4. 本表只记可复现事实；未执行的案例保留"待建/待跑"，不提前标成熟度。
+
+## 复现命令
+
+```powershell
+python -m workflow_runtime pipeline --spec b01-spec-planner/docs/fixtures/campus-lost-found.spec.json
+python -m workflow_runtime pipeline --spec b01-spec-planner/docs/fixtures/lab-equipment-loan.spec.md
+```

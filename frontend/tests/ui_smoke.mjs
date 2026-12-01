@@ -354,6 +354,8 @@ async function verifyWorkbench(cdp) {
   check(text.includes('进入第二阶段'), '阶段桥接入口渲染');
   check(text.includes('本地规则兜底') || text.includes('模型已连接'), '模型状态徽标渲染');
   check(text.includes('由已有讨论结果创建任务运行'), '讨论结果桥接入口渲染');
+  check(text.includes('最近插话'), '主理人页含最近插话区');
+  check(text.includes('暂无插话记录') || text.includes('待下一阶段边界应用'), '插话区显示真实空态或待消费状态');
 
   const ideaInput = await page.evaluate(`Boolean(document.querySelector('textarea[aria-label="用户想法"]'))`);
   check(ideaInput, '想法输入框可用');
@@ -362,6 +364,7 @@ async function verifyWorkbench(cdp) {
   await openStage(page, '需求讨论');
   const round = await page.evaluate('document.body.innerText');
   check(round.includes('圆桌 · 多 agent 与用户同场'), '圆桌交互占位渲染');
+  check(round.includes('设计规格细化进度') && (round.includes('待补全') || /接口 \/ 错误码\s*\d+ 项/.test(round)), '细化进度卡显示待补全或真实数量');
   const phaseSteps = await page.evaluate(`document.querySelectorAll('.phase-rail-step').length`);
   check(phaseSteps === 8, `八阶段进度条渲染（实际 ${phaseSteps}）`);
   const seats = await page.evaluate(`document.querySelectorAll('.seat').length`);
@@ -369,12 +372,13 @@ async function verifyWorkbench(cdp) {
   const chatBox = await page.evaluate(`Boolean(document.querySelector('textarea[aria-label="圆桌插话"]'))`);
   check(chatBox, '圆桌插话输入框可用');
 
-  // 观测页占位
+  // 观测页（E-3 真实化：无真实运行时显示空态，不伪造行）
   await openStage(page, '观测与回溯');
   const obs = await page.evaluate('document.body.innerText');
-  check(obs.includes('跨阶段时间轴'), '跨阶段时间轴占位渲染');
-  check(obs.includes('模型调用工件'), '模型调用工件表占位渲染');
-  check(obs.includes('事后回溯'), '事后回溯占位渲染');
+  check(obs.includes('跨阶段时间轴'), '跨阶段时间轴渲染');
+  check(obs.includes('模型调用工件'), '模型调用工件表渲染');
+  check(obs.includes('事后回溯'), '事后回溯渲染');
+  check(obs.includes('尚无记录') || obs.includes('模型调用'), '模型调用空态/真实数据不伪造');
 }
 
 async function verifySpecPage(cdp) {
@@ -386,6 +390,7 @@ async function verifySpecPage(cdp) {
   check(text.includes('设计规格基线'), '基线卡渲染');
   check(text.includes('baseline_id'), '基线字段渲染');
   check(text.includes('sha256'), '基线哈希字段渲染');
+  check(text.includes('r1_sha256'), 'R1 内容哈希绑定字段渲染');
   check(text.includes('模型 API 配置'), '模型 API 配置入口渲染');
   const modelValue = await page.evaluate(`document.querySelector('input[aria-label="模型名称"]')?.value ?? ''`);
   check(modelValue.includes('deepseek'), `默认模型名称已填入（实际 ${modelValue || '空'}）`);

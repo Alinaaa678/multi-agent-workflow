@@ -21,6 +21,12 @@ export interface RequirementItem {
 export interface R1Result {
   requirements: RequirementItem[];
   confirmed_by: string[];
+  version?: string;
+  r1_id?: string;
+  revision?: number;
+  parent_r1_id?: string | null;
+  sha256?: string;
+  decision_refs?: string[];
   [key: string]: unknown;
 }
 
@@ -51,6 +57,38 @@ export interface DiscussionSignoff {
   reason?: string;
 }
 
+export interface VisualHistoryEntry {
+  change_id: string;
+  action: string;
+  reason?: string;
+  time?: string;
+  added_claims?: string[];
+  removed_claims?: string[];
+  added_objections?: string[];
+  removed_objections?: string[];
+}
+
+export interface ScorecardItem {
+  dimension: string;
+  score: number;
+  reason: string;
+  stage: string;
+}
+
+export interface ClarificationHistoryItem {
+  round: number;
+  answer?: string | null;
+  questions: string[];
+  generation_source?: string;
+  time?: string;
+}
+
+export interface VisualizationData {
+  visual_history: VisualHistoryEntry[];
+  scorecard: ScorecardItem[];
+  clarification_history: ClarificationHistoryItem[];
+}
+
 export interface Blackboard {
   idea?: string;
   constraints?: string;
@@ -58,12 +96,23 @@ export interface Blackboard {
   assumptions?: string[];
   claims?: DiscussionClaim[];
   objections?: DiscussionObjection[];
-  decisions?: { decision_id?: string; decided_by?: string; content?: string; time?: string }[];
+  decisions?: {
+    decision_id?: string;
+    decided_by?: string;
+    content?: string;
+    response?: string;
+    writeback?: string;
+    applied_to?: string;
+    time?: string;
+  }[];
   open_questions?: string[];
   proposal_draft?: string;
   signoffs?: DiscussionSignoff[];
   requirements_draft?: { requirements?: RequirementItem[] } | null;
   r1?: R1Result | null;
+  visual_history?: VisualHistoryEntry[];
+  scorecard?: ScorecardItem[];
+  clarification_history?: ClarificationHistoryItem[];
 }
 
 export interface DiscussionRun {
@@ -99,11 +148,73 @@ export interface TaskRunSummary {
   updated_at?: string;
 }
 
+/** E-1 观测记录：讨论侧与任务侧共用同一 schema（docs/OBSERVATION.md）。 */
+export interface Observation {
+  obs_id: string;
+  run_id: string;
+  seq: number;
+  subject_type: 'run' | 'stage' | 'task' | 'agent' | 'model_call';
+  subject_id: string;
+  obs_type: 'state_change' | 'input' | 'output' | 'error' | 'metric';
+  occurred_at: string;
+  stage?: string | null;
+  context: {
+    plan_version?: string | null;
+    input_snapshot?: string | null;
+    attempt_id?: number | null;
+    baseline_sha256?: string | null;
+  };
+  payload: Record<string, unknown>;
+}
+
+/** E-1 模型调用（一等主体）。 */
+export interface ModelCall {
+  call_id: string;
+  run_id: string;
+  seq: number;
+  attempt_id?: number | null;
+  node_id: string;
+  role: string;
+  provider: string;
+  model: string;
+  input_hash: string;
+  output_hash?: string | null;
+  usage: { input_tokens: number; output_tokens: number } | null;
+  latency_ms: number;
+  status: 'success' | 'budget_exhausted' | 'needs_input' | 'failed';
+  error_code?: string | null;
+  occurred_at: string;
+}
+
+export interface ObservationQuery {
+  subject?: Observation['subject_type'];
+  after?: number;
+  limit?: number;
+}
+
 export interface CreateDiscussionPayload {
   idea: string;
   constraints?: string;
   scenario?: string;
   max_rounds?: number;
+}
+
+export interface ConversationMessage {
+  message_id: string;
+  run_id: string;
+  stage?: string | null;
+  role: string;
+  content: string;
+  created_at: string;
+  consumed_at?: string | null;
+  applied_to?: string | null;
+}
+
+export interface SendMessageResult {
+  queued?: boolean;
+  message_id?: string;
+  pending_count: number;
+  message?: ConversationMessage;
 }
 
 async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
@@ -195,7 +306,91 @@ export function confirmDiscussionByConsensus(
   return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/confirm`, { members: roles });
 }
 
+/** A-3 对话记忆：读取真实消息；后端未合入时由调用方展示空态。 */
+export function listMessages(
+  baseUrl: string,
+  runId: string,
+  signal?: AbortSignal,
+): Promise<{ messages: ConversationMessage[] }> {
+  return fetchJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/messages`, signal);
+}
+
+/** 非阻塞插话：202 仅表示已接收，阶段边界消费后由 consumed_at/applied_to 标记。 */
+export function sendMessage(baseUrl: string, runId: string, content: string): Promise<SendMessageResult> {
+  return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/messages`, { content });
+}
+
+/** 讨论变化、评分和澄清历史，全部来自后端已记录的黑板证据。 */
+export function getVisualization(
+  baseUrl: string,
+  runId: string,
+  signal?: AbortSignal,
+): Promise<VisualizationData> {
+  return fetchJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/visualization`, signal);
+}
+
+/** 由方案整合者细化业务契约并生成带父链的新设计基线。 */
+export function refineDesignContract(
+  baseUrl: string,
+  runId: string,
+): Promise<{ design_spec: Record<string, unknown> }> {
+  return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/refine-design`, {});
+}
+
+/** 对已发布 R1 对应的设计规格执行四角色真实语义评审。 */
+export function reviewDesignSemantics(
+  baseUrl: string,
+  runId: string,
+): Promise<{ design_spec: Record<string, unknown> }> {
+  return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/semantic-review`, {});
+}
+
 /** 任务运行列表：展示项目阶段与完成进度的真实来源。 */
 export function listTaskRuns(baseUrl: string, signal?: AbortSignal): Promise<{ runs: TaskRunSummary[] }> {
   return fetchJson(`${baseOf(baseUrl)}/api/task-runs`, signal);
+}
+
+/** E-2：任务侧观测查询（增量游标 + 主体过滤）。 */
+export function listObservations(
+  baseUrl: string,
+  runId: string,
+  query: ObservationQuery = {},
+  signal?: AbortSignal,
+): Promise<{ observations: Observation[] }> {
+  const params = new URLSearchParams();
+  if (query.subject) params.set('subject', query.subject);
+  if (query.after !== undefined) params.set('after', String(query.after));
+  if (query.limit !== undefined) params.set('limit', String(query.limit));
+  const suffix = params.toString() ? `?${params.toString()}` : '';
+  return fetchJson(`${baseOf(baseUrl)}/api/task-runs/${encodeURIComponent(runId)}/observations${suffix}`, signal);
+}
+
+/** E-2：模型调用查询；output_hash 用于因果级回溯。 */
+export function listModelCalls(
+  baseUrl: string,
+  runId: string,
+  options: { after?: number; limit?: number; output_hash?: string } = {},
+  signal?: AbortSignal,
+): Promise<{ model_calls: ModelCall[] }> {
+  const params = new URLSearchParams();
+  if (options.after !== undefined) params.set('after', String(options.after));
+  if (options.limit !== undefined) params.set('limit', String(options.limit));
+  if (options.output_hash) params.set('output_hash', options.output_hash);
+  const suffix = params.toString() ? `?${params.toString()}` : '';
+  return fetchJson(`${baseOf(baseUrl)}/api/task-runs/${encodeURIComponent(runId)}/model-calls${suffix}`, signal);
+}
+
+/** E-2：讨论侧观测查询（与任务侧同一 schema）。 */
+export function listDiscussionObservations(
+  baseUrl: string,
+  runId: string,
+  query: ObservationQuery = {},
+  signal?: AbortSignal,
+): Promise<{ observations: Observation[] }> {
+  const params = new URLSearchParams();
+  if (query.subject) params.set('subject', query.subject);
+  if (query.after !== undefined) params.set('after', String(query.after));
+  if (query.limit !== undefined) params.set('limit', String(query.limit));
+  const suffix = params.toString() ? `?${params.toString()}` : '';
+  return fetchJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/observations${suffix}`, signal);
 }
