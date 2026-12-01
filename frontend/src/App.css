@@ -523,6 +523,11 @@ code, .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, mono
 .plan-notice { color: var(--success); font-size: 12px; }
 .plan-edit-hint { color: var(--muted); font-size: 12px; }
 .react-flow__minimap.plan-minimap { background: var(--surface-muted); border: 1px solid var(--border); }
+.canvas .react-flow__edge.selectable:focus-visible .react-flow__edge-path {
+  stroke: var(--primary);
+  stroke-width: 3px;
+  vector-effect: non-scaling-stroke;
+}
 .plan-context-menu {
   position: fixed;
   z-index: 20;

@@ -154,7 +154,7 @@ async function verifyContrast(page) {
 
 async function verifyFocus(page) {
   await openStage(page, '编排与执行');
-  await page.evaluate('document.activeElement.blur()');
+  await page.evaluate('document.querySelector(".exports button").focus()');
   const focus = [];
   const seen = new Set();
   await page.send('Accessibility.enable');
@@ -162,16 +162,31 @@ async function verifyFocus(page) {
     const key = { key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9 };
     await page.send('Input.dispatchKeyEvent', { ...key, type: 'keyDown' });
     await page.send('Input.dispatchKeyEvent', { ...key, type: 'keyUp' });
+    await page.evaluate(FRAME_PAIR);
     const indicator = await evaluate(page, () => {
       const element = document.activeElement;
       if (!element || element === document.body) return null;
+      const edge = element.matches('.react-flow__edge');
+      if (edge) {
+        const path = element.querySelector('.react-flow__edge-path');
+        const matrix = path?.getScreenCTM();
+        const viewport = element.closest('.react-flow')?.getBoundingClientRect();
+        if (!path || !matrix || !viewport) return { visible: false, edge, tag: element.tagName };
+        const midpoint = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(matrix);
+        const style = getComputedStyle(path);
+        const visible = element.matches(':focus-visible') && parseFloat(style.strokeWidth) >= 2
+          && style.stroke !== 'none'
+          && midpoint.x >= Math.max(0, viewport.left) && midpoint.x <= Math.min(innerWidth, viewport.right)
+          && midpoint.y >= Math.max(0, viewport.top) && midpoint.y <= Math.min(innerHeight, viewport.bottom);
+        return { visible, edge, tag: element.tagName };
+      }
       const style = getComputedStyle(element);
       const bounds = element.getBoundingClientRect();
       const visible = element.matches(':focus-visible') && (
         (style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0) || style.boxShadow !== 'none'
       ) && bounds.width > 0 && bounds.height > 0 && bounds.right > 0 && bounds.bottom > 0
         && bounds.left < innerWidth && bounds.top < innerHeight;
-      return { visible, tag: element.tagName };
+      return { visible, edge, tag: element.tagName };
     });
     if (!indicator) continue;
     const { objectId } = await page.evaluate('document.activeElement', false, 'ui-perf-focus');
@@ -185,6 +200,8 @@ async function verifyFocus(page) {
   return {
     checked: focus.length,
     visible: focus.filter((item) => item.visible).length,
+    edgesChecked: focus.filter((item) => item.edge).length,
+    edgesVisible: focus.filter((item) => item.edge && item.visible).length,
     unnamed: focus.filter((item) => !item.name).length,
     elements: focus,
   };
@@ -210,7 +227,8 @@ try {
     const focus = await verifyFocus(page);
     Object.assign(report.q08, {
       contrast: { ...contrast, minimum: round(contrast.minimum) }, keyboard: focus,
-      passed: contrast.minimum >= LIMITS.contrast && focus.visible >= LIMITS.focus && focus.unnamed === 0,
+      passed: contrast.minimum >= LIMITS.contrast && focus.visible >= LIMITS.focus && focus.unnamed === 0
+        && focus.edgesChecked > 0 && focus.edgesChecked === focus.edgesVisible,
     });
   });
   if (report.q04.passed && report.q08.passed) report.status = 'PASS';

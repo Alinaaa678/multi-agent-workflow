@@ -1,7 +1,7 @@
 import { addEdge, ReactFlow, Background, Controls, MiniMap, useNodesState, useEdgesState } from '@xyflow/react';
-import type { Connection, Edge } from '@xyflow/react';
+import type { Connection, Edge, ReactFlowInstance } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react';
 import { statusColors } from '../constants/status';
 import { layoutTasks } from '../layout/dagreLayout';
 import type { Task, TaskStatus } from '../types/task';
@@ -70,6 +70,8 @@ export function TaskGraph({ tasks: draft, runId, selectedId, onNodeClick, onDraf
   const [newGoal, setNewGoal] = useState('');
   const [newDeps, setNewDeps] = useState('');
   const [contextMenu, setContextMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const flow = useRef<ReactFlowInstance | null>(null);
+  const setFlow = useCallback((instance: ReactFlowInstance) => { flow.current = instance; }, []);
   useEffect(() => {
     if (!toast) return undefined;
     const timer = window.setTimeout(() => setToast(null), 2600);
@@ -186,6 +188,24 @@ export function TaskGraph({ tasks: draft, runId, selectedId, onNodeClick, onDraf
     setToast(`已新增任务 ${id}`);
   }, [draft, newDeps, newGoal, onDraftChange]);
 
+  function revealFocusedEdge(event: FocusEvent<HTMLDivElement>) {
+    const edge = event.target;
+    const instance = flow.current;
+    if (!instance || !edge.matches('.react-flow__edge:focus-visible')) return;
+
+    const path = edge.querySelector<SVGPathElement>('.react-flow__edge-path');
+    const matrix = path?.getScreenCTM();
+    const viewport = edge.closest('.react-flow')?.getBoundingClientRect();
+    if (!path || !matrix || !viewport) return;
+
+    const midpoint = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(matrix);
+    if (midpoint.x >= viewport.left && midpoint.x <= viewport.right
+      && midpoint.y >= viewport.top && midpoint.y <= viewport.bottom) return;
+
+    const center = instance.screenToFlowPosition(midpoint, { snapToGrid: false });
+    void instance.setCenter(center.x, center.y, { zoom: instance.getZoom() });
+  }
+
   return (
     <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', position: 'relative' }}>
       <div className="plan-edit-toolbar" style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '4px 8px', flexWrap: 'wrap' }}>
@@ -200,10 +220,11 @@ export function TaskGraph({ tasks: draft, runId, selectedId, onNodeClick, onDraf
           </span>
         )}
       </div>
-      <div style={{ flex: 1, minHeight: 0 }}>
+      <div style={{ flex: 1, minHeight: 0 }} onFocusCapture={revealFocusedEdge}>
         <ReactFlow
           nodes={nodes}
           edges={edges}
+          onInit={setFlow}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onEdgesDelete={(removed) => {
