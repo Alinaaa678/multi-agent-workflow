@@ -23,7 +23,7 @@
 | 四则计算器（L1） | `calculator.spec.json` | **待建** | — | — | D-5 规划：最小链路验证，非产品目标 |
 | 待办事项（L2） | `todo.spec.json` | **待建** | — | — | D-5 规划：8—12 条需求 |
 | 校园活动报名与签到 | `campus-activity-signup.spec.json` | **C3** | `079af8fedbf3a872f84b80fc780e4454be4915707ff749888c5e43253ae045c3` | 2026-11-30 | 来源 `RUN-577464C9A0`；真实 runner `TASK-RUN-C3-20261130151957`，R1—R7 浏览器核心交互通过；详见 C3 证据 |
-| 校园二手教材交换 | `campus-textbook-exchange.spec.json` | **C2** | `7098ed9066dfde167028ea5a0f70ec0b885735301fe15a6df9f109c64f033488` | 2026-11-30 | 细化基线 `BL-RUN-71011FF33D-r2`；结构通过，语义 `PENDING_AGENT_REVIEW` |
+| 校园二手教材交换 | `campus-textbook-exchange.spec.json` | **C2** | `85d2b39e3b398ac7380eca5567fad299fa02b2fd9be6f70a9b0ad5625da556f4` | 2026-12-01 | 最新细化基线 `BL-RUN-71011FF33D-r5`；结构通过，语义 `PENDING_AGENT_REVIEW`；r5 mock 41/41 成功且回放一致 |
 
 ## E-7 维护约定
 

@@ -261,6 +261,16 @@ class DiscussionController:
             run = self.store.get(run_id)
             board = run["blackboard"]
             current = r1_to_design_spec(run, self.baseline_history)
+            previous_review = board.get("semantic_review")
+            if isinstance(previous_review, dict) and previous_review:
+                # 桥接层只重建结构审查；把上一轮真实语义意见作为修订输入补回，
+                # 但不把它登记进新基线，也不沿用旧签核作为通过依据。
+                current["design_review"]["semantic_review"] = previous_review
+                current["design_review"]["semantic_status"] = str(
+                    previous_review.get("semantic_status")
+                    or previous_review.get("status")
+                    or "PENDING_AGENT_REVIEW"
+                )
             refinement = self.agents.refine_design(
                 current, list(board.get("user_context") or [])
             )
@@ -298,9 +308,19 @@ class DiscussionController:
 
         with self._lock:
             run = self.store.get(run_id)
+            board = run["blackboard"]
             design_spec = r1_to_design_spec(run, self.baseline_history)
+            previous_review = board.get("semantic_review")
+            if isinstance(previous_review, dict) and previous_review:
+                # 新一轮评审必须能看到上一轮风险，逐项判断是否真正关闭。
+                design_spec["design_review"]["semantic_review"] = previous_review
+                design_spec["design_review"]["semantic_status"] = str(
+                    previous_review.get("semantic_status")
+                    or previous_review.get("status")
+                    or "PENDING_AGENT_REVIEW"
+                )
             review = self.agents.semantic_review(
-                design_spec, list(run["blackboard"].get("user_context") or [])
+                design_spec, list(board.get("user_context") or [])
             )
             updated = apply_semantic_review(design_spec, review)
             run["blackboard"]["semantic_review"] = review

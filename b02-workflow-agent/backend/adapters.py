@@ -406,6 +406,110 @@ class LocalAgentGateway:
             )
         return scoped
 
+    def _complete_with_refinement_budget(self, **request: Any) -> dict:
+        """真实输出超限或 JSON 不完整时只做一次紧凑重试；原始失败仍保留。"""
+        try:
+            return self._complete(**request)
+        except AgentExecutionError as error:
+            message = str(error)
+            if "max_tokens" not in message and "不是合法 JSON" not in message:
+                raise
+            recovery = dict(request)
+            recovery["system"] = request["system"] + (
+                "【输出预算恢复】上一次真实输出被截断，或 JSON 不完整 / 不合法。"
+                "本次只输出满足本批验收所需的最小完整契约；操作、字段、实体和边界均不得复述其他需求，"
+                "不写解释性长文，summary 不超过 80 字；不得为缩短输出而省略本批必需操作、"
+                "错误语义、有限状态枚举或旧风险修复。输出前自行检查所有括号、引号与逗号。"
+            )
+            recovery["user"] = {
+                **request["user"],
+                "output_budget_recovery": (
+                    "上一响应达到 max_tokens 或不是合法 JSON；请生成紧凑且完整的本批 JSON。"
+                ),
+            }
+            return self._complete(**recovery)
+
+    def _reconcile_duplicate_entities(
+        self, design_spec: dict, merged: dict[str, Any], previous: dict,
+    ) -> None:
+        """同名实体单独做一次真实合并，避免跨批字段互斥；需求追溯集合不得缩小。"""
+        groups: dict[str, list[dict]] = {}
+        for entity in merged["data_model"]:
+            if isinstance(entity, dict) and entity.get("entity"):
+                groups.setdefault(str(entity["entity"]), []).append(entity)
+        for name, definitions in groups.items():
+            if len(definitions) < 2:
+                continue
+            req_refs = list(dict.fromkeys(
+                str(ref) for item in definitions for ref in item.get("req_refs") or []
+            ))
+            field_names = {
+                str(field.get("name")) for item in definitions
+                for field in item.get("fields") or []
+                if isinstance(field, dict) and field.get("name")
+            }
+            def merge_entity(missing_fields: list[str] | None = None) -> dict:
+                recovery = bool(missing_fields)
+                return self._complete_with_refinement_budget(
+                    system=(
+                        "你是方案整合者，正在执行设计契约细化中的同名实体合并。"
+                        "把 definitions 合并成唯一、可实施的实体；保留所有验收所需字段，统一主键、字段名、"
+                        "状态枚举、关系和索引，不得让两个版本并存。字段类型或取值必须一致，"
+                        "有限状态使用 bounds.enum；同名操作与审计记录必须引用此唯一实体。"
+                        "只输出紧凑 JSON: {entity:{entity,req_refs,fields,relations,indexes}}, summary。"
+                        + (
+                            "【字段完整性恢复】上一次合并遗漏了 missing_fields 列出的原字段。"
+                            "本次必须保留 definitions 中全部字段的并集，不得只返回常用字段或省略恢复字段。"
+                            if recovery else ""
+                        )
+                    ),
+                    user={
+                        "entity_name": name,
+                        "definitions": definitions,
+                        "requirements": [
+                            item for item in design_spec.get("requirements") or []
+                            if str(item.get("req_id")) in req_refs
+                        ],
+                        "previous_semantic_risks": [
+                            risk for risk in previous.get("risks") or [] if name in str(risk)
+                        ],
+                        **({"missing_fields": missing_fields} if recovery else {}),
+                    },
+                    context={
+                        "run_id": str((design_spec.get("phase1_source") or {}).get("run_id") or ""),
+                        "node_id": "DESIGN_ENTITY_RECONCILIATION", "role": "方案整合者",
+                        "max_tokens": 4096,
+                    },
+                )
+
+            entity = merge_entity().get("entity")
+            if not isinstance(entity, dict) or entity.get("entity") != name:
+                raise AgentExecutionError(f"同名实体 {name} 的合并结果无效。")
+            merged_names = {
+                str(field.get("name")) for field in entity.get("fields") or []
+                if isinstance(field, dict) and field.get("name")
+            }
+            if not field_names <= merged_names:
+                missing = sorted(field_names - merged_names)
+                entity = merge_entity(missing).get("entity")
+                if not isinstance(entity, dict) or entity.get("entity") != name:
+                    raise AgentExecutionError(f"同名实体 {name} 的字段恢复结果无效。")
+                merged_names = {
+                    str(field.get("name")) for field in entity.get("fields") or []
+                    if isinstance(field, dict) and field.get("name")
+                }
+            if not field_names <= merged_names:
+                raise AgentExecutionError(
+                    f"同名实体 {name} 合并后仍丢失字段：{', '.join(sorted(field_names - merged_names))}"
+                )
+            entity["req_refs"] = req_refs
+            first = merged["data_model"].index(definitions[0])
+            merged["data_model"] = [
+                item for item in merged["data_model"]
+                if not isinstance(item, dict) or item.get("entity") != name
+            ]
+            merged["data_model"].insert(first, entity)
+
     def refine_design(self, design_spec: dict, extra_context: list[str] | None = None) -> dict:
         """分批细化契约并确定性合并，避免长 JSON 在单次响应中被截断。"""
         if not self.llm_client.enabled():
@@ -421,19 +525,59 @@ class LocalAgentGateway:
         }
         summaries: list[str] = []
         operation_ids: set[str] = set()
-        # 两条需求一批：七条复杂需求不再挤在一个容易截断的响应里。
-        for start in range(0, len(requirements), 2):
-            batch = requirements[start:start + 2]
-            result = self._complete(
+        # 普通细化两条一批；带旧语义缺陷时逐条修订，为错误、状态与跨实体约束预留输出空间。
+        batch_size = 1 if previous.get("risks") else 2
+        current = design_spec.get("contract") or {}
+        design_review = design_spec.get("design_review") or {}
+        for start in range(0, len(requirements), batch_size):
+            batch = requirements[start:start + batch_size]
+            batch_req_ids = {str(item.get("req_id") or "") for item in batch}
+            current_operations = [
+                item for item in current.get("operations") or []
+                if isinstance(item, dict) and batch_req_ids & {str(ref) for ref in item.get("req_refs") or []}
+            ]
+            current_op_ids = {str(item.get("op_id") or "") for item in current_operations}
+            current_bounds = {
+                name: value for name, value in (current.get("field_bounds") or {}).items()
+                if name.split(".request.", 1)[0] in current_op_ids
+                or any(field.get("name") == name for op in current_operations for field in op.get("request_fields") or [])
+            }
+            current_view = {
+                "operations": current_operations,
+                "errors": current.get("errors") or {},
+                "field_bounds": current_bounds,
+                "response_envelope": current.get("response_envelope") or {},
+                "data_model": [
+                    item for item in current.get("data_model") or []
+                    if isinstance(item, dict) and batch_req_ids & {str(ref) for ref in item.get("req_refs") or []}
+                ],
+                "nonfunctional": current.get("nonfunctional") or [],
+            }
+            result = self._complete_with_refinement_budget(
                 system=(
                     "你是方案整合者，现在执行设计契约细化。只处理输入 requirements 列出的需求，"
                     "不得修改需求含义或 req_id，不得为其他需求生成操作。"
+                    "current_contract 只含本批相关旧定义，shared_definitions 只供引用与复用；"
+                    "输出仅含本批新增或修订内容，不得复述、包装修改其他需求，也不得复制上述输入对象。"
                     "每个 req_id 至少一个操作；GET 查询必须定义具体筛选请求字段和列表响应字段；"
                     "写操作必须定义具体业务字段、状态、错误响应和鉴权语义；隐私、授权、审计、状态机、"
                     "文件上传等需求必须在 operations、field_bounds、data_model、nonfunctional 中有对应设计。"
+                    "previous_semantic_risks 与 previous_semantic_signoffs 是上一轮真实评审发现的待关闭缺陷；"
+                    "凡涉及本批需求或共享定义，必须在输出中逐项消除歧义，不得原样重复问题或仅写说明而不改契约。"
+                    "区分页面导航与 API 响应，明确成功、失败、无权限、撤回、限流及审计语义；"
+                    "若本批操作的 path 或请求字段引用某实体 id，必须提供该实体的创建操作，或在 data 中明确"
+                    "指向 current_contract/shared_definitions 已有的创建 op_id；只写前置假设或只提供查询/状态变更不合格。"
+                    "同一实体的创建、读取、更新、治理与完成状态必须闭合；多个字段表达同一状态时须指定唯一权威来源和映射。"
+                    "敏感信息规则覆盖本批全部自由文本、联系方式与文件元数据；同一错误码不得用于无法区分的冲突条件。"
+                    "status/state/visibility 等有限取值字段必须在对应字段 bounds.enum 中列全取值，"
+                    "并与操作状态码、错误码、data_model 和验收条件一致；空 bounds 不能代替有限状态约束。"
+                    "非功能需求必须写明可验证的测量方法、负载条件与阈值来源，不得以健康或架构自述接口代替实测；"
+                    "设计阶段尚未执行测量时，必须把证据状态标为 planned_not_run，并列出待产出的独立报告、"
+                    "内容哈希、测量时间和负载，禁止虚构报告编号或实测数值；已有实测才允许引用真实证据。"
                     "禁止 payload/value 泛化字段，禁止 source=default；字段边界只能来自 requirement、"
                     "acceptance 或 design。shared_definitions 是前序批次已经确定的共享定义；"
-                    "相同 op_id 不得重复，相同错误码和响应信封必须原样复用。field_bounds 只描述请求字段；"
+                    "相同 op_id 不得重复，相同错误码和响应信封必须原样复用；同名实体必须复用同一规范定义，"
+                    "不得重复定义或使用不一致字段名，跨批关联必须引用已有实体与字段。field_bounds 只描述请求字段；"
                     "required 以各 operation.request_fields 为准，同名字段在查询与写操作中可以是不同必填性，"
                     "系统会按 op_id.request.field 分别登记并写入 bound_ref，不得为消除差异而篡改 required。"
                     "只输出紧凑 JSON: contract{operations,errors,field_bounds,"
@@ -443,30 +587,76 @@ class LocalAgentGateway:
                     "直接包含 type,required,source 以及 min_length/max_length 等约束，不要再嵌套 bounds；"
                     "data_model 每项包含 entity,req_refs,fields,relations,indexes。response_envelope 固定为 "
                     "{data:'object|null',error:{code:'string',message:'string'},meta:{}}。"
+                    "当输入 two_part_output=true 时，本次只生成 operations/errors/field_bounds/response_envelope，"
+                    "data_model 和 nonfunctional 必须返回空数组，由紧随其后的独立调用生成。"
                     "不要输出 contract_version 或 Markdown。"
                 ),
                 user={
                     "title": design_spec.get("title"),
                     "requirements": batch,
-                    "current_contract": design_spec.get("contract", {}),
+                    "two_part_output": bool(previous.get("risks")),
+                    "current_contract": current_view,
                     "shared_definitions": {
                         "errors": merged["errors"],
                         "field_bounds": merged["field_bounds"],
                         "response_envelope": merged["response_envelope"],
+                        "data_model": merged["data_model"],
+                        "operation_ids": sorted(operation_ids),
                     },
-                    "structural_review": design_spec.get("design_review", {}),
+                    "structural_review": {
+                        key: value for key, value in design_review.items() if key != "semantic_review"
+                    },
                     "previous_semantic_risks": previous.get("risks", []),
+                    "previous_semantic_signoffs": previous.get("signoffs", []),
                     "user_context": extra_context or [],
                 },
                 context={
                     "run_id": run_id, "node_id": "DESIGN_REFINEMENT", "role": "方案整合者",
-                    "max_tokens": 6000,
+                    "max_tokens": 8192 if previous.get("risks") else 6000,
                 },
             )
             contract = result.get("contract")
             if not isinstance(contract, dict):
                 raise AgentExecutionError("设计契约细化缺少 contract 对象。")
             contract.pop("contract_version", None)
+            if previous.get("risks"):
+                model_result = self._complete_with_refinement_budget(
+                    system=(
+                        "你是方案整合者，现在执行设计契约细化的数据模型段。根据本批需求与已确定操作，"
+                        "只生成 data_model 和 nonfunctional，不重复输出操作。实体必须覆盖本批需求，"
+                        "统一共享实体字段、主键、关系、索引和有限状态枚举；非功能项必须包含测量方法、"
+                        "负载与阈值来源。未实测时标 planned_not_run 并列明待产出的证据，不得虚构实测报告。"
+                        "只输出紧凑 JSON: "
+                        "contract{data_model,nonfunctional}, summary。"
+                        "data_model 与 nonfunctional 必须直接是 JSON 数组；不得省略，不得返回 null，"
+                        "不得改用 entities 字段或按实体名组织成对象。即使数组为空也必须显式返回 []。"
+                    ),
+                    user={
+                        "requirements": batch,
+                        "operations": contract.get("operations") or [],
+                        "current_data_model": current_view["data_model"],
+                        "shared_data_model": merged["data_model"],
+                        "previous_semantic_risks": previous.get("risks", []),
+                        "user_context": extra_context or [],
+                    },
+                    context={
+                        "run_id": run_id, "node_id": "DESIGN_MODEL_REFINEMENT", "role": "方案整合者",
+                        "max_tokens": 4096,
+                    },
+                )
+                model_contract = model_result.get("contract")
+                if not isinstance(model_contract, dict):
+                    raise AgentExecutionError("设计契约细化的数据模型段缺少 contract 对象。")
+                for key in ("data_model", "nonfunctional"):
+                    if not isinstance(model_contract.get(key), list):
+                        detail = json.dumps({
+                            "returned_keys": sorted(model_contract),
+                            "value_type": type(model_contract.get(key)).__name__,
+                        }, ensure_ascii=False)
+                        raise AgentExecutionError(
+                            f"设计契约细化的数据模型段 {key} 必须是数组：{detail}"
+                        )
+                    contract[key] = model_contract[key]
             for key in ("operations", "data_model"):
                 if not isinstance(contract.get(key), list):
                     raise AgentExecutionError(f"设计契约细化的 {key} 必须是数组。")
@@ -485,7 +675,9 @@ class LocalAgentGateway:
                 operation_ids.add(op_id)
             contract["field_bounds"] = self._scope_request_field_bounds(contract)
             merged["operations"].extend(contract["operations"])
-            merged["data_model"].extend(contract["data_model"])
+            for entity in contract["data_model"]:
+                if entity not in merged["data_model"]:
+                    merged["data_model"].append(entity)
             for key in ("errors", "field_bounds"):
                 values = contract.get(key)
                 if not isinstance(values, dict):
@@ -511,6 +703,7 @@ class LocalAgentGateway:
                 [*merged["nonfunctional"], *(str(item) for item in nonfunctional)]
             ))
             summaries.append(str(result.get("summary") or "完成本批契约细化。").strip())
+        self._reconcile_duplicate_entities(design_spec, merged, previous)
         return {
             "contract": merged,
             "summary": "；".join(summaries),
@@ -532,6 +725,11 @@ class LocalAgentGateway:
                     system=(
                         f"你是{role}，现在执行设计语义评审。只能代表本角色判断需求、设计条目"
                         "和接口契约是否语义一致、可实施且可验收；结构审查通过不等于语义通过。"
+                        "必须逐项核对上一轮 risks 与签核理由是否已由当前契约关闭，并检查跨需求实体、"
+                        "错误响应、鉴权、隐私、状态机及非功能证据是否一致；不得把接口自述当作实测证据。"
+                        "设计阶段允许写明 planned_not_run 的待执行验收计划，这不等于实测通过；只要计划可执行、"
+                        "不虚构证据，就不能仅因尚未实测而否定设计规格本身。仍有影响实施或验收的缺口时"
+                        "必须返回 PENDING_AGENT_REVIEW，不能为了完成流程而放行。"
                         "不得虚构外部事实。只输出 JSON: status(PASSED/PENDING_AGENT_REVIEW), "
                         "stance(Agree/Conditional/Disagree/Pending), reason, summary, risks。"
                     ),

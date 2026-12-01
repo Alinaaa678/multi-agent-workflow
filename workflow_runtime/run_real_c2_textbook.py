@@ -83,10 +83,18 @@ def main() -> None:
     assert len(r1["confirmed_by"]) == 4
     print(f"R1_CONFIRMED={r1['r1_id']}", flush=True)
 
-    refined = request("POST", f"/api/runs/{run_id}/refine-design", {})["design_spec"]
+    previous_spec = request("GET", f"/api/runs/{run_id}/design-spec")["design_spec"]
+    reuse_refinement = os.getenv("TEXTBOOK_REUSE_REFINEMENT", "").strip() == "1"
+    if reuse_refinement:
+        refined = previous_spec
+        print(f"REUSE_REFINED_BASELINE={refined['baseline']['baseline_id']}", flush=True)
+    else:
+        refined = request("POST", f"/api/runs/{run_id}/refine-design", {})["design_spec"]
+        # 多次修订必须链接到调用前的最新版，而不是永远链接到最初基线。
+        assert refined["baseline"]["parent_baseline_id"] == previous_spec["baseline"]["baseline_id"]
+        assert refined["baseline"]["revision"] == previous_spec["baseline"]["revision"] + 1
     assert refined["generation_source"] == "llm"
     assert refined["baseline"]["generation_source"] == "llm"
-    assert refined["baseline"]["parent_baseline_id"] == f"BL-{run_id}"
     assert refined["baseline"]["r1_sha256"] == r1["sha256"]
     assert refined["design_review"]["structural_status"] == "PASSED", refined["design_review"]
     print(f"DESIGN_REFINED={refined['baseline']['baseline_id']}", flush=True)

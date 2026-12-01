@@ -244,6 +244,59 @@ class BFollowUpTests(unittest.TestCase):
         self.assertTrue(all(len(json.loads(call["user"])["requirements"]) <= 2 for call in refinement_calls))
         self.assertEqual(run["run_id"], refinement_calls[0]["context"]["run_id"])
 
+    def test_controller_feeds_previous_semantic_review_to_refinement_and_review(self):
+        run = self.completed_run()
+        self.controller.semantic_review(run["run_id"])
+        stored = self.controller.store.get(run["run_id"])
+        previous = stored["blackboard"]["semantic_review"]
+        refinement_risk = "REQ-01：旧版实体的创建入口尚未闭合。"
+        previous.update({
+            "semantic_status": "PENDING_AGENT_REVIEW",
+            "status": "PENDING_AGENT_REVIEW",
+            "risks": [refinement_risk],
+        })
+        self.controller.store.save(stored)
+
+        self.controller.refine_design(run["run_id"])
+        refinement_calls = [
+            call for call in self.llm.calls
+            if call["context"].get("node_id") == "DESIGN_REFINEMENT"
+        ]
+        self.assertEqual(len(run["blackboard"]["r1"]["requirements"]), len(refinement_calls))
+        for call in refinement_calls:
+            payload = json.loads(call["user"])
+            self.assertIn(refinement_risk, payload["previous_semantic_risks"])
+            self.assertTrue(payload["two_part_output"])
+            self.assertEqual(
+                "PENDING_AGENT_REVIEW",
+                payload["structural_review"]["semantic_status"],
+            )
+            self.assertEqual(8192, call["context"]["max_tokens"])
+        model_calls = [
+            call for call in self.llm.calls
+            if call["context"].get("node_id") == "DESIGN_MODEL_REFINEMENT"
+        ]
+        self.assertEqual(len(refinement_calls), len(model_calls))
+        self.assertTrue(all(call["context"]["max_tokens"] == 4096 for call in model_calls))
+
+        review_risk = "REQ-02：上一轮隐私风险仍需逐项复核。"
+        previous["risks"] = [review_risk]
+        stored = self.controller.store.get(run["run_id"])
+        stored["blackboard"]["semantic_review"] = previous
+        self.controller.store.save(stored)
+        before_review_calls = len([
+            call for call in self.llm.calls if "设计语义评审" in call["system"]
+        ])
+        self.controller.semantic_review(run["run_id"])
+        review_calls = [
+            call for call in self.llm.calls if "设计语义评审" in call["system"]
+        ][before_review_calls:]
+        self.assertEqual(4, len(review_calls))
+        for call in review_calls:
+            structural_review = json.loads(call["user"])["structural_review"]
+            self.assertIn(review_risk, structural_review["semantic_review"]["risks"])
+            self.assertEqual("PENDING_AGENT_REVIEW", structural_review["semantic_status"])
+
     def test_design_refinement_batches_at_most_two_requirements(self):
         spec = {
             "title": "分批契约测试",
@@ -280,6 +333,149 @@ class BFollowUpTests(unittest.TestCase):
             for operation in result["contract"]["operations"]
             for field in operation["request_fields"]
         ))
+
+    def test_refinement_carries_previous_semantic_feedback_and_shared_model(self):
+        risk = "技术架构师：状态字段缺少枚举，重复实体字段不一致。"
+        signoff = {
+            "role": "技术架构师", "stance": "Disagree",
+            "reason": risk, "generation_source": "llm",
+        }
+        spec = {
+            "title": "旧语义意见闭环",
+            "requirements": [
+                {"req_id": f"R{index}", "title": f"需求 {index}", "acceptance": ["状态可验证"]}
+                for index in range(1, 4)
+            ],
+            "contract": {
+                "operations": [
+                    {"op_id": "OP-OLD-R1", "req_refs": ["R1"], "request_fields": []},
+                    {"op_id": "OP-OLD-R2", "req_refs": ["R2"], "request_fields": []},
+                ],
+                "data_model": [
+                    {"entity": "OldR1", "req_refs": ["R1"]},
+                    {"entity": "OldR2", "req_refs": ["R2"]},
+                ],
+            },
+            "design_review": {
+                "structural_status": "PASSED",
+                "semantic_review": {"risks": [risk], "signoffs": [signoff]},
+            },
+            "phase1_source": {"run_id": "RUN-SEMANTIC-FEEDBACK"},
+        }
+        LocalAgentGateway(self.llm).refine_design(spec)
+        refinement_calls = [
+            call for call in self.llm.calls
+            if call["context"].get("node_id") == "DESIGN_REFINEMENT"
+        ]
+        payloads = [json.loads(call["user"]) for call in refinement_calls]
+        self.assertEqual(3, len(payloads))
+        self.assertTrue(all(len(payload["requirements"]) == 1 for payload in payloads))
+        self.assertTrue(all(payload["two_part_output"] for payload in payloads))
+        model_calls = [
+            call for call in self.llm.calls
+            if call["context"].get("node_id") == "DESIGN_MODEL_REFINEMENT"
+        ]
+        self.assertEqual(3, len(model_calls))
+        self.assertTrue(all(call["context"]["max_tokens"] == 4096 for call in model_calls))
+        self.assertTrue(all(call["context"]["max_tokens"] == 8192 for call in refinement_calls))
+        self.assertTrue(all(payload["previous_semantic_risks"] == [risk] for payload in payloads))
+        self.assertTrue(all(payload["previous_semantic_signoffs"] == [signoff] for payload in payloads))
+        self.assertEqual(["OP-OLD-R1"], [item["op_id"] for item in payloads[0]["current_contract"]["operations"]])
+        self.assertEqual(["OldR1"], [item["entity"] for item in payloads[0]["current_contract"]["data_model"]])
+        self.assertTrue(all("semantic_review" not in payload["structural_review"] for payload in payloads))
+        self.assertEqual([], payloads[0]["shared_definitions"]["data_model"])
+        self.assertEqual(
+            ["ItemR1"],
+            [item["entity"] for item in payloads[1]["shared_definitions"]["data_model"]],
+        )
+        self.assertIn("bounds.enum", self.llm.calls[0]["system"])
+
+    def test_duplicate_entities_are_reconciled_without_losing_traceability(self):
+        class DuplicateEntityLLM(FakeLLM):
+            def __init__(self):
+                super().__init__()
+                self.reconciliation_calls = 0
+
+            def complete_json(self, *, system, user, context=None):
+                if "同名实体合并" in system:
+                    payload = json.loads(user)
+                    self.reconciliation_calls += 1
+                    self.calls.append({"system": system, "user": user, "context": context})
+                    fields = [
+                        {"name": "id", "type": "string", "pk": True},
+                        {"name": "title", "type": "string", "pk": False},
+                        {"name": "status", "type": "string", "pk": False,
+                         "bounds": {"enum": ["published", "completed"]}},
+                    ]
+                    if self.reconciliation_calls == 1:
+                        fields = fields[:-1]
+                    else:
+                        assert payload["missing_fields"] == ["status"]
+                    return {
+                        "entity": {
+                            "entity": payload["entity_name"], "req_refs": [], "fields": fields,
+                            "relations": [], "indexes": ["id"],
+                        },
+                        "summary": "合并字段与状态。",
+                    }
+                result = super().complete_json(system=system, user=user, context=context)
+                if "设计契约细化" in system:
+                    result["contract"]["data_model"][1]["entity"] = "ItemR1"
+                return result
+
+        spec = {
+            "title": "共享实体合并",
+            "requirements": [
+                {"req_id": "R1", "title": "发布", "acceptance": ["标题必填"]},
+                {"req_id": "R2", "title": "查询", "acceptance": ["标题可筛选"]},
+            ],
+            "contract": {}, "design_review": {},
+            "phase1_source": {"run_id": "RUN-ENTITY-RECONCILIATION"},
+        }
+        llm = DuplicateEntityLLM()
+        result = LocalAgentGateway(llm).refine_design(spec)
+        self.assertEqual(2, llm.reconciliation_calls)
+        entities = result["contract"]["data_model"]
+        self.assertEqual(1, len(entities))
+        self.assertEqual("ItemR1", entities[0]["entity"])
+        self.assertEqual(["R1", "R2"], entities[0]["req_refs"])
+        self.assertEqual(["published", "completed"], entities[0]["fields"][2]["bounds"]["enum"])
+
+    def test_refinement_output_failures_retry_once_with_compact_request(self):
+        from backend.errors import AgentExecutionError
+
+        for first_error in (
+            "模拟大模型输出达到 max_tokens 上限",
+            "模拟大模型输出不是合法 JSON: 缺少右括号",
+        ):
+            with self.subTest(first_error=first_error):
+                class TruncatedOnceLLM(FakeLLM):
+                    def __init__(self):
+                        super().__init__()
+                        self.truncated = False
+
+                    def complete_json(self, *, system, user, context=None):
+                        if "设计契约细化" in system and not self.truncated:
+                            self.truncated = True
+                            self.calls.append({"system": system, "user": user, "context": context})
+                            raise AgentExecutionError(first_error)
+                        return super().complete_json(system=system, user=user, context=context)
+
+                llm = TruncatedOnceLLM()
+                spec = {
+                    "title": "输出预算恢复",
+                    "requirements": [{"req_id": "R1", "title": "发布", "acceptance": ["标题必填"]}],
+                    "contract": {}, "design_review": {},
+                    "phase1_source": {"run_id": "RUN-REFINEMENT-RECOVERY"},
+                }
+                result = LocalAgentGateway(llm).refine_design(spec)
+                self.assertEqual(1, len(result["contract"]["operations"]))
+                calls = [call for call in llm.calls if "设计契约细化" in call["system"]]
+                self.assertEqual(2, len(calls))
+                recovery = json.loads(calls[1]["user"])
+                self.assertIn("max_tokens", recovery["output_budget_recovery"])
+                self.assertIn("不是合法 JSON", recovery["output_budget_recovery"])
+                self.assertIn("输出预算恢复", calls[1]["system"])
 
     def test_same_field_name_preserves_operation_specific_requiredness(self):
         class ContextualLLM(FakeLLM):

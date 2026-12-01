@@ -122,12 +122,12 @@ WebSocket 是只读数据通道，不能用它越过流程门槛。前端按钮�
 
 | 操作 | 方法与地址 | 请求体 |
 |---|---|---|
-| 创建运行 | `POST /api/runs` | `{idea, constraints, scenario, max_rounds}` |
+| 创建运行 | `POST /api/runs` | `{idea, constraints, scenario, max_rounds, mode}` |
 | 推进一阶段 | `POST /api/runs/{run_id}/step` | 无 |
-| 运行至人工介入 | `POST /api/runs/{run_id}/until-control-point` | 无 |
+| 运行到下一控制点 | `POST /api/runs/{run_id}/until-control-point` | 无 |
 | 暂停 / 恢复 | `POST /api/runs/{run_id}/pause` 或 `/resume` | 无 |
-| 人类裁决 | `POST /api/runs/{run_id}/human-decision` | `{decision}` |
-| 六人确认 | `POST /api/runs/{run_id}/confirm` | `{members: [成员 A…成员 F]}` |
+| 兼容意见入口 | `POST /api/runs/{run_id}/human-decision` | `{decision}`；仅追加阶段边界消息，不直接改状态 |
+| 四角色共识确认 | `POST /api/runs/{run_id}/confirm` | `{}` 或 `{roles: [产品经理, 用户研究员, 技术架构师, 质疑者]}` |
 | 主动查询快照 | `GET /api/runs/{run_id}` | 无 |
 | 回放校验 | `GET /api/runs/{run_id}/replay` | 无 |
 

@@ -207,6 +207,7 @@ class OpenAICompatibleClient:
                 if choice.get("finish_reason") == "length":
                     raise AgentExecutionError(
                         "大模型输出达到 max_tokens 上限，JSON 不完整；请缩小批次或提高输出额度。"
+                        f"输出前缀: {str(content)[:300]}"
                     )
             except (KeyError, IndexError, TypeError) as error:
                 raise AgentExecutionError("大模型 API 响应缺少 choices[0].message.content。") from error
