@@ -135,7 +135,13 @@ export interface DiscussionRun {
     can_proceed?: boolean;
   } | null;
   failure?: { message?: string; stage?: string } | null;
-  events?: { type?: string; time?: string; stage?: string; status?: string }[];
+  events?: {
+    type?: string;
+    time?: string;
+    stage?: string;
+    status?: string;
+    payload?: Record<string, unknown> & { message_id?: string; responses?: RoundtableReply[] };
+  }[];
 }
 
 export interface TaskRunSummary {
@@ -204,6 +210,11 @@ export interface ConversationMessage {
   run_id: string;
   stage?: string | null;
   role: string;
+  kind?: 'user' | 'roundtable';
+  action?: RoundtableAction | null;
+  target_role?: string | null;
+  opponent_role?: string | null;
+  ref_id?: string | null;
   content: string;
   created_at: string;
   consumed_at?: string | null;
@@ -215,6 +226,30 @@ export interface SendMessageResult {
   message_id?: string;
   pending_count: number;
   message?: ConversationMessage;
+}
+
+export type RoundtableAction = 'call_on' | 'follow_up' | 'demand_evidence' | 'debate';
+
+export interface RoundtableRequest {
+  action: RoundtableAction;
+  text: string;
+  target_role?: string;
+  opponent_role?: string;
+  ref_id?: string;
+}
+
+export interface RoundtableReceipt {
+  queued: true;
+  message_id: string;
+  pending_count: number;
+  message: ConversationMessage;
+}
+
+export interface RoundtableReply {
+  role: string;
+  reply?: string;
+  error?: string;
+  generation_source?: string;
 }
 
 async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
@@ -291,6 +326,10 @@ export function advanceDiscussion(baseUrl: string, runId: string): Promise<{ run
   return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/until-control-point`, {});
 }
 
+export function stepDiscussion(baseUrl: string, runId: string): Promise<{ run: DiscussionRun }> {
+  return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/step`, {});
+}
+
 /**
  * agent 共识确认并发布 R1。
  *
@@ -318,6 +357,12 @@ export function listMessages(
 /** 非阻塞插话：202 仅表示已接收，阶段边界消费后由 consumed_at/applied_to 标记。 */
 export function sendMessage(baseUrl: string, runId: string, content: string): Promise<SendMessageResult> {
   return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/messages`, { content });
+}
+
+export function sendRoundtableAction(
+  baseUrl: string, runId: string, request: RoundtableRequest,
+): Promise<RoundtableReceipt> {
+  return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/roundtable`, { ...request, role: 'user' });
 }
 
 /** 讨论变化、评分和澄清历史，全部来自后端已记录的黑板证据。 */

@@ -259,6 +259,41 @@ export interface PatchPlanResult {
 
 type PlanTaskDocument = Record<string, unknown> & { task_id: string };
 
+export class PlanRevisionConflict extends Error {
+  readonly expectedRevision: number;
+  readonly currentRevision: number;
+
+  constructor(message: string, expectedRevision: number, currentRevision: number) {
+    super(message);
+    this.name = 'PlanRevisionConflict';
+    this.expectedRevision = expectedRevision;
+    this.currentRevision = currentRevision;
+  }
+}
+
+async function fetchPlanDocument(baseUrl: string, planId: string, latest = false) {
+  const base = baseUrl.replace(/\/+$/, '');
+  const current = await fetchJson<{ plan?: { plan_id: string; document?: { revision?: number; tasks: PlanTaskDocument[] } } }>(
+    `${base}/api/task-plans/${encodeURIComponent(planId)}${latest ? '?latest=true' : ''}`,
+  );
+  const plan = current.plan;
+  const document = plan?.document;
+  if (!plan || !document || !Array.isArray(document.tasks)) {
+    throw new Error('计划详情缺少任务列表');
+  }
+  return { planId: plan.plan_id, revision: document.revision ?? 1, tasks: document.tasks };
+}
+
+export async function fetchLatestPlan(baseUrl: string, planId: string) {
+  const plan = await fetchPlanDocument(baseUrl, planId, true);
+  return { ...plan, tasks: plan.tasks.map((task) => mapSnapshotTask(task)) };
+}
+
+export async function createTaskRunFromPlan(baseUrl: string, planId: string): Promise<{ run: RunSnapshot }> {
+  const base = baseUrl.replace(/\/+$/, '');
+  return postJson(`${base}/api/task-runs`, { plan_id: planId });
+}
+
 /** C-1b：整份提交任务列表；revision 先从计划详情读取，CAS 失败由后端返回 409。 */
 export async function patchPlan(
   baseUrl: string,
@@ -267,13 +302,8 @@ export async function patchPlan(
 ): Promise<PatchPlanResult> {
   const base = baseUrl.replace(/\/+$/, '');
   const encoded = encodeURIComponent(planId);
-  const current = await fetchJson<{ plan?: { document?: { revision?: number; tasks: PlanTaskDocument[] } } }>(
-    `${base}/api/task-plans/${encoded}`,
-  );
-  const document = current.plan?.document;
-  if (!document || !Array.isArray(document.tasks)) {
-    throw new Error('计划详情缺少任务列表');
-  }
+  const document = await fetchPlanDocument(baseUrl, planId);
+  const expectedRevision = document.revision;
   // 任务快照的 outputs 是运行工件，计划文档的 outputs 是声明的路径。
   const originals = new Map(document.tasks.map((task) => [task.task_id, task]));
   const tasks = body.tasks.map((draft) => {
@@ -285,14 +315,17 @@ export async function patchPlan(
   const response = await fetch(`${base}/api/task-plans/${encoded}`, {
     method: 'PATCH',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...body, tasks, expected_revision: document.revision ?? 1 }),
+    body: JSON.stringify({ ...body, tasks, expected_revision: expectedRevision }),
   });
   if (!response.ok) {
-    let detail = `${response.status} ${response.statusText}`;
-    try {
-      detail = errorMessage(await response.json(), detail);
-    } catch {
-      // 非 JSON 错误体：保留状态码描述
+    const raw = await response.json().catch(() => null) as {
+      error?: { code?: string; current_revision?: number };
+    } | null;
+    const detail = errorMessage(raw, `${response.status} ${response.statusText}`);
+    const error = raw?.error;
+    if (response.status === 409 && error?.code === 'REVISION_CONFLICT'
+      && typeof error.current_revision === 'number' && Number.isInteger(error.current_revision)) {
+      throw new PlanRevisionConflict(detail, expectedRevision, error.current_revision);
     }
     throw new Error(detail);
   }
@@ -439,7 +472,9 @@ export async function fetchTaskRun(
       status: run.status,
       completed: run.completed,
       total: run.total,
-      deliverable_url: run.deliverable_url,
+      deliverable_url: run.deliverable_url && /^https?:\/\//i.test(base)
+        ? new URL(run.deliverable_url, base).href
+        : run.deliverable_url,
     },
     dag: dagResponse.dag,
     events: eventsResponse.events ?? [],

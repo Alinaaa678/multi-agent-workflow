@@ -218,7 +218,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self._json(api.list_plans())
                 return True
             if len(parts) == 3:
-                self._json(api.get_plan(unquote(parts[2])))
+                self._json(api.get_plan(unquote(parts[2]), latest=query.get("latest") == ["true"]))
                 return True
             return False
         if parts[:2] != ["api", "task-runs"]:
@@ -305,11 +305,18 @@ class RequestHandler(BaseHTTPRequestHandler):
                     message = controller.add_roundtable_message(
                         run_id,
                         str(payload.get("action") or ""),
-                        str(payload.get("content") or ""),
+                        str(payload.get("text") or payload.get("content") or ""),
                         payload.get("target_role"),
                         str(payload.get("role") or "产品经理"),
+                        opponent_role=payload.get("opponent_role"),
+                        ref_id=payload.get("ref_id"),
                     )
-                    self._json({"message": message}, 202)
+                    self._json({
+                        "queued": True,
+                        "message_id": message["message_id"],
+                        "pending_count": self.service.conversation.pending_count(run_id),
+                        "message": message,
+                    }, 202)
                     return
                 if action == "step":
                     run = controller.step(run_id)

@@ -5,6 +5,7 @@ import { AgentExecutionView } from './components/AgentExecutionView';
 import { BaselineCard } from './components/BaselineCard';
 import { HistoryView } from './components/HistoryView';
 import { ObservationView } from './components/ObservationView';
+import { PlanConflictDialog } from './components/PlanConflictDialog';
 import { ProjectOverview, type CurrentProject } from './components/ProjectOverview';
 import { RequirementsView } from './components/RequirementsView';
 import { RoundTableView } from './components/RoundTableView';
@@ -18,10 +19,13 @@ import { VersionChain } from './components/VersionChain';
 import { ALL_STATUSES, statusColors, statusLabels } from './constants/status';
 import {
   createTaskRunFromDiscussion,
+  createTaskRunFromPlan,
   createTaskRunFromSpec,
   type DecompositionMeta,
+  fetchLatestPlan,
   fetchLlmConfig,
   patchPlan,
+  PlanRevisionConflict,
   type LlmConfigStatus,
   type RunEvent,
   updateLlmConfig,
@@ -33,12 +37,16 @@ import {
   getDesignSpec,
   getDiscussionRun,
   listMessages,
+  sendRoundtableAction,
+  stepDiscussion,
   type ConversationMessage,
   type DiscussionRun,
+  type RoundtableRequest,
 } from './api/workbenchApi';
 import { useTaskRun } from './hooks/useTaskRun';
 import { useObservation } from './hooks/useObservation';
 import type { DataSource, Task } from './types/task';
+import { reapplyPlanDraft } from './utils/reapplyPlanDraft';
 import {
   exportDefects,
   exportRunReport,
@@ -64,6 +72,7 @@ const AGENT_ROLES = ['产品经理', '用户研究员', '技术架构师', '质�
 
 type ReportEvent = Pick<RunEvent, 'sequence' | 'type' | 'task_id' | 'occurred_at'> & { event_id?: string };
 type PlanView = 'dag' | 'gantt' | 'timeline' | 'activity';
+type PlanConflict = { error: PlanRevisionConflict; planId: string; base: Task[] };
 
 function eventLogs(events: ReportEvent[]): LogEntry[] {
   return events.map((event) => ({
@@ -77,6 +86,16 @@ function eventLogs(events: ReportEvent[]): LogEntry[] {
     task_id: event.task_id ?? undefined,
     timestamp: event.occurred_at,
   }));
+}
+
+function mergeDiscussionMessages(current: ConversationMessage[], received: ConversationMessage[], runId: string) {
+  const known = new Map(current.filter((message) => message.run_id === runId).map((message) => [message.message_id, message]));
+  const combined = received.map((message) => {
+    const previous = known.get(message.message_id);
+    known.delete(message.message_id);
+    return previous?.consumed_at && !message.consumed_at ? previous : message;
+  });
+  return [...known.values()].filter((message) => !message.consumed_at).concat(combined);
 }
 
 function StatCard({ label, value, tone }: { label: string; value: number | string; tone: 'success' | 'warning' | 'danger' | 'purple' | 'info' }) {
@@ -98,6 +117,9 @@ function App() {
   const [draftTasks, setDraftTasks] = useState<Task[] | null>(null);
   const [savingPlan, setSavingPlan] = useState(false);
   const [planNotice, setPlanNotice] = useState<string | null>(null);
+  const [planConflict, setPlanConflict] = useState<PlanConflict | null>(null);
+  const [rebaseError, setRebaseError] = useState<string | null>(null);
+  const [rebasing, setRebasing] = useState(false);
 
   // 模拟数据源：选择由真实编排器跑出的历史运行
   const runs = useMemo(() => listSimulationRuns(), []);
@@ -152,13 +174,14 @@ function App() {
     pollIntervalMs: 3000,
   });
 
+  const hasCurrentRun = Boolean(submittedRunId && real.meta?.run_id === submittedRunId);
   const tasks = useMemo<Task[]>(
-    () => (isReal ? real.tasks : simulation?.tasks ?? []),
-    [isReal, real.tasks, simulation],
+    () => (isReal ? (hasCurrentRun ? real.tasks : []) : simulation?.tasks ?? []),
+    [hasCurrentRun, isReal, real.tasks, simulation],
   );
   const meta = useMemo(
-    () => (isReal ? real.meta : simulation?.meta ?? null),
-    [isReal, real.meta, simulation],
+    () => (isReal ? (hasCurrentRun ? real.meta : null) : simulation?.meta ?? null),
+    [hasCurrentRun, isReal, real.meta, simulation],
   );
   const selectedTask = tasks.find((task) => task.task_id === selectedId) ?? null;
   const dirtyCount = useMemo(() => {
@@ -201,20 +224,28 @@ function App() {
   const refreshMessages = useCallback(async () => {
     if (!discussionRunId.trim()) return;
     try {
-      const data = await listMessages(apiBase, discussionRunId.trim());
-      setMessages(data.messages ?? []);
+      const runId = discussionRunId.trim();
+      const data = await listMessages(apiBase, runId);
+      setMessages((current) => mergeDiscussionMessages(current, data.messages, runId));
     } catch {
-      setMessages([]);
+      // 一次刷新失败时保留已收到的回执。
     }
   }, [apiBase, discussionRunId]);
 
   useEffect(() => {
     if (!discussionRunId.trim()) return undefined;
     const controller = new AbortController();
-    void listMessages(apiBase, discussionRunId.trim(), controller.signal)
-      .then((data) => { if (!controller.signal.aborted) setMessages(data.messages ?? []); })
-      .catch(() => { if (!controller.signal.aborted) setMessages([]); });
-    return () => controller.abort();
+    const runId = discussionRunId.trim();
+    const refresh = () => {
+      void listMessages(apiBase, runId, controller.signal)
+        .then((data) => {
+          if (!controller.signal.aborted) setMessages((current) => mergeDiscussionMessages(current, data.messages, runId));
+        })
+        .catch(() => { /* 后续轮询重试。 */ });
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 3000);
+    return () => { controller.abort(); window.clearInterval(timer); };
   }, [apiBase, discussionRunId]);
 
   const hasR1 = Boolean(discussion?.blackboard?.r1);
@@ -314,6 +345,8 @@ function App() {
     }
     setSavingPlan(true);
     setPlanNotice(null);
+    setPlanConflict(null);
+    setRebaseError(null);
     try {
       const saved = await patchPlan(apiBase, meta.plan_id, {
         tasks: draftTasks,
@@ -322,11 +355,39 @@ function App() {
       setPlanNotice(`已保存为 v${saved.revision}：${saved.plan.plan_version}（旧版本 ${saved.previous_plan_id} 保持不变）`);
       setDraftTasks((current) => current === draftTasks ? null : current);
     } catch (caught) {
-      setPlanNotice(`保存失败：${caught instanceof Error ? caught.message : String(caught)}`);
+      if (caught instanceof PlanRevisionConflict) {
+        setPlanConflict({ error: caught, planId: meta.plan_id, base: tasks });
+      } else {
+        setPlanNotice(`保存失败：${caught instanceof Error ? caught.message : String(caught)}`);
+      }
     } finally {
       setSavingPlan(false);
     }
-  }, [apiBase, draftTasks, meta]);
+  }, [apiBase, draftTasks, meta, tasks]);
+
+  const handleRebasePlan = useCallback(async () => {
+    if (!planConflict || !draftTasks) return;
+    setRebasing(true);
+    setRebaseError(null);
+    try {
+      const latest = await fetchLatestPlan(apiBase, planConflict.planId);
+      if (latest.revision < planConflict.error.currentRevision || !latest.planId) {
+        throw new Error('服务未返回最新计划。');
+      }
+      const reapplied = reapplyPlanDraft(planConflict.base, draftTasks, latest.tasks);
+      const created = await createTaskRunFromPlan(apiBase, latest.planId);
+      setRunIdInput(created.run.run_id);
+      setSubmittedRunId(created.run.run_id);
+      setSelectedId(null);
+      setDraftTasks(reapplied);
+      setPlanConflict(null);
+      setPlanNotice(`已切换到 v${latest.revision}，请检查草稿后保存。`);
+    } catch (caught) {
+      setRebaseError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setRebasing(false);
+    }
+  }, [apiBase, draftTasks, planConflict]);
 
   const handleCreateFromSpec = useCallback(async () => {
     setLaunching(true);
@@ -358,6 +419,8 @@ function App() {
 
   /** 从项目总览 / 历史项目进入某次需求讨论。 */
   const handleOpenDiscussion = useCallback((runId: string) => {
+    setChatDraft('');
+    setWorkbenchError('');
     setDiscussionRunId(runId);
     setStage('roundtable');
   }, []);
@@ -370,6 +433,7 @@ function App() {
     max_rounds: number;
   }) => {
     const created = await createDiscussionRun(apiBase, payload);
+    setChatDraft('');
     setDiscussion(created.run);
     setDiscussionRunId(created.run.run_id);
     setSourceRunId(created.run.run_id);
@@ -378,12 +442,13 @@ function App() {
     setStage('roundtable');
   }, [apiBase]);
 
-  const handleAdvanceDiscussion = useCallback(async () => {
+  const handleAdvanceDiscussion = useCallback(async (singleStep = false) => {
     if (!discussion) return;
     setDiscussionBusy(true);
     setWorkbenchError('');
     try {
-      const advanced = await advanceDiscussion(apiBase, discussion.run_id);
+      const advance = singleStep ? stepDiscussion : advanceDiscussion;
+      const advanced = await advance(apiBase, discussion.run_id);
       setDiscussion(advanced.run);
       await refreshMessages();
     } catch (caught) {
@@ -392,6 +457,14 @@ function App() {
       setDiscussionBusy(false);
     }
   }, [apiBase, discussion, refreshMessages]);
+
+  async function handleRoundtableSend(runId: string, request: RoundtableRequest) {
+    const result = await sendRoundtableAction(apiBase, runId, request);
+    const receipt = result.message;
+    setMessages((current) => current.some((message) => message.message_id === receipt.message_id)
+      ? current : [receipt, ...current]);
+    return result;
+  }
 
   /** agent 角色互相确认 → 发布 R1。前端不勾选，只触发一次确认指令。 */
   const handleConfirmDiscussion = useCallback(async () => {
@@ -762,10 +835,16 @@ function App() {
           {stage === 'roundtable' && (
             <div className="page">
               <RoundTableView
-                discussion={discussion}
+                key={discussionRunId}
+                discussion={discussion?.run_id === discussionRunId ? discussion : null}
                 designSpec={designSpec}
                 chatDraft={chatDraft}
                 onChatDraftChange={setChatDraft}
+                messages={messages.filter((message) => message.run_id === discussionRunId)}
+                onSend={handleRoundtableSend}
+                onStep={() => void handleAdvanceDiscussion(true)}
+                stepping={discussionBusy}
+                stepError={workbenchError}
                 onOpenRequirements={() => setStage('requirements')}
               />
             </div>
@@ -969,7 +1048,7 @@ function App() {
                   ))}
                   <span>{tasks.length} 个任务 · {new Set(tasks.flatMap((task) => task.depends_on)).size} 条依赖引用</span>
                   {dirtyCount > 0 && <span className="draft-badge" style={{ color: '#b45309', fontWeight: 600 }}>有未保存的修改 ({dirtyCount})</span>}
-                  <button type="button" disabled={dirtyCount === 0 || !isReal || savingPlan} onClick={() => void handleSavePlan()}>
+                  <button type="button" disabled={dirtyCount === 0 || !isReal || !meta?.plan_id || savingPlan} onClick={() => void handleSavePlan()}>
                     {savingPlan ? '保存中…' : '保存为新版本'}
                   </button>
                   {planNotice && <span style={{ fontSize: 12, color: '#0f766e' }}>{planNotice}</span>}
@@ -1059,8 +1138,8 @@ function App() {
                 <div className="page-head-actions">
                   <span className={`badge ${isReal ? 'real' : 'sim'}`}><i />{isReal ? '真实数据' : '演示数据'}</span>
                   {meta && 'deliverable_url' in meta && meta.deliverable_url && (
-                    <a className="badge ready" href={meta.deliverable_url} target="_blank" rel="noreferrer">
-                      打开真实网页产物 ↗
+                    <a className="btn" href={meta.deliverable_url} target="_blank" rel="noopener noreferrer">
+                      打开预览 ↗
                     </a>
                   )}
                 </div>
@@ -1168,6 +1247,19 @@ function App() {
           />
         )}
       </div>
+      {planConflict && draftTasks && meta?.plan_id === planConflict.planId && (
+        <PlanConflictDialog
+          conflict={planConflict.error}
+          busy={rebasing}
+          error={rebaseError}
+          onRebase={() => void handleRebasePlan()}
+          onDiscard={() => {
+            setDraftTasks(null);
+            setPlanConflict(null);
+          }}
+          onClose={() => setPlanConflict(null)}
+        />
+      )}
     </div>
   );
 }

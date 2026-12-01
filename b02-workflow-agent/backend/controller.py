@@ -187,6 +187,9 @@ class DiscussionController:
         content: str,
         target_role: str | None = None,
         role: str = "产品经理",
+        *,
+        opponent_role: str | None = None,
+        ref_id: str | None = None,
     ) -> dict:
         if self.conversation is None:
             raise WorkflowError("对话记忆存储未配置。")
@@ -194,12 +197,16 @@ class DiscussionController:
             raise WorkflowError(f"未知圆桌指令：{action}")
         if target_role and target_role not in ROLES:
             raise WorkflowError("圆桌指定角色必须是四个 agent 角色之一。")
+        if opponent_role and (action != "debate" or opponent_role not in ROLES or opponent_role == (target_role or "质疑者")):
+            raise WorkflowError("辩论需要两个不同的 agent 角色。")
         content = str(content or "").strip()
         if not content:
             raise WorkflowError("圆桌指令内容不能为空。")
         run = self.store.get(run_id)
         if run["status"] in ("COMPLETED", "STOPPED", "BLOCKED"):
             raise InvalidTransition("当前运行已结束，不能继续插入圆桌指令。")
+        if ref_id and not any(item["claim_id"] == ref_id for item in run["blackboard"]["claims"]):
+            raise WorkflowError("指定观点不存在于当前讨论。")
         return self.conversation.append(
             run_id=run_id,
             content=content,
@@ -207,6 +214,8 @@ class DiscussionController:
             kind="roundtable",
             action=action,
             target_role=target_role,
+            opponent_role=opponent_role,
+            ref_id=ref_id,
         )
 
     def clarify(self, run_id: str, answer: str | None = None) -> dict:
@@ -406,7 +415,23 @@ class DiscussionController:
         target = str(message.get("target_role") or "质疑者")
         if target not in ROLES:
             target = "质疑者"
-        claim_id = board["claims"][0]["claim_id"] if board["claims"] else ""
+        ref_id = message.get("ref_id")
+        claim = next((item for item in board["claims"] if item["claim_id"] == ref_id), None)
+        claim_id = ref_id or (board["claims"][0]["claim_id"] if board["claims"] else "")
+        opponent = message.get("opponent_role") if action == "debate" else None
+
+        def reply(role: str, other: dict | None = None) -> dict:
+            try:
+                return self.agents.roundtable_reply(
+                    board, role, action=action, content=content, claim=claim, opponent_reply=other
+                )
+            except WorkflowError as error:
+                return {"role": role, "error": str(error)}
+
+        responses = [reply(target)]
+        if opponent:
+            first_reply = responses[0] if "reply" in responses[0] else None
+            responses.append(reply(opponent, first_reply))
 
         if action == "call_on":
             board["stances"].append({
@@ -444,13 +469,23 @@ class DiscussionController:
                 "reason": f"圆桌辩论：{content}",
                 "objection_ref": open_objection["objection_id"] if open_objection else None,
             })
+            if opponent:
+                board["stances"].append({
+                    "role": opponent,
+                    "stance": "Conditional",
+                    "reason": f"圆桌辩论回应：{responses[1].get('reply', '回复失败')}",
+                    "objection_ref": open_objection["objection_id"] if open_objection else None,
+                })
             event_type = "ROUNDTABLE_DEBATE"
 
         self._record(run, event_type, {
             "message_id": message.get("message_id"),
             "action": action,
             "target_role": target,
+            "opponent_role": opponent,
+            "ref_id": ref_id,
             "content": content,
+            "responses": responses,
         })
         self._record_observation("roundtable_applied", {
             "run_id": run["run_id"], "action": action, "target_role": target,

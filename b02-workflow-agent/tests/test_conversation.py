@@ -115,6 +115,32 @@ class ConversationBoundaryTests(unittest.TestCase):
         ))
         self.assertNotEqual("WAITING_HUMAN", run["status"])
 
+    def test_roundtable_debate_events_keep_replies_from_both_roles(self):
+        run = self.controller.create_run("圆桌双角色回应")
+        message = self.controller.add_roundtable_message(
+            run["run_id"], "debate", "范围还可以缩到哪一步？", "质疑者", "user",
+            opponent_role="产品经理",
+        )
+        run = self.controller.step(run["run_id"])
+        event = next(event for event in run["events"] if event["type"] == "ROUNDTABLE_DEBATE")
+        self.assertEqual(message["message_id"], event["payload"]["message_id"])
+        self.assertEqual(["质疑者", "产品经理"], [reply["role"] for reply in event["payload"]["responses"]])
+        self.assertTrue(all(reply["reply"] for reply in event["payload"]["responses"]))
+        saved = self.controller.list_messages(run["run_id"])[0]
+        self.assertEqual("产品经理", saved["opponent_role"])
+        self.assertIsNotNone(saved["consumed_at"])
+
+    def test_roundtable_evidence_request_preserves_claim_reference(self):
+        run_id = self.controller.create_run("对指定观点要求举证")["run_id"]
+        self.controller.step(run_id)
+        run = self.controller.step(run_id)
+        claim = run["blackboard"]["claims"][-1]
+        self.controller.add_roundtable_message(
+            run_id, "demand_evidence", "证据来自哪里？", claim["role"], ref_id=claim["claim_id"],
+        )
+        run = self.controller.step(run_id)
+        self.assertEqual(claim["claim_id"], run["blackboard"]["objections"][-1]["target_id"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -353,6 +353,23 @@ code, .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, mono
 .chat-input { display: flex; gap: 8px; align-items: flex-end; margin-top: 10px; }
 .chat-input textarea { flex: 1; min-height: 44px; max-height: 140px; resize: vertical; }
 .chat-tools { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.chat-user-avatar { background: var(--primary); }
+.roundtable-composer { margin-top: 10px; }
+.roundtable-targets { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.roundtable-targets label { display: grid; gap: 4px; }
+.roundtable-receipt { color: var(--success); }
+.modal-dialog {
+  width: min(440px, calc(100% - 32px));
+  padding: 20px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+.modal-dialog::backdrop { background: color-mix(in srgb, var(--navy) 45%, transparent); }
+.modal-dialog h2 { margin: 0; font-size: 18px; }
+.modal-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 16px; }
 
 /* 需求与方案 */
 .requirement-select-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--line-soft); border-radius: var(--radius); padding: 10px 14px; }

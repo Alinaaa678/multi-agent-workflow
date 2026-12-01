@@ -159,6 +159,54 @@ class LocalAgentGateway:
             "generation_source": "local-offline-fallback",
         } for role in ROLES]
 
+    def roundtable_reply(
+        self,
+        blackboard: dict,
+        role: str,
+        *,
+        action: str,
+        content: str,
+        claim: dict | None,
+        opponent_reply: dict | None = None,
+    ) -> dict:
+        if self.llm_client.enabled():
+            result = self._complete(
+                system=(
+                    f"你是{role}，请回应圆桌请求。如有另一角色的回应，具体说明你的赞同或反对依据。"
+                    "使用需求与已有观点，缺少证据时明确指出。只返回 JSON 对象，字段 reply 是简洁的中文回应。"
+                ),
+                user={
+                    "idea": blackboard.get("idea"),
+                    "constraints": blackboard.get("constraints"),
+                    "action": action,
+                    "request": content,
+                    "referenced_claim": claim,
+                    "opponent_reply": opponent_reply,
+                },
+                context={"run_id": blackboard["run_id"], "node_id": "ROUNDTABLE", "role": role},
+            )
+            reply = result.get("reply")
+            if not isinstance(reply, str) or not reply.strip():
+                raise AgentExecutionError(f"{role} 的圆桌回复为空。")
+            return {"role": role, "reply": reply.strip(), "generation_source": "llm"}
+
+        guidance = {
+            "产品经理": "先明确受影响的用户路径和首期验收条件。",
+            "用户研究员": "从目标用户收集使用反馈，并记录不符合预期的场景。",
+            "技术架构师": "至少列出正常路径、失败路径和可复验的接口约束。",
+            "质疑者": "先找一个可复现的反例，检查隐私、权限和失败处理是否成立。",
+        }
+        subject = claim["claim"] if claim else blackboard["idea"]
+        opening = (
+            f"另一位角色从{opponent_reply['role']}的角度回应了这个议题。"
+            if opponent_reply else ""
+        )
+        return {
+            "role": role,
+            "reply": f"{opening}针对「{subject}」，{guidance[role]}",
+            "generation_source": "local-offline-fallback",
+        }
+
     def critique(self, blackboard: dict, round_number: int, scenario: str, extra_context: list[str] | None = None) -> dict:
         if self.llm_client.enabled():
             valid_ids = {item["claim_id"] for item in blackboard.get("claims", [])}

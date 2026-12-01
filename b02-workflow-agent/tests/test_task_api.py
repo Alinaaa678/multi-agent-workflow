@@ -140,6 +140,9 @@ class TaskApiTests(unittest.TestCase):
         self.assertEqual(rejected[1]["error"]["code"], "REVISION_CONFLICT")
         self.assertEqual(rejected[1]["error"]["current_revision"], 2)
         saved_id = accepted[1]["plan"]["plan_id"]
+        status, latest = self.call("GET", f"{route}?latest=true")
+        self.assertEqual(status, 200, latest)
+        self.assertEqual(latest["plan"]["plan_id"], saved_id)
         saved = self.call("GET", f"/api/task-plans/{saved_id}")[1]["plan"]["document"]
         original = self.call("GET", route)[1]["plan"]["document"]
         self.assertEqual(saved["tasks"][0]["goal"], tasks[0]["goal"])

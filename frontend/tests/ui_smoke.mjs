@@ -12,16 +12,19 @@
  *  8. 切换到「真实接口」且后端不可达时显示错误，且不展示模拟数据。
  *  9. C-1a：拖动后重渲染位置保留、拖线新增依赖、草稿徽标出现。
  *
- * 运行：node tests/ui_smoke.mjs [http://localhost:4321] [--layout-only]
+ * 运行：node tests/ui_smoke.mjs [http://localhost:4321] [--layout-only | --task-f | --task-f-integration]
  */
 
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { verifyTaskF } from './ui_task_f.mjs';
 
-const BASE = process.argv[2] || 'http://127.0.0.1:4321';
+const BASE = process.argv.slice(2).find((arg) => !arg.startsWith('--')) || 'http://127.0.0.1:4321';
 const LAYOUT_ONLY = process.argv.includes('--layout-only');
+const TASK_F_INTEGRATION = process.argv.includes('--task-f-integration');
+const TASK_F_ONLY = TASK_F_INTEGRATION || process.argv.includes('--task-f');
 const CHROME_CANDIDATES = [
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
   'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
@@ -105,7 +108,7 @@ async function connect() {
   return new Cdp(socket);
 }
 
-async function openPage(cdp, url) {
+async function openPage(cdp, url, beforeScript) {
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
   const page = {
@@ -115,6 +118,7 @@ async function openPage(cdp, url) {
   };
   await page.send('Page.enable');
   await page.send('Runtime.enable');
+  if (beforeScript) await page.send('Page.addScriptToEvaluateOnNewDocument', { source: beforeScript });
   await page.send('Page.navigate', { url });
   await sleep(2500);
   return page;
@@ -173,9 +177,9 @@ async function main() {
 
   try {
     const cdp = await connect();
-    if (LAYOUT_ONLY) {
+    if (!TASK_F_ONLY && LAYOUT_ONLY) {
       await verifyPlanEditing(cdp);
-    } else {
+    } else if (!TASK_F_ONLY) {
       await verifyStages(cdp);
       await verifySuccess(cdp);
       await verifyPlanViews(cdp);
@@ -185,6 +189,11 @@ async function main() {
       await verifySpecPage(cdp);
       await verifyRealError(cdp);
       await verifyPlanEditing(cdp);
+    }
+    if (!LAYOUT_ONLY) {
+      await verifyTaskF({
+        cdp, base: BASE, openPage, openStage, dragPointer, check, integration: TASK_F_INTEGRATION,
+      });
     }
     cdp.socket.close();
   } finally {

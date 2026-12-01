@@ -85,7 +85,6 @@ export function useTaskRun(options: UseTaskRunOptions): TaskRunState {
   const controllerRef = useRef<AbortController | null>(null);
   const cursorRef = useRef(0);
   const failuresRef = useRef(0);
-  const inflightRef = useRef(false);
 
   const reload = useCallback(() => setReloadToken((value) => value + 1), []);
 
@@ -105,8 +104,7 @@ export function useTaskRun(options: UseTaskRunOptions): TaskRunState {
 
   const load = useCallback(
     async (incremental: boolean) => {
-      if (!enabled || !baseUrl || !runId || inflightRef.current) return;
-      inflightRef.current = true;
+      if (!enabled || !baseUrl || !runId || (controllerRef.current && !controllerRef.current.signal.aborted)) return;
       const controller = new AbortController();
       controllerRef.current = controller;
       setLoading(true);
@@ -135,8 +133,10 @@ export function useTaskRun(options: UseTaskRunOptions): TaskRunState {
           setEventCursor(0);
         }
       } finally {
-        inflightRef.current = false;
-        if (!controller.signal.aborted) setLoading(false);
+        if (controllerRef.current === controller) {
+          controllerRef.current = null;
+          if (!controller.signal.aborted) setLoading(false);
+        }
       }
     },
     [applyResult, baseUrl, enabled, runId],

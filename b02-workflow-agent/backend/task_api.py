@@ -160,7 +160,9 @@ class TaskApi:
     def list_plans(self) -> dict[str, Any]:
         return {"plans": self.store.list_plans()}
 
-    def get_plan(self, plan_id: str) -> dict[str, Any]:
+    def get_plan(self, plan_id: str, *, latest: bool = False) -> dict[str, Any]:
+        if latest:
+            plan_id = self._latest_in_lineage(plan_id)["plan_id"]
         stored = self.store.get_plan(plan_id)
         if stored is None:
             raise WorkflowError(f"未知计划: {plan_id}", 404)
