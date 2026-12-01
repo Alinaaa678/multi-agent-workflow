@@ -18,4 +18,16 @@ export default defineConfig({
       },
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/@xyflow/')) return 'flow-canvas'
+          if (id.includes('node_modules/@dagrejs/')) return 'graph-layout'
+          if (id.includes('node_modules/react')) return 'react-vendor'
+          return undefined
+        },
+      },
+    },
+  },
 })

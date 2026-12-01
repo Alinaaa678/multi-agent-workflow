@@ -1,13 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createDiscussionRun,
+  exportPrdDocument,
   getDesignSpec,
   getDiscussionRun,
+  getPrdDocument,
   getVisualization,
   listDiscussionRuns,
   listTaskRuns,
   refineDesignContract,
   reviewDesignSemantics,
+  updatePrdDocument,
 } from './workbenchApi';
 
 afterEach(() => {
@@ -99,6 +102,40 @@ describe('workbenchApi 真实接口适配', () => {
       body: '{}',
     }));
     expect(reviewed.design_spec.design_review).toEqual({ semantic_status: 'PASSED' });
+  });
+
+  it('读取、编辑并导出独立 PRD，保存时携带版本号', async () => {
+    const prd = {
+      schema_version: 'prd.v1', run_id: 'RUN/5', title: '活动报名', revision: 1,
+      status: 'CONFIRMED', generation_source: 'llm', confirmed_by: ['产品经理'],
+      edited_at: '', note: '', overview: { idea: '活动报名', constraints: '', problem: '', assumptions: [] },
+      proposal: {}, requirements: [], open_questions: [], versions: [],
+    };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ prd }))
+      .mockResolvedValueOnce(jsonResponse({ run: { run_id: 'RUN/5' }, prd: { ...prd, revision: 2 } }))
+      .mockResolvedValueOnce(jsonResponse({ filename: 'RUN-5_PRD_r2.md', mime: 'text/markdown', content: '# PRD' }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await getPrdDocument('http://127.0.0.1:7100', 'RUN/5');
+    await updatePrdDocument('http://127.0.0.1:7100', 'RUN/5', {
+      expected_revision: 1,
+      title: '活动报名与签到',
+      overview: { constraints: '移动端', problem: '统计费时', assumptions: [] },
+      proposal: '先完成报名与签到。',
+      requirements: [{ req_id: 'R1', description: '发布活动', acceptance: ['名称为空时提示'] }],
+      open_questions: [],
+    });
+    await exportPrdDocument('http://127.0.0.1:7100', 'RUN/5');
+
+    expect(fetchMock).toHaveBeenNthCalledWith(1, 'http://127.0.0.1:7100/api/runs/RUN%2F5/prd', expect.anything());
+    expect(fetchMock).toHaveBeenNthCalledWith(2, 'http://127.0.0.1:7100/api/runs/RUN%2F5/prd', expect.objectContaining({
+      method: 'PATCH',
+      body: expect.stringContaining('"expected_revision":1'),
+    }));
+    expect(fetchMock).toHaveBeenNthCalledWith(3, 'http://127.0.0.1:7100/api/runs/RUN%2F5/export-prd', expect.objectContaining({
+      method: 'POST', body: '{"format":"markdown"}',
+    }));
   });
 
   it('读取任务运行列表，并在接口报错时抛出后端错误信息', async () => {

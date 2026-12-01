@@ -834,6 +834,8 @@ class LocalAgentGateway:
                         "不得用纯命名偏好、可选增强或重复已关闭风险阻止通过。"
                         "不得虚构外部事实。只输出 JSON: status(PASSED/PENDING_AGENT_REVIEW), "
                         "stance(Agree/Conditional/Disagree/Pending), reason, summary, risks。"
+                        "reason 不超过 200 字；risks 只列最关键且当前仍存在的缺口，最多 8 条，"
+                        "不得逐条复述已关闭的旧风险或把同一问题重复编号。"
                     ),
                     user={
                         "title": design_spec.get("title"),
@@ -849,7 +851,7 @@ class LocalAgentGateway:
                         ).get("signoffs", []),
                         "user_context": extra_context or [],
                     },
-                    context={"run_id": run_id, "node_id": "DESIGN_SEMANTIC_REVIEW", "role": role},
+                    context={"run_id": run_id, "node_id": "DESIGN_SEMANTIC_REVIEW", "role": role, "max_tokens": 8192},
                 )
                 status = str(result.get("status") or "")
                 stance = str(result.get("stance") or "")
@@ -1026,6 +1028,9 @@ class RequirementGateway:
             acceptance = item.get("acceptance")
             if isinstance(acceptance, str):
                 acceptance = [acceptance]
+            constraints = item.get("constraints") or []
+            if isinstance(constraints, str):
+                constraints = [line.strip() for line in constraints.splitlines() if line.strip()]
             if req_id in seen or not description or not isinstance(acceptance, list) or not acceptance:
                 raise AgentExecutionError(f"大模型需求第 {index} 项缺少唯一编号、描述或验收条件。")
             seen.add(req_id)
@@ -1034,7 +1039,7 @@ class RequirementGateway:
                 "description": description,
                 "priority": str(item.get("priority") or "Must").title(),
                 "acceptance": [str(value).strip() for value in acceptance if str(value).strip()],
-                "constraints": [str(value).strip() for value in (item.get("constraints") or []) if str(value).strip()],
+                "constraints": [str(value).strip() for value in constraints if str(value).strip()],
             })
         if any(not item["acceptance"] for item in normalized):
             raise AgentExecutionError("大模型需求包含空验收条件。")

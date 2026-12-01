@@ -16,7 +16,7 @@ def export_run(run: dict, replay: dict, format: str) -> dict:
         f"- Idea：{run['idea']}", f"- 当前阶段：{run['stage']}", f"- 运行状态：{run['status']}",
         f"- 批判轮次：{run['round']} / {run['max_rounds']}", f"- 事件数：{len(run['events'])}",
         f"- 回放校验：{'通过' if replay['passed'] else '失败'}", "",
-        "> 停止、暂停或等待人类均不等于共识通过；只有六人确认后才发布 R1。", "",
+        "> 停止、暂停或等待人类均不等于共识通过；四个 agent 角色形成有效共识后才发布初始 R1，用户后续修改会生成新版本。", "",
         "## Workflow 阶段", "", "| 阶段 | 名称 | 责任边界 | 动作 |", "|---|---|---|---|",
     ]
     lines.extend(f"| {stage['code']} {stage['id']} | {stage['name']} | {stage['owner']} | {stage['action']} |" for stage in STAGES)
