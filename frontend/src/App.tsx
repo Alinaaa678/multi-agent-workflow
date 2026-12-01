@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { loadSimulationRun, listSimulationRuns, type SimulationRun } from './data/simulationRuns';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityLog } from './components/ActivityLog';
 import { AgentExecutionView } from './components/AgentExecutionView';
 import { BaselineCard } from './components/BaselineCard';
@@ -12,7 +11,6 @@ import { RoundTableView } from './components/RoundTableView';
 import { StageNav } from './components/StageNav';
 import { STAGE_TITLES, type StageKey } from './constants/stages';
 import { TaskDetailPanel } from './components/TaskDetailPanel';
-import { TaskGraph } from './components/TaskGraph';
 import { TaskTimeline } from './components/TaskTimeline';
 import { TimelineView } from './components/TimelineView';
 import { VersionChain } from './components/VersionChain';
@@ -66,6 +64,7 @@ import type { AckEntry, LogEntry } from './hooks/useTaskWebSocket';
  * http://127.0.0.1:7100；保留环境变量覆盖，便于可选的独立 Vite 联调。
  */
 const DEFAULT_API_BASE = import.meta.env.VITE_API_BASE || window.location.origin;
+const TaskGraph = lazy(() => import('./components/TaskGraph').then(({ TaskGraph }) => ({ default: TaskGraph })));
 
 /** 后端讨论角色；确认 R1 时由这些 agent 角色达成共识（任务文档：无人工审批门）。 */
 const AGENT_ROLES = ['产品经理', '用户研究员', '技术架构师', '质疑者'];
@@ -121,10 +120,11 @@ function App() {
   const [rebaseError, setRebaseError] = useState<string | null>(null);
   const [rebasing, setRebasing] = useState(false);
 
-  // 模拟数据源：选择由真实编排器跑出的历史运行
-  const runs = useMemo(() => listSimulationRuns(), []);
-  const [simRunKey, setSimRunKey] = useState<string>(() => runs[0]?.key ?? '');
-  const simulation = useMemo<SimulationRun | null>(() => loadSimulationRun(simRunKey), [simRunKey]);
+  const [simulationData, setSimulationData] = useState<typeof import('./data/simulationRuns') | null>(null);
+  const [simulationError, setSimulationError] = useState<string | null>(null);
+  const [simRunKey, setSimRunKey] = useState('success');
+  const runs = useMemo(() => simulationData?.listSimulationRuns() ?? [], [simulationData]);
+  const simulation = useMemo(() => simulationData?.loadSimulationRun(simRunKey) ?? null, [simRunKey, simulationData]);
 
   // 真实数据源：连接 B02 的任务运行
   const [apiBase, setApiBase] = useState(DEFAULT_API_BASE);
@@ -196,6 +196,16 @@ function App() {
   const reportLogs = eventLogs(isReal ? real.events : simulation?.events ?? []);
   const reportAcks: AckEntry[] = [];
   const activityEvents = isReal ? real.events : simulation?.events ?? [];
+
+  useEffect(() => {
+    let cancelled = false;
+    void import('./data/simulationRuns').then((data) => {
+      if (!cancelled) setSimulationData(data);
+    }).catch((error: unknown) => {
+      if (!cancelled) setSimulationError(error instanceof Error ? error.message : String(error));
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     void fetchLlmConfig(apiBase)
@@ -283,7 +293,8 @@ function App() {
 
   const simulationProjects = useMemo<CurrentProject[]>(
     () => runs.flatMap((item) => {
-      const data = loadSimulationRun(item.key);
+      if (item.key === 'large') return [];
+      const data = simulationData?.loadSimulationRun(item.key);
       if (!data) return [];
       return [{
         runId: data.meta.run_id,
@@ -294,7 +305,7 @@ function App() {
         specVersion: data.meta.spec_version,
       }];
     }),
-    [runs],
+    [runs, simulationData],
   );
 
   const deliverables = useMemo(
@@ -572,7 +583,7 @@ function App() {
           : real.connection === 'syncing'
             ? '真实接口 · 同步中…'
             : '真实接口 · 已同步'
-    : '模拟数据 · 真实编排器产物';
+    : simRunKey === 'large' ? '模拟数据 · 大图基准' : '模拟数据 · 真实编排器产物';
 
   const exportButtons = (withWorkflow: boolean) => (
     <div className="exports">
@@ -1071,17 +1082,19 @@ function App() {
                     <div className="canvas-empty">
                       {isReal
                         ? '尚未加载真实任务运行：请输入运行编号后点击「加载运行」。'
-                        : '正在等待任务数据…'}
+                        : simulationError ? `无法读取模拟数据：${simulationError}` : '正在等待任务数据…'}
                     </div>
                   ) : planView === 'dag' ? (
-                    <TaskGraph
-                      key={isReal ? `real:${submittedRunId}` : `sim:${simRunKey}`}
-                      tasks={draftTasks ?? tasks}
-                      runId={meta?.run_id}
-                      selectedId={selectedId}
-                      onDraftChange={setDraftTasks}
-                      onNodeClick={(task) => selectTask(task.task_id)}
-                    />
+                    <Suspense fallback={<div className="canvas-empty">正在加载任务图…</div>}>
+                      <TaskGraph
+                        key={isReal ? `real:${submittedRunId}` : `sim:${simRunKey}`}
+                        tasks={draftTasks ?? tasks}
+                        runId={meta?.run_id}
+                        selectedId={selectedId}
+                        onDraftChange={setDraftTasks}
+                        onNodeClick={(task) => selectTask(task.task_id)}
+                      />
+                    </Suspense>
                   ) : planView === 'gantt' ? (
                     <TaskTimeline
                       tasks={tasks}
