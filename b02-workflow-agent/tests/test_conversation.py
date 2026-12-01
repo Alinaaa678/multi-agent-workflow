@@ -3,7 +3,10 @@ from __future__ import annotations
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO = ROOT.parent
@@ -129,6 +132,36 @@ class ConversationBoundaryTests(unittest.TestCase):
         saved = self.controller.list_messages(run["run_id"])[0]
         self.assertEqual("产品经理", saved["opponent_role"])
         self.assertIsNotNone(saved["consumed_at"])
+
+    def test_roundtable_can_queue_while_a_stage_is_running(self):
+        run_id = self.controller.create_run("执行阶段中途插话")["run_id"]
+        running = Event()
+        release = Event()
+        frame = self.controller.agents.frame
+
+        def slow_frame(*args, **kwargs):
+            running.set()
+            if not release.wait(timeout=12):
+                raise TimeoutError("测试阶段未被释放")
+            return frame(*args, **kwargs)
+
+        with patch.object(self.controller.agents, "frame", side_effect=slow_frame):
+            with ThreadPoolExecutor(max_workers=2) as clients:
+                in_progress = clients.submit(self.controller.step, run_id)
+                try:
+                    self.assertTrue(running.wait(timeout=5))
+                    submitted = clients.submit(self.controller.add_roundtable_message, run_id, "follow_up", "请加入权限边界", role="user")
+                    message = submitted.result(timeout=5)
+                    self.assertIsNone(message["consumed_at"])
+                    self.assertEqual(self.conversation.pending_count(run_id), 1)
+                finally:
+                    release.set()
+                self.assertEqual(in_progress.result(timeout=5)["stage"], "DIVERGE")
+
+        self.assertEqual(self.conversation.pending_count(run_id), 1)
+        run = self.controller.step(run_id)
+        self.assertEqual(self.conversation.pending_count(run_id), 0)
+        self.assertTrue(any(event["type"] == "ROUNDTABLE_FOLLOW_UP" for event in run["events"]))
 
     def test_roundtable_evidence_request_preserves_claim_reference(self):
         run_id = self.controller.create_run("对指定观点要求举证")["run_id"]

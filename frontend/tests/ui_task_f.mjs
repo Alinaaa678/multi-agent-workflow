@@ -1,4 +1,5 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -162,9 +163,14 @@ async function verifyPlan({ cdp, base, openPage, openStage, dragPointer, check, 
     if (!response.ok) throw new Error(JSON.stringify(result));
     return result;
   };
-  const seed = integration ? await request('/api/task-runs/from-spec', {
-    spec_path: 'b01-spec-planner/docs/fixtures/lab-equipment-loan.spec.md',
-  }) : null;
+  let seed = null;
+  if (integration) {
+    const fixture = new URL('../../b01-spec-planner/docs/fixtures/lab-equipment-loan.spec.md', import.meta.url);
+    const spec = (await readFile(fixture, 'utf8')).replace(
+      'project_id: lab-equipment-loan', `project_id: task-f-${randomUUID().slice(0, 8)}`,
+    );
+    seed = await request('/api/task-runs/from-spec', { spec_text: spec });
+  }
   const runId = seed?.run.run_id ?? 'TASK-F-MOCK';
   const planRoute = seed && '/api/task-plans/' + encodeURIComponent(seed.plan.plan_id);
   const roots = seed ? (await request(planRoute)).plan.document.tasks.filter((task) => task.depends_on.length === 0) : [];
