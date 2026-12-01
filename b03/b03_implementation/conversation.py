@@ -111,7 +111,7 @@ class ConversationStore:
                 """
                 SELECT * FROM conversation_messages
                 WHERE run_id=? AND consumed_at IS NULL
-                ORDER BY created_at, message_id
+                ORDER BY created_at, rowid
                 """,
                 (run_id,),
             ).fetchall()
@@ -141,7 +141,7 @@ class ConversationStore:
                 """
                 SELECT * FROM conversation_messages
                 WHERE run_id=?
-                ORDER BY created_at DESC, message_id DESC
+                ORDER BY created_at DESC, rowid DESC
                 LIMIT ?
                 """,
                 (run_id, limit),

@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from b03_implementation.conversation import ConversationStore
 
@@ -42,6 +43,26 @@ class TestConversationStore(unittest.TestCase):
         self.assertEqual(first["message_id"], rows[1]["message_id"])
         with self.assertRaises(ValueError):
             self.store.append(run_id="RUN-1", content="坏指令", kind="roundtable", action="unknown")
+
+    def test_insertion_order_breaks_timestamp_ties(self):
+        with patch(
+            "b03_implementation.conversation._now",
+            return_value="2026-12-01T06:17:43.000Z",
+        ):
+            first = self.store.append(
+                run_id="RUN-1", content="先插入", message_id="MSG-ZZZZZZZZZZZZ",
+            )
+            second = self.store.append(
+                run_id="RUN-1", content="后插入", message_id="MSG-AAAAAAAAAAAA",
+            )
+        self.assertEqual(
+            [second["message_id"], first["message_id"]],
+            [item["message_id"] for item in self.store.list("RUN-1")],
+        )
+        self.assertEqual(
+            [first["message_id"], second["message_id"]],
+            [item["message_id"] for item in self.store.pending("RUN-1")],
+        )
 
 
 if __name__ == "__main__":
