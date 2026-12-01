@@ -277,7 +277,7 @@ class BFollowUpTests(unittest.TestCase):
             if call["context"].get("node_id") == "DESIGN_MODEL_REFINEMENT"
         ]
         self.assertEqual(len(refinement_calls), len(model_calls))
-        self.assertTrue(all(call["context"]["max_tokens"] == 4096 for call in model_calls))
+        self.assertTrue(all(call["context"]["max_tokens"] == 8192 for call in model_calls))
 
         review_risk = "REQ-02：上一轮隐私风险仍需逐项复核。"
         previous["risks"] = [review_risk]
@@ -293,8 +293,11 @@ class BFollowUpTests(unittest.TestCase):
         ][before_review_calls:]
         self.assertEqual(4, len(review_calls))
         for call in review_calls:
-            structural_review = json.loads(call["user"])["structural_review"]
+            payload = json.loads(call["user"])
+            structural_review = payload["structural_review"]
             self.assertIn(review_risk, structural_review["semantic_review"]["risks"])
+            self.assertIn(review_risk, payload["previous_semantic_risks"])
+            self.assertTrue(payload["previous_semantic_signoffs"])
             self.assertEqual("PENDING_AGENT_REVIEW", structural_review["semantic_status"])
 
     def test_design_refinement_batches_at_most_two_requirements(self):
@@ -335,7 +338,7 @@ class BFollowUpTests(unittest.TestCase):
         ))
 
     def test_refinement_carries_previous_semantic_feedback_and_shared_model(self):
-        risk = "技术架构师：状态字段缺少枚举，重复实体字段不一致。"
+        risk = "技术架构师：R3 引用的 OP-R3-DETAIL 未登记；状态字段缺少枚举，重复实体字段不一致。"
         signoff = {
             "role": "技术架构师", "stance": "Disagree",
             "reason": risk, "generation_source": "llm",
@@ -362,7 +365,7 @@ class BFollowUpTests(unittest.TestCase):
             },
             "phase1_source": {"run_id": "RUN-SEMANTIC-FEEDBACK"},
         }
-        LocalAgentGateway(self.llm).refine_design(spec)
+        result = LocalAgentGateway(self.llm).refine_design(spec)
         refinement_calls = [
             call for call in self.llm.calls
             if call["context"].get("node_id") == "DESIGN_REFINEMENT"
@@ -376,19 +379,67 @@ class BFollowUpTests(unittest.TestCase):
             if call["context"].get("node_id") == "DESIGN_MODEL_REFINEMENT"
         ]
         self.assertEqual(3, len(model_calls))
-        self.assertTrue(all(call["context"]["max_tokens"] == 4096 for call in model_calls))
+        self.assertTrue(all(call["context"]["max_tokens"] == 8192 for call in model_calls))
         self.assertTrue(all(call["context"]["max_tokens"] == 8192 for call in refinement_calls))
+        self.assertTrue(all("未受本批修订影响的实体由系统原样保留" in call["system"] for call in model_calls))
         self.assertTrue(all(payload["previous_semantic_risks"] == [risk] for payload in payloads))
         self.assertTrue(all(payload["previous_semantic_signoffs"] == [signoff] for payload in payloads))
+        self.assertEqual([[], [], ["OP-R3-DETAIL"]], [
+            payload["required_new_operation_ids"] for payload in payloads
+        ])
         self.assertEqual(["OP-OLD-R1"], [item["op_id"] for item in payloads[0]["current_contract"]["operations"]])
         self.assertEqual(["OldR1"], [item["entity"] for item in payloads[0]["current_contract"]["data_model"]])
         self.assertTrue(all("semantic_review" not in payload["structural_review"] for payload in payloads))
         self.assertEqual([], payloads[0]["shared_definitions"]["data_model"])
         self.assertEqual(
-            ["ItemR1"],
+            ["OldR1", "ItemR1"],
             [item["entity"] for item in payloads[1]["shared_definitions"]["data_model"]],
         )
+        self.assertTrue({"OldR1", "OldR2"} <= {
+            item["entity"] for item in result["contract"]["data_model"]
+        })
         self.assertIn("bounds.enum", self.llm.calls[0]["system"])
+
+    def test_large_existing_model_is_refined_one_entity_per_call(self):
+        class SingleEntityLLM(FakeLLM):
+            def complete_json(self, *, system, user, context=None):
+                if (context or {}).get("node_id") == "DESIGN_MODEL_REFINEMENT":
+                    self.calls.append({"system": system, "user": user, "context": context})
+                    payload = json.loads(user)
+                    target = payload["target_entity"]
+                    return {"contract": {
+                        "data_model": [{
+                            "entity": target, "req_refs": ["R1"],
+                            "fields": [{"name": "id", "type": "string", "pk": True}],
+                            "relations": [], "indexes": ["id"],
+                        }],
+                        "nonfunctional": [f"{target} 验收计划"] if payload["generate_nonfunctional"] else [],
+                    }, "summary": "单实体修订"}
+                return super().complete_json(system=system, user=user, context=context)
+
+        spec = {
+            "title": "大模型分段",
+            "requirements": [{"req_id": "R1", "title": "治理", "acceptance": ["状态可验证"]}],
+            "contract": {"data_model": [
+                {"entity": name, "req_refs": ["R1"], "fields": [], "relations": [],
+                 "indexes": [], "padding": "x" * 2500}
+                for name in ("Report", "AuditLog")
+            ]},
+            "design_review": {"semantic_review": {"risks": ["R1 枚举需要修订"]}},
+            "phase1_source": {"run_id": "RUN-SINGLE-ENTITY"},
+        }
+        llm = SingleEntityLLM()
+        result = LocalAgentGateway(llm).refine_design(spec)
+        calls = [call for call in llm.calls if call["context"].get("node_id") == "DESIGN_MODEL_REFINEMENT"]
+        payloads = [json.loads(call["user"]) for call in calls]
+        self.assertEqual(["Report", "AuditLog"], [item["target_entity"] for item in payloads])
+        self.assertEqual([True, False], [item["generate_nonfunctional"] for item in payloads])
+        self.assertTrue(all(len(item["current_data_model"]) == 1 for item in payloads))
+        self.assertTrue(all("【单实体修订】" in call["system"] for call in calls))
+        self.assertEqual(["Report", "AuditLog"], [
+            item["entity"] for item in result["contract"]["data_model"]
+        ])
+        self.assertEqual(["Report 验收计划"], result["contract"]["nonfunctional"])
 
     def test_duplicate_entities_are_reconciled_without_losing_traceability(self):
         class DuplicateEntityLLM(FakeLLM):
@@ -407,9 +458,9 @@ class BFollowUpTests(unittest.TestCase):
                         {"name": "status", "type": "string", "pk": False,
                          "bounds": {"enum": ["published", "completed"]}},
                     ]
-                    if self.reconciliation_calls == 1:
-                        fields = fields[:-1]
-                    else:
+                    # 两次真实合并都漏字段，验证最后会从原始模型定义确定性补齐。
+                    fields = fields[:-1]
+                    if self.reconciliation_calls > 1:
                         assert payload["missing_fields"] == ["status"]
                     return {
                         "entity": {
@@ -439,7 +490,12 @@ class BFollowUpTests(unittest.TestCase):
         self.assertEqual(1, len(entities))
         self.assertEqual("ItemR1", entities[0]["entity"])
         self.assertEqual(["R1", "R2"], entities[0]["req_refs"])
-        self.assertEqual(["published", "completed"], entities[0]["fields"][2]["bounds"]["enum"])
+        self.assertEqual(["id", "title", "status"], [
+            field["name"] for field in entities[0]["fields"]
+        ])
+        self.assertEqual({
+            "source": "original_model_definitions", "fields": ["status"],
+        }, entities[0]["field_recovery"])
 
     def test_refinement_output_failures_retry_once_with_compact_request(self):
         from backend.errors import AgentExecutionError

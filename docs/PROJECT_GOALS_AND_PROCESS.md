@@ -150,9 +150,9 @@ N8 的附加含义：演示基线只能用于演练，不得作为真实运行�
 | 案例 | 已核验证据 | 级别 |
 |---|---|---|
 | 校园活动报名与签到工具 | 真实 DeepSeek `deepseek-chat` 讨论运行 `RUN-577464C9A0`；基线 `BL-RUN-577464C9A0`，`generation_source=llm`；真实 runner `TASK-RUN-C3-20261130151957`，23/23 任务成功、182 个事件、24 次模型调用且回放一致；R1—R7 核心交互在补丁后单页预览中实测通过 | C3 |
-| 校园二手教材交换平台 | 真实 DeepSeek `deepseek-chat` 四角色讨论运行 `RUN-71011FF33D`；R1 `R1-9a279b38511a` 已确认；最新细化基线 `BL-RUN-71011FF33D-r5`（父基线 `BL-RUN-71011FF33D-r4`，SHA-256 `85d2b39e3b398ac7380eca5567fad299fa02b2fd9be6f70a9b0ad5625da556f4`）；两条插话分别在 INTAKE、DIVERGE 边界写入过程记录；r5 mock 计划 `PLAN-project-730252bd-v1.0`；编排运行 `TASK-RUN-96612DCC`，41/41 任务成功、321 个事件且回放一致 | C2 |
+| 校园二手教材交换平台 | 真实 DeepSeek `deepseek-chat` 四角色讨论运行 `RUN-71011FF33D`；R1 `R1-9a279b38511a` 已确认；最新可复核细化基线 `BL-RUN-71011FF33D-r6`（父基线 `BL-RUN-71011FF33D-r5`，SHA-256 `fbe3ef91b386266aa8f8b1ca5060e3820417548dcf071da1f716e7bdf3d58c15`）；两条插话分别在 INTAKE、DIVERGE 边界写入过程记录；r6 mock 计划 `PLAN-project-730252bd-v1.0`；编排运行 `TASK-RUN-94710369`，44/44 任务成功、345 个事件且回放一致 | C2 |
 
-两个案例规格分别见 `b01-spec-planner/docs/fixtures/campus-activity-signup.spec.json` 与 `campus-textbook-exchange.spec.json`。教材交换案例的过程证据见同目录 `campus-textbook-exchange.evidence.json`；已补齐接口、错误码、操作级字段边界、响应信封、数据模型和非功能约束，结构评审通过。四个角色均完成真实语义签核，但最新 r5 结论仍为 `PENDING_AGENT_REVIEW`，详情接口引用、鉴权限流、授权唯一数据源、共享枚举和审计范围等风险原样保留；r2—r4 的 Pending 历史及 r6 余额不足中断记录见真实验收报告。活动案例的机器可读 C3 证据见 `campus-activity-signup.c3.json`；原始网页与验收后登录守卫补丁分别记录哈希，浏览器通过不等同于真实 SSO、后端持久化或性能验收。
+两个案例规格分别见 `b01-spec-planner/docs/fixtures/campus-activity-signup.spec.json` 与 `campus-textbook-exchange.spec.json`。教材交换案例的过程证据见同目录 `campus-textbook-exchange.evidence.json`；已补齐接口、错误码、操作级字段边界、响应信封、数据模型和非功能约束，结构评审通过。四个角色均完成真实语义签核，但最新 r6 结论仍为 `PENDING_AGENT_REVIEW`，详情接口引用、鉴权限流、跨操作错误码、授权语义、共享审计枚举和未实测占位值等风险原样保留；r2—r6 的 Pending 历史、早期余额不足及 r7 技术失败记录见真实验收报告，r7 未生成新基线。活动案例的机器可读 C3 证据见 `campus-activity-signup.c3.json`；原始网页与验收后登录守卫补丁分别记录哈希，浏览器通过不等同于真实 SSO、后端持久化或性能验收。
 
 **至少一个 C3 案例的目标已由校园活动案例达成**。手写 fixture 只能作为阶段二的输入测试，不能充当端到端案例的证据；教材案例仍保持 C2，不能提前升级。
 
