@@ -33,8 +33,11 @@ import {
   getDesignSpec,
   getDiscussionRun,
   listMessages,
+  sendMessage,
+  sendRoundtableAction,
   type ConversationMessage,
   type DiscussionRun,
+  type RoundtableAction,
 } from './api/workbenchApi';
 import { useTaskRun } from './hooks/useTaskRun';
 import { useObservation } from './hooks/useObservation';
@@ -122,6 +125,8 @@ function App() {
   const [discussionBusy, setDiscussionBusy] = useState(false);
   const [discussionRunId, setDiscussionRunId] = useState('');
   const [chatDraft, setChatDraft] = useState('');
+  const [chatSending, setChatSending] = useState(false);
+  const [chatNotice, setChatNotice] = useState('');
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [workbenchError, setWorkbenchError] = useState('');
 
@@ -393,6 +398,41 @@ function App() {
     }
   }, [apiBase, discussion, refreshMessages]);
 
+  /** 用户在圆桌发送补充：非阻塞写入，阶段边界应用。 */
+  const handleSendMessage = useCallback(async (content: string) => {
+    const target = discussionRunId.trim();
+    if (!target || !content.trim()) return;
+    setChatSending(true);
+    setChatNotice('');
+    try {
+      await sendMessage(apiBase, target, content.trim());
+      setChatDraft('');
+      setChatNotice('你的补充已收到，会在下一阶段边界应用到讨论中。');
+      await refreshMessages();
+    } catch (caught) {
+      setChatNotice(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setChatSending(false);
+    }
+  }, [apiBase, discussionRunId, refreshMessages]);
+
+  /** 圆桌指令（点名 / 追问 / 举证 / 辩论）：同样非阻塞，阶段边界应用。 */
+  const handleRoundtableAction = useCallback(async (action: RoundtableAction, content: string, targetRole?: string) => {
+    const target = discussionRunId.trim();
+    if (!target || !content.trim()) return;
+    setChatSending(true);
+    setChatNotice('');
+    try {
+      await sendRoundtableAction(apiBase, target, action, content.trim(), targetRole);
+      setChatNotice('指令已下发，会在下一阶段边界生效。');
+      await refreshMessages();
+    } catch (caught) {
+      setChatNotice(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setChatSending(false);
+    }
+  }, [apiBase, discussionRunId, refreshMessages]);
+
   /** agent 角色互相确认 → 发布 R1。前端不勾选，只触发一次确认指令。 */
   const handleConfirmDiscussion = useCallback(async () => {
     if (!discussion) return;
@@ -625,8 +665,8 @@ function App() {
               <div className="stage-panel-head">
                 <h2>项目主理人</h2>
                 <p>
-                  一句话想法交给多智能体讨论。推进过程由系统驱动，分歧由 agent 自动辩论判定；
-                  需求确认由 agent 角色互相确认完成——全程不设人工审批门。
+                  一句话想法交给四个评审角色讨论。推进会由系统自动完成，分歧由评审们辩论；
+                  需求确认由他们互相确认完成——你不需要逐项审批，随时可补充意见。
                 </p>
               </div>
 
@@ -634,10 +674,10 @@ function App() {
                 <div className="card-head">
                   <div>
                     <h3>提交想法</h3>
-                    <p>用户随时可以补充约束；讨论开始后可在「需求讨论」页的圆桌里随时插话，流程不会因等待而暂停。</p>
+                    <p>一句话描述你想做的产品。讨论开始后，你随时可以在「需求讨论」页补充想法，流程不会因为等你而暂停。</p>
                   </div>
                   <span className={`badge ${llmConfig?.enabled ? 'ready' : 'local'}`}>
-                    <i />{llmConfig?.enabled ? `模型已连接 · ${llmConfig.model}` : '本地规则兜底'}
+                    <i />{llmConfig?.enabled ? `模型已连接 · ${llmConfig.model}` : '离线演示'}
                   </span>
                 </div>
 
@@ -677,16 +717,16 @@ function App() {
                           })}
                           disabled={discussionBusy || !discussionIdea.trim()}
                         >
-                          创建讨论运行
+                          开始讨论
                         </button>
                         <button type="button" className="btn" onClick={() => void handleAdvanceDiscussion()} disabled={discussionBusy || !discussion || discussionReady}>
-                          {atConfirmPoint ? '推进到 agent 确认' : '运行到下一个控制点'}
+                          {atConfirmPoint ? '推进讨论' : '运行到下一步'}
                         </button>
                         <button type="button" className="btn" onClick={() => void handleConfirmDiscussion()} disabled={discussionBusy || !atConfirmPoint}>
-                          agent 共识确认 → 发布 R1
+                          评审达成一致 → 生成需求定稿
                         </button>
                         <button type="button" className="btn primary" onClick={() => void handleBridgeDiscussion()} disabled={discussionBusy || !discussionReady}>
-                          进入第二阶段
+                          进入开发阶段
                         </button>
                       </div>
                       <span className="composer-hint">
@@ -699,23 +739,23 @@ function App() {
                     <section className="card card-pad">
                       <div className="card-head" style={{ marginBottom: 8 }}>
                         <h3>本次讨论</h3>
-                        <span className="badge neutral">黑板</span>
+                        <span className="badge neutral">讨论记录</span>
                       </div>
                       <dl className="kv">
-                        <dt>R1</dt><dd>{discussion?.blackboard?.r1 ? '已发布' : '未发布'}</dd>
+                        <dt>需求定稿</dt><dd>{discussion?.blackboard?.r1 ? '已生成' : '未生成'}</dd>
                         <dt>阶段</dt><dd>{discussion ? discussion.stage : '—'}</dd>
                         <dt>轮次</dt><dd>{discussion ? `${discussion.round ?? 0} / ${discussion.max_rounds ?? '—'}` : '—'}</dd>
                         <dt>观点 / 异议</dt><dd>{discussion ? `${discussion.blackboard?.claims?.length ?? 0} / ${discussion.blackboard?.objections?.length ?? 0}` : '—'}</dd>
                       </dl>
                     </section>
-                    <section className="card card-pad" aria-label="最近插话">
+                    <section className="card card-pad" aria-label="你的补充">
                       <div className="card-head" style={{ marginBottom: 8 }}>
-                        <h3>最近插话</h3>
+                        <h3>你的补充</h3>
                         <span className="badge neutral">{messages.length} 条</span>
                       </div>
-                      <p className="muted">已收到，将在阶段边界应用；不会因等待用户而暂停讨论。</p>
+                      <p className="muted">已收到，会在下一阶段边界应用到讨论中。</p>
                       {messages.length === 0 ? (
-                        <p className="empty-state">暂无插话记录</p>
+                        <p className="empty-state">暂无补充记录</p>
                       ) : (
                         <ul className="plain-list">
                           {messages.slice(-5).reverse().map((message) => (
@@ -734,7 +774,7 @@ function App() {
                     </section>
                     <section className="card card-pad">
                       <div className="card-head" style={{ marginBottom: 8 }}>
-                        <h3>由已有讨论结果创建任务运行</h3>
+                        <h3>继续已有项目</h3>
                       </div>
                       <div className="spec-source-row">
                         <input
@@ -764,9 +804,15 @@ function App() {
               <RoundTableView
                 discussion={discussion}
                 designSpec={designSpec}
+                messages={messages}
                 chatDraft={chatDraft}
+                chatSending={chatSending}
+                chatNotice={chatNotice}
                 onChatDraftChange={setChatDraft}
+                onSendMessage={(content) => void handleSendMessage(content)}
+                onRoundtableAction={(action, content, targetRole) => void handleRoundtableAction(action, content, targetRole)}
                 onOpenRequirements={() => setStage('requirements')}
+                onOpenDiscussion={() => setStage('discussion')}
               />
             </div>
           )}
@@ -790,13 +836,13 @@ function App() {
                 <div className="page-head-text">
                   <h2>规格与计划</h2>
                   <p>
-                    阶段一只交付一个对象：带哈希与父链的设计规格基线。它经 PM Agent 生成任务计划；
-                    版本链展示当前运行绑定的规格 / 契约 / 计划 / 快照。
+                    这里保存讨论整理出的「设计规格定稿」：一份带版本记录的正式规格，开发阶段按编号领取。
+                    你也可以在这里查看规格原文、配置模型，或直接用这份规格开始开发。
                   </p>
                 </div>
                 <div className="page-head-actions">
                   <span className={`badge ${llmConfig?.enabled ? 'ready' : 'local'}`}>
-                    <i />{llmConfig?.enabled ? `模型已连接 · ${llmConfig.model}` : '本地规则兜底'}
+                    <i />{llmConfig?.enabled ? `模型已连接 · ${llmConfig.model}` : '离线演示'}
                   </span>
                 </div>
               </div>
@@ -807,7 +853,7 @@ function App() {
                 <div className="card-head">
                   <div>
                     <h3>设计规格查看</h3>
-                    <p>输入第一阶段 RUN 编号，查看实际桥接后的 design spec。</p>
+                    <p>输入需求讨论的编号，查看整理出的完整设计规格。</p>
                   </div>
                 </div>
                 <div className="spec-source-row">
@@ -822,25 +868,25 @@ function App() {
                   </button>
                 </div>
                 {designSpec && (
-                  <details className="spec-preview" open>
-                    <summary>
-                      {String(designSpec.title ?? '已加载 design spec')} ·{' '}
-                      {Array.isArray(designSpec.requirements) ? designSpec.requirements.length : 0} 项需求
-                    </summary>
-                    <pre>{JSON.stringify(designSpec, null, 2)}</pre>
-                  </details>
+                  <>
+                    <div className="spec-summary-line">
+                      <strong>{String(designSpec.title ?? '已加载设计规格')}</strong>
+                      <span>{Array.isArray(designSpec.requirements) ? designSpec.requirements.length : 0} 项需求</span>
+                      <span>{Object.keys((designSpec.contract ?? {}) as Record<string, unknown>).length} 个契约块</span>
+                    </div>
+                    <details className="spec-preview">
+                      <summary>查看规格原始数据（JSON）</summary>
+                      <pre>{JSON.stringify(designSpec, null, 2)}</pre>
+                    </details>
+                  </>
                 )}
               </section>
 
               <VersionChain meta={meta} sourceLabel={isReal ? '真实运行' : '模拟运行'} />
 
-              <section className="card">
-                <div className="card-head">
-                  <div>
-                    <h3>模型 API 配置</h3>
-                    <p>支持 DeepSeek 和其他 OpenAI-compatible 服务。密钥只保存在当前后端进程内。</p>
-                  </div>
-                </div>
+              <details className="card card-pad">
+                <summary className="config-summary">模型设置（可选）</summary>
+                <p className="muted" style={{ margin: '6px 0 10px' }}>可接入 DeepSeek 等大模型服务；不配置时，讨论使用本地规则。</p>
                 <div className="config-grid">
                   <input
                     aria-label="模型 API 地址"
@@ -865,12 +911,12 @@ function App() {
                     {llmSaving ? '保存中…' : '保存并启用'}
                   </button>
                 </div>
-              </section>
+              </details>
 
               <div className="spec-launch-bar">
                 <div>
-                  <strong>第二阶段入口：设计规格 → PM Agent → 编排器</strong>
-                  <span>输入规格路径后创建真实任务运行，可逐步执行或运行至完成。</span>
+                  <strong>下一步：用这份规格开始开发</strong>
+                  <span>填写规格文件路径，自动生成开发任务并创建一次运行。</span>
                 </div>
                 <input
                   aria-label="设计规格路径"
@@ -883,9 +929,9 @@ function App() {
                   value={decompositionMode}
                   onChange={(event) => setDecompositionMode(event.target.value as 'base' | 'enhanced' | 'hybrid')}
                 >
-                  <option value="base">base（确定性基线）</option>
-                  <option value="enhanced">enhanced（规则增强）</option>
-                  <option value="hybrid">hybrid（模型补充）</option>
+                  <option value="base">标准（确定性）</option>
+                  <option value="enhanced">增强（规则细分）</option>
+                  <option value="hybrid">智能补充（模型辅助）</option>
                 </select>
                 <button type="button" onClick={() => void handleCreateFromSpec()} disabled={launching || !specPath.trim()}>
                   {launching ? '正在生成计划…' : '从设计规格启动'}

@@ -16,6 +16,7 @@ from .errors import WorkflowError
 from .exporter import export_run
 from .phase_bridge import apply_semantic_review, r1_to_design_spec
 from .llm import OpenAICompatibleClient
+from .prd import build_prd_document, export_prd
 from .store import BlackboardStore
 from .task_api import TaskApi
 from .websocket import WorkflowEventHub, WebSocketClient, serve_websocket, websocket_accept
@@ -97,7 +98,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         if origin:
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type, Accept")
             self.send_header("Access-Control-Max-Age", "600")
 
@@ -170,6 +171,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return
             if len(parts) == 3 and parts[:2] == ["api", "runs"]:
                 self._json({"run": service.controller.get(parts[2])})
+                return
+            if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "prd":
+                self._json({"prd": build_prd_document(service.controller.get(parts[2]))})
                 return
             if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "design-spec":
                 run = service.controller.get(parts[2])
@@ -259,6 +263,18 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.close_connection = True
         serve_websocket(WebSocketClient(self.connection, self.rfile), self.service.events, run)
 
+    def do_PATCH(self) -> None:
+        try:
+            path = urlparse(self.path).path
+            parts = path.strip("/").split("/")
+            if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "prd":
+                run = self.service.controller.update_prd(parts[2], self._payload())
+                self._json({"run": run, "prd": build_prd_document(run)})
+                return
+            self._json({"error": "API endpoint not found"}, 404)
+        except Exception as error:
+            self._error(error)
+
     def do_POST(self) -> None:
         try:
             path = urlparse(self.path).path
@@ -322,6 +338,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                 elif action == "export":
                     run = controller.get(run_id)
                     self._json(export_run(run, controller.replay(run_id), str(payload.get("format") or "json")))
+                    return
+                elif action == "export-prd":
+                    self._json(export_prd(controller.get(run_id), str(payload.get("format") or "markdown")))
                     return
                 else:
                     self._json({"error": "API endpoint not found"}, 404)

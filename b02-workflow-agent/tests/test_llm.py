@@ -68,6 +68,38 @@ class LlmAdapterTests(unittest.TestCase):
         self.assertEqual("local-heuristic", chat["generation_source"])
         self.assertEqual("local-heuristic", lost["generation_source"])
 
+    def test_normalize_requirements_keeps_string_constraints_whole(self):
+        raw = [{
+            "req_id": "REQ-01",
+            "description": "用户可以登录。",
+            "acceptance": ["登录成功后生成会话"],
+            "constraints": "必须复用统一登录\n不得公开手机号",
+        }, {
+            "req_id": "REQ-02",
+            "description": "用户可以发布信息。",
+            "acceptance": ["发布成功后立即可见"],
+            "constraints": ["仅校内实名用户"],
+        }]
+        normalized = RequirementGateway._normalize_requirements(raw)
+        self.assertEqual(["必须复用统一登录", "不得公开手机号"], normalized[0]["constraints"])
+        self.assertEqual(["仅校内实名用户"], normalized[1]["constraints"])
+
+    def test_normalize_requirements_accepts_list_constraints(self):
+        raw = [{
+            "req_id": "REQ-01",
+            "description": "用户可以登录。",
+            "acceptance": ["登录成功后生成会话"],
+            "constraints": ["仅校内实名用户", "控制成本"],
+        }, {
+            "req_id": "REQ-02",
+            "description": "用户可以发布信息。",
+            "acceptance": ["发布成功后立即可见"],
+            "constraints": [],
+        }]
+        normalized = RequirementGateway._normalize_requirements(raw)
+        self.assertEqual(["仅校内实名用户", "控制成本"], normalized[0]["constraints"])
+        self.assertEqual([], normalized[1]["constraints"])
+
     def test_complete_json_records_stable_model_call_artifact(self):
         records = []
         client = OpenAICompatibleClient(

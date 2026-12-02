@@ -14,8 +14,58 @@ export interface RequirementItem {
   req_id: string;
   description: string;
   acceptance: string | string[];
+  constraints?: string | string[];
   priority?: string;
   status?: string;
+}
+
+export interface PrdVersion {
+  revision: number;
+  r1_id?: string | null;
+  parent_r1_id?: string | null;
+  sha256?: string | null;
+  status: string;
+  generation_source: string;
+  confirmed_by: string[];
+  edited_at: string;
+  note: string;
+}
+
+export interface PrdDocument extends PrdVersion {
+  schema_version: 'prd.v1';
+  run_id: string;
+  title: string;
+  updated_at?: string;
+  overview: {
+    idea: string;
+    constraints: string;
+    problem: string;
+    assumptions: string[];
+  };
+  proposal: Record<string, unknown>;
+  requirements: RequirementItem[];
+  open_questions: string[];
+  versions: PrdVersion[];
+}
+
+export interface UpdatePrdPayload {
+  expected_revision: number;
+  title: string;
+  overview: {
+    constraints: string;
+    problem: string;
+    assumptions: string[];
+  };
+  proposal: string;
+  requirements: RequirementItem[];
+  open_questions: string[];
+  note?: string;
+}
+
+export interface ExportArtifact {
+  filename: string;
+  mime: string;
+  content: string;
 }
 
 export interface R1Result {
@@ -206,6 +256,9 @@ export interface ConversationMessage {
   role: string;
   content: string;
   created_at: string;
+  kind?: 'user' | 'roundtable';
+  action?: string | null;
+  target_role?: string | null;
   consumed_at?: string | null;
   applied_to?: string | null;
 }
@@ -232,9 +285,9 @@ async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   return (await response.json()) as T;
 }
 
-async function postJson<T>(url: string, body: unknown): Promise<T> {
+async function sendJson<T>(url: string, method: 'POST' | 'PATCH', body: unknown): Promise<T> {
   const response = await fetch(url, {
-    method: 'POST',
+    method,
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
@@ -249,6 +302,10 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
     throw new Error(detail);
   }
   return (await response.json()) as T;
+}
+
+async function postJson<T>(url: string, body: unknown): Promise<T> {
+  return sendJson(url, 'POST', body);
 }
 
 function baseOf(baseUrl: string): string {
@@ -275,6 +332,33 @@ export function createDiscussionRun(
   payload: CreateDiscussionPayload,
 ): Promise<{ run: DiscussionRun }> {
   return postJson(`${baseOf(baseUrl)}/api/runs`, payload);
+}
+
+/** 统一的 PRD 读模型：页面展示、编辑和导出均使用这一结构。 */
+export function getPrdDocument(
+  baseUrl: string,
+  runId: string,
+  signal?: AbortSignal,
+): Promise<{ prd: PrdDocument }> {
+  return fetchJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/prd`, signal);
+}
+
+/** 用户保存修改时生成新版本；expected_revision 提供并发冲突保护。 */
+export function updatePrdDocument(
+  baseUrl: string,
+  runId: string,
+  payload: UpdatePrdPayload,
+): Promise<{ run: DiscussionRun; prd: PrdDocument }> {
+  return sendJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/prd`, 'PATCH', payload);
+}
+
+/** 导出独立 PRD，不包含讨论事件、流程伪代码或执行日志。 */
+export function exportPrdDocument(
+  baseUrl: string,
+  runId: string,
+  format: 'markdown' | 'json' = 'markdown',
+): Promise<ExportArtifact> {
+  return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/export-prd`, { format });
 }
 
 /** 由讨论结论生成的设计规格。 */
@@ -318,6 +402,23 @@ export function listMessages(
 /** 非阻塞插话：202 仅表示已接收，阶段边界消费后由 consumed_at/applied_to 标记。 */
 export function sendMessage(baseUrl: string, runId: string, content: string): Promise<SendMessageResult> {
   return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/messages`, { content });
+}
+
+export type RoundtableAction = 'call_on' | 'follow_up' | 'demand_evidence' | 'debate';
+
+/** 圆桌指令：点名发言、追问、要求举证、让两位 agent 辩论；同样在阶段边界应用。 */
+export function sendRoundtableAction(
+  baseUrl: string,
+  runId: string,
+  action: RoundtableAction,
+  content: string,
+  targetRole?: string,
+): Promise<{ message: ConversationMessage }> {
+  return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/roundtable`, {
+    action,
+    content,
+    target_role: targetRole,
+  });
 }
 
 /** 讨论变化、评分和澄清历史，全部来自后端已记录的黑板证据。 */
