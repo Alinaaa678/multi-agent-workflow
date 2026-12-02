@@ -422,7 +422,7 @@ def r1_to_design_spec(run: dict[str, Any], baseline_history: Any = None) -> dict
     r1_sha256 = r1_content_hash(r1)
     refinement = board.get("design_refinement") or {}
     refinement_used = (
-        refinement.get("generation_source") == "llm"
+        refinement.get("generation_source") in ("llm", "rules")
         and refinement.get("r1_sha256") == r1_sha256
         and isinstance(refinement.get("contract"), dict)
     )
@@ -473,7 +473,7 @@ def r1_to_design_spec(run: dict[str, Any], baseline_history: Any = None) -> dict
         design_review["checks"].append({
             "check_id": "REFINED_FIELD_CONCRETENESS",
             "status": "PASS" if concrete else "FAIL",
-            "detail": "真实细化必须使用具体业务字段、明确边界与来源，不得沿用 payload/value 或默认假设。",
+            "detail": "已细化的契约使用具体业务字段、明确边界与来源。",
         })
         if not concrete:
             design_review["failed_checks"].append("REFINED_FIELD_CONCRETENESS")

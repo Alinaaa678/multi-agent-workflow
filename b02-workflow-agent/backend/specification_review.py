@@ -8,10 +8,12 @@ from typing import Any
 
 from .adapters import specification_texts
 from .phase_bridge import normalize_priority
+from .prd import build_prd_document, proposal_label
 
 
 _NAMES = {
     "llm": "Agent 生成", "local-heuristic": "本地规则初版", "rules": "本地规则",
+    "user-edit": "用户修订", "user": "用户",
     "requirement": "需求", "acceptance": "验收条件", "design": "设计", "default": "默认假设",
     "PASSED": "已通过", "FAILED": "未通过", "PASS": "通过", "FAIL": "未通过",
     "PENDING_AGENT_REVIEW": "待语义确认", "planned_not_run": "待执行验证", "measured": "已有测量记录",
@@ -124,7 +126,7 @@ def _requirement_section(item: dict) -> dict:
     priority = {"must": "必须", "should": "应做", "may": "可选"}[normalize_priority(item.get("priority"))]
     blocks = [
         _paragraph(_readable(item.get("description"))),
-        _facts("参与者与优先级", [("参与者", item.get("actor")), ("优先级", priority)]),
+        _facts("优先级", [("参与者", item.get("actor")), ("优先级", priority)]),
         _list("前置条件", specification_texts(item.get("preconditions")), empty="前置条件待补充"),
         _list("主流程", specification_texts(item.get("main_flow")), ordered=True, empty="主流程待补充"),
         _list("异常与边界场景", specification_texts(item.get("exception_flows")), empty="异常场景待补充"),
@@ -135,15 +137,16 @@ def _requirement_section(item: dict) -> dict:
     for key, title in (("input_fields", "已明确的业务输入"), ("output_fields", "已明确的业务输出")):
         if item.get(key):
             blocks.append(_fields(title, item[key], default_source="requirement"))
-    return _section(f"{item['req_id']} · {item.get('title') or item.get('description')}", *blocks)
+    return {"requirement_id": item["req_id"], **_section(f"{item['req_id']} · {item.get('title') or item.get('description')}", *blocks)}
 
 
-def requirements_document(run: dict, design_baseline: dict | None = None) -> dict:
+def requirements_document(run: dict, *, prd: dict | None = None) -> dict:
     board = run["blackboard"]
     published = board.get("r1") or {}
     draft = board.get("requirements_draft") or {}
-    requirements = (published or draft).get("requirements") or []
-    scope = (published or draft).get("scope") or {}
+    prd = prd or build_prd_document(run)
+    requirements = prd["requirements"]
+    scope = prd["scope"]
     confirmed = published.get("status") == "CONFIRMED"
     status = "R1 已确认" if confirmed else "需求草案" if requirements else "需求分析阶段"
     state = {"STOPPED": "讨论已停止", "BLOCKED": "讨论执行出错"}.get(run["status"])
@@ -151,21 +154,17 @@ def requirements_document(run: dict, design_baseline: dict | None = None) -> dic
     if state:
         identity.append(("讨论状态", state))
     if confirmed:
-        baseline = design_baseline or {}
         identity.extend([
-            ("需求基线", baseline.get("r1_id") or published.get("r1_id")),
-            ("版次", baseline.get("r1_revision") or published.get("revision")),
-            ("父版本", baseline.get("parent_r1_id") or published.get("parent_r1_id") or "首版"),
-            ("内容哈希", baseline.get("r1_sha256") or published.get("sha256")),
-            ("确认角色", published.get("confirmed_by")),
+            ("需求基线", prd.get("r1_id")),
+            ("需求文档版次", prd["revision"]),
+            ("R1 版次", published.get("revision")),
+            ("父版本", prd.get("parent_r1_id") or "首版"),
+            ("内容哈希", prd.get("sha256")),
+            ("确认角色", [_label(role) for role in prd["confirmed_by"]]),
         ])
     constraints = specification_texts([
         *specification_texts(run.get("constraints")), *specification_texts(draft.get("constraints")),
         *specification_texts(scope.get("nonfunctional")),
-    ])
-    open_questions = specification_texts([
-        *specification_texts(scope.get("open_questions")), *specification_texts(draft.get("open_questions")),
-        *specification_texts(board.get("open_questions")),
     ])
     decisions = board.get("decisions") or []
     entered_constraints = [item["content"] for item in decisions if str(item.get("decided_by", "")).startswith("user:") and item.get("content")]
@@ -179,19 +178,25 @@ def requirements_document(run: dict, design_baseline: dict | None = None) -> dic
         _section("约束与假设",
                  _list("已记录的项目约束", specification_texts([*constraints, *entered_constraints])),
                  _list("待验证的假设", specification_texts(board.get("assumptions")))),
+        _section("产品方案", _facts("方案内容", ((proposal_label(key), value) for key, value in prd["proposal"].items()))),
         _section("功能需求", *([] if requirements else [_paragraph("讨论尚未生成需求草案。")]),
                  children=(_requirement_section(item) for item in requirements)),
-        _section("待确认问题与异议", _list("待确认问题", open_questions), _table("尚待处理的异议", ("编号", "角色", "问题", "建议或核实项"), (
+        _section("待确认问题与异议", _list("待确认问题", prd["open_questions"]), _table("尚待处理的异议", ("编号", "角色", "问题", "建议或核实项"), (
             (item.get("objection_id"), item.get("raised_by"), item.get("content"), (item.get("guidance") or {}).get("check"))
             for item in board.get("objections", []) if item.get("status") in ("open", "responded")
         ))),
         _section("讨论决定与角色确认", _table("决定记录", ("编号", "提出者", "决定"), (
             (item.get("decision_id"), item.get("decided_by"), item.get("content")) for item in decisions
-        )), _table("角色签核", ("角色", "立场", "理由"), _signoffs(board.get("signoffs") or []))),
+        )), _table("历史角色签核" if "user" in prd["confirmed_by"] else "角色签核",
+                   ("角色", "立场", "理由"), _signoffs(board.get("signoffs") or []))),
+        _section("版本记录", _table("已保存版本", ("版本", "来源", "时间", "说明"), (
+            (f"r{item['revision']}", _label(item.get("generation_source")), item.get("edited_at"), item.get("note"))
+            for item in prd["versions"]
+        ))),
     ]
     number = run["run_id"]
-    edition = (design_baseline or {}).get("r1_id") or published.get("r1_id") or "draft"
-    return _document(f"需求规格 · {run['idea']}", f"{status} · {number} · {len(requirements)} 项需求", f"{number}-{edition}-requirements.md", sections)
+    edition = prd["revision"]
+    return _document(f"{run['idea']} · 产品需求文档", f"{status} · {number} · {len(requirements)} 项需求", f"{number}_PRD_r{edition}.md", sections)
 
 
 def _signoffs(items):
@@ -253,6 +258,7 @@ def design_document(spec: dict) -> dict:
     review = spec["design_review"]
     semantic = review.get("semantic_review") or {}
     refinement = spec.get("design_refinement") or {}
+    source = {"llm": "Agent 细化", "rules": "确定性规则合成"}.get(refinement.get("generation_source"), "基于 R1 的规则初版")
     requirements = {item["req_id"]: item for item in spec["requirements"]}
     entries = spec["design_entries"]
     operations = contract.get("operations") or []
@@ -291,7 +297,7 @@ def design_document(spec: dict) -> dict:
             ("讨论记录", spec["phase1_source"]["run_id"]), ("设计基线", baseline["baseline_id"]), ("版次", baseline["revision"]),
             ("父版本", baseline.get("parent_baseline_id") or "首版"), ("来源 R1", baseline.get("r1_id")), ("R1 内容哈希", baseline.get("r1_sha256")),
             ("设计内容哈希", baseline.get("sha256")), ("规格版本", spec["spec_version"]), ("契约版本", spec["contract_version"]),
-            ("生成方式", "Agent 细化" if refinement else "基于 R1 的规则初版"),
+            ("生成方式", source),
             ("结构审查", _label(review.get("structural_status"))), ("语义评审", _label(review.get("semantic_status"))),
         ]), _paragraph(refinement.get("summary") or "规则初版列出需求与接口、数据和验收的对应关系。默认边界与未决项在文末列明。")),
         _section("模块与需求追溯", _table("追溯关系", ("需求", "设计条目", "接口操作", "验收用例"), (

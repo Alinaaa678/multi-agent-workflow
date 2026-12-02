@@ -30,6 +30,10 @@ function ReviewBlock({ block }: { block: SpecificationBlock }) {
   );
 }
 
+export function SpecificationBlocks({ blocks }: { blocks: SpecificationBlock[] }) {
+  return <>{blocks.map((block, index) => <ReviewBlock block={block} key={index} />)}</>;
+}
+
 function ReviewSection({ section, expanded = false, expandFirstChild = false }: {
   section: SpecificationSection;
   expanded?: boolean;
@@ -39,7 +43,7 @@ function ReviewSection({ section, expanded = false, expandFirstChild = false }: 
     <details className="spec-document-section" open={expanded || undefined}>
       <summary>{section.title}</summary>
       <div className="spec-document-content">
-        {section.blocks.map((block, index) => <ReviewBlock block={block} key={index} />)}
+        <SpecificationBlocks blocks={section.blocks} />
         {section.sections.map((child, index) => <ReviewSection key={child.title} section={child} expanded={expandFirstChild && index === 0} />)}
       </div>
     </details>

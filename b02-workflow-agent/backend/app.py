@@ -17,6 +17,7 @@ from .exporter import export_run
 from .phase_bridge import apply_semantic_review, r1_to_design_spec
 from .specification_review import design_document, requirements_document
 from .llm import OpenAICompatibleClient
+from .prd import build_prd_document, export_prd
 from .store import BlackboardStore
 from .task_api import TaskApi
 from .websocket import WorkflowEventHub, WebSocketClient, serve_websocket, websocket_accept
@@ -177,6 +178,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             if len(parts) == 3 and parts[:2] == ["api", "runs"]:
                 self._json({"run": service.controller.get(parts[2])})
                 return
+            if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "prd":
+                self._json({"prd": build_prd_document(service.controller.get(parts[2]))})
+                return
             if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] in ("design-spec", "specification-review"):
                 run = service.controller.get(parts[2])
                 confirmed = (run["blackboard"].get("r1") or {}).get("status") == "CONFIRMED"
@@ -189,9 +193,11 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if parts[3] == "design-spec":
                     self._json({"design_spec": spec, "source_run_id": parts[2]})
                 else:
+                    prd = build_prd_document(run)
                     self._json({
                         "run_id": run["run_id"],
-                        "requirements": requirements_document(run, spec["baseline"] if spec else None),
+                        "prd": prd,
+                        "requirements": requirements_document(run, prd=prd),
                         "design": design_document(spec) if spec else None,
                         "design_baseline": spec["baseline"] if spec else None,
                     })
@@ -350,6 +356,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                     run = controller.get(run_id)
                     self._json(export_run(run, controller.replay(run_id), str(payload.get("format") or "json")))
                     return
+                elif action == "export-prd":
+                    self._json(export_prd(controller.get(run_id), str(payload.get("format") or "markdown")))
+                    return
                 else:
                     self._json({"error": "API endpoint not found"}, 404)
                     return
@@ -362,6 +371,10 @@ class RequestHandler(BaseHTTPRequestHandler):
     def do_PATCH(self) -> None:
         try:
             parts = urlparse(self.path).path.strip("/").split("/")
+            if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "prd":
+                run = self.service.controller.update_prd(parts[2], self._payload())
+                self._json({"run": run, "prd": build_prd_document(run)})
+                return
             if len(parts) == 3 and parts[:2] == ["api", "task-plans"]:
                 self._json(self.service.task_api.edit_plan(unquote(parts[2]), self._payload()))
                 return

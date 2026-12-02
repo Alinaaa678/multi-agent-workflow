@@ -741,8 +741,8 @@ function App() {
               <div className="stage-panel-head">
                 <h2>项目主理人</h2>
                 <p>
-                  一句话想法交给多智能体讨论。推进过程由系统驱动，分歧由 agent 自动辩论判定；
-                  需求确认由 agent 角色互相确认完成——全程不设人工审批门。
+                  一句话想法交给四个评审角色讨论。推进会由系统自动完成，分歧由评审们辩论；
+                  需求确认由他们互相确认完成——你不需要逐项审批，随时可补充意见。
                 </p>
               </div>
 
@@ -750,10 +750,10 @@ function App() {
                 <div className="card-head">
                   <div>
                     <h3>提交想法</h3>
-                    <p>用户随时可以补充约束；讨论开始后可在「需求讨论」页的圆桌里随时插话，流程不会因等待而暂停。</p>
+                    <p>一句话描述你想做的产品。讨论开始后，你随时可以在「需求讨论」页补充想法，流程不会因为等你而暂停。</p>
                   </div>
                   <span className={`badge ${llmConfig?.enabled ? 'ready' : 'local'}`}>
-                    <i />{llmConfig?.enabled ? `模型已连接 · ${llmConfig.model}` : '本地规则兜底'}
+                    <i />{llmConfig?.enabled ? `模型已连接 · ${llmConfig.model}` : '离线演示'}
                   </span>
                 </div>
 
@@ -793,16 +793,16 @@ function App() {
                           })}
                           disabled={discussionBusy || !discussionIdea.trim()}
                         >
-                          创建讨论运行
+                          开始讨论
                         </button>
                         <button type="button" className="btn" onClick={() => void handleAdvanceDiscussion()} disabled={discussionBusy || !discussion || discussionReady}>
-                          {atConfirmPoint ? '推进到 agent 确认' : '运行到下一个控制点'}
+                          {atConfirmPoint ? '推进讨论' : '运行到下一步'}
                         </button>
                         <button type="button" className="btn" onClick={() => void handleConfirmDiscussion()} disabled={discussionBusy || !atConfirmPoint}>
-                          agent 共识确认 → 发布 R1
+                          评审达成一致 → 生成需求定稿
                         </button>
                         <button type="button" className="btn primary" onClick={() => void handleBridgeDiscussion()} disabled={discussionBusy || !discussionReady}>
-                          进入第二阶段
+                          进入开发阶段
                         </button>
                       </div>
                       <span className="composer-hint">
@@ -815,23 +815,23 @@ function App() {
                     <section className="card card-pad">
                       <div className="card-head" style={{ marginBottom: 8 }}>
                         <h3>本次讨论</h3>
-                        <span className="badge neutral">黑板</span>
+                        <span className="badge neutral">讨论记录</span>
                       </div>
                       <dl className="kv">
-                        <dt>R1</dt><dd>{discussion?.blackboard?.r1 ? '已发布' : '未发布'}</dd>
+                        <dt>需求定稿</dt><dd>{discussion?.blackboard?.r1 ? '已生成' : '未生成'}</dd>
                         <dt>阶段</dt><dd>{discussion ? discussion.stage : '—'}</dd>
                         <dt>轮次</dt><dd>{discussion ? `${discussion.round ?? 0} / ${discussion.max_rounds ?? '—'}` : '—'}</dd>
                         <dt>观点 / 异议</dt><dd>{discussion ? `${discussion.blackboard?.claims?.length ?? 0} / ${discussion.blackboard?.objections?.length ?? 0}` : '—'}</dd>
                       </dl>
                     </section>
-                    <section className="card card-pad" aria-label="最近插话">
+                    <section className="card card-pad" aria-label="你的补充">
                       <div className="card-head" style={{ marginBottom: 8 }}>
-                        <h3>最近插话</h3>
+                        <h3>你的补充</h3>
                         <span className="badge neutral">{messages.length} 条</span>
                       </div>
-                      <p className="muted">已收到，将在阶段边界应用；不会因等待用户而暂停讨论。</p>
+                      <p className="muted">已收到，会在下一阶段边界应用到讨论中。</p>
                       {messages.length === 0 ? (
-                        <p className="empty-state">暂无插话记录</p>
+                        <p className="empty-state">暂无补充记录</p>
                       ) : (
                         <ul className="plain-list">
                           {messages.slice(-5).reverse().map((message) => (
@@ -850,7 +850,7 @@ function App() {
                     </section>
                     <section className="card card-pad">
                       <div className="card-head" style={{ marginBottom: 8 }}>
-                        <h3>由已有讨论结果创建任务运行</h3>
+                        <h3>继续已有项目</h3>
                       </div>
                       <div className="spec-source-row">
                         <input
@@ -891,6 +891,7 @@ function App() {
                 stepping={discussionBusy}
                 stepError={workbenchError}
                 onOpenRequirements={() => setStage('requirements')}
+                onOpenDiscussion={() => setStage('discussion')}
               />
             </div>
           )}
@@ -917,7 +918,7 @@ function App() {
                 </div>
                 <div className="page-head-actions">
                   <span className={`badge ${llmConfig?.enabled ? 'ready' : 'local'}`}>
-                    <i />{llmConfig?.enabled ? `模型已连接 · ${llmConfig.model}` : '本地规则兜底'}
+                    <i />{llmConfig?.enabled ? `模型已连接 · ${llmConfig.model}` : '离线演示'}
                   </span>
                 </div>
               </div>
@@ -959,13 +960,9 @@ function App() {
 
               <VersionChain meta={meta} sourceLabel={isReal ? '真实运行' : '模拟运行'} />
 
-              <section className="card">
-                <div className="card-head">
-                  <div>
-                    <h3>模型 API 配置</h3>
-                    <p>支持 DeepSeek 和其他 OpenAI-compatible 服务。密钥只保存在当前后端进程内。</p>
-                  </div>
-                </div>
+              <details className="card card-pad">
+                <summary className="config-summary">模型设置（可选）</summary>
+                <p className="muted" style={{ margin: '6px 0 10px' }}>可接入 DeepSeek 等大模型服务；不配置时，讨论使用本地规则。</p>
                 <div className="config-grid">
                   <input
                     aria-label="模型 API 地址"
@@ -990,7 +987,7 @@ function App() {
                     {llmSaving ? '保存中…' : '保存并启用'}
                   </button>
                 </div>
-              </section>
+              </details>
 
               <details className="card spec-import">
                 <summary>导入已有规格生成计划</summary>

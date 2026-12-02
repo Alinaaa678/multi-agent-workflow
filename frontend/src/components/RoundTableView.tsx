@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { ConversationMessage, DiscussionMessageReceipt, DiscussionMessageRequest, DiscussionRun, RoundtableAction } from '../api/workbenchApi';
 import { narrativeForDiscussionStage, narrativeForDiscussionStatus } from '../constants/naturalLanguage';
 import { DISCUSSION_PHASES, SEATS, phaseIndexForStage } from '../constants/discussion';
@@ -16,6 +16,7 @@ interface Props {
   stepping: boolean;
   stepError: string;
   onOpenRequirements: () => void;
+  onOpenDiscussion: () => void;
 }
 
 const ACTION_LABELS: Record<RoundtableAction, string> = {
@@ -25,6 +26,13 @@ const ACTION_LABELS: Record<RoundtableAction, string> = {
   debate: '让两位 Agent 辩论',
 };
 const ACTIONS = Object.keys(ACTION_LABELS) as RoundtableAction[];
+const ACTION_PROMPTS: Record<RoundtableAction, string> = {
+  call_on: '请补充你的观点。',
+  follow_up: '请给出可检验的证据和例子。',
+  demand_evidence: '请说明这个判断的证据来源。',
+  debate: '请针对当前方案的分歧展开讨论。',
+};
+const STANCE_LABEL: Record<string, string> = { Agree: '赞同', Disagree: '反对', Conditional: '有条件赞同', Pending: '待表态' };
 const FINISHED = new Set(['COMPLETED', 'STOPPED', 'BLOCKED']);
 
 const EXECUTION_STAGES = new Set([
@@ -33,7 +41,7 @@ const EXECUTION_STAGES = new Set([
 ]);
 
 export function RoundTableView({
-  discussion, designSpec, chatDraft, onChatDraftChange, messages, onSend, onStep, onContinue, onRecover, stepping, stepError, onOpenRequirements,
+  discussion, designSpec, chatDraft, onChatDraftChange, messages, onSend, onStep, onContinue, onRecover, stepping, stepError, onOpenRequirements, onOpenDiscussion,
 }: Props) {
   const [action, setAction] = useState<RoundtableAction | null>(null);
   const [target, setTarget] = useState('');
@@ -42,12 +50,15 @@ export function RoundTableView({
   const [sending, setSending] = useState(false);
   const [receipt, setReceipt] = useState('');
   const [sendError, setSendError] = useState('');
+  const logRef = useRef<HTMLDivElement>(null);
   const isExecutionStage = Boolean(discussion && EXECUTION_STAGES.has(discussion.stage));
-  // 空讨论与 WAITING_* / STOPPED 等控制态保持“非阶段”状态，不能回退成阶段 A。
   const phase = isExecutionStage ? phaseIndexForStage(discussion?.stage) : { current: -1, done: 0 };
   const signoffs = discussion?.blackboard?.signoffs ?? [];
   const claims = discussion?.blackboard?.claims ?? [];
   const objections = discussion?.blackboard?.objections ?? [];
+  const openQuestions = discussion?.blackboard?.open_questions ?? [];
+  const requirementCount = discussion?.blackboard?.r1?.requirements.length
+    ?? discussion?.blackboard?.requirements_draft?.requirements?.length ?? 0;
   const hasOpenObjections = objections.some((item) => item.status === 'open');
   const reviewItems = objections.filter((item) => item.status === 'open' || item.guidance).sort((left, right) => (
     Number(right.status === 'open') - Number(left.status === 'open') || Number(right.severity === 'high') - Number(left.severity === 'high')
@@ -60,7 +71,8 @@ export function RoundTableView({
   const active = Boolean(discussion && !FINISHED.has(discussion.status));
   const allowsReference = action === 'follow_up' || action === 'demand_evidence';
   const reference = allowsReference ? claims.find((claim) => claim.claim_id === refId) : undefined;
-  const canSend = active && Boolean(chatDraft.trim()) && (
+  const outgoingText = chatDraft.trim() || (action ? ACTION_PROMPTS[action] : '');
+  const canSend = active && Boolean(outgoingText) && (
     !action || (Boolean(target) && (action !== 'debate' || (Boolean(opponent) && opponent !== target)))
   );
   const replies = new Map((discussion?.events ?? []).flatMap((event) => {
@@ -73,11 +85,43 @@ export function RoundTableView({
     if (Array.isArray(value)) return value.length;
     return value && typeof value === 'object' ? Object.keys(value).length : 0;
   };
+  useEffect(() => {
+    const node = logRef.current;
+    if (node) node.scrollTop = node.scrollHeight;
+  }, [claims.length, objections.length, messages.length, discussion?.events?.length]);
+
+  const nextStep = !discussion
+    ? {
+        title: '还没有讨论项目',
+        body: '先到「项目主理人」提交一个想法，四位评审会在这里展开讨论。',
+        cta: '去提交想法',
+        action: onOpenDiscussion,
+      }
+    : discussion.blackboard?.r1
+      ? {
+          title: '需求文档已生成',
+          body: '可以查看当前需求版本，或由此生成任务计划。',
+          cta: '查看需求与方案',
+          action: onOpenRequirements,
+        }
+      : discussion.stage === 'HUMAN_CONFIRMATION'
+        ? {
+            title: '评审准备就绪',
+            body: '四位评审已经就位，去「项目主理人」点击「评审达成一致」，即可生成需求定稿。',
+            cta: '去项目主理人',
+            action: onOpenDiscussion,
+          }
+        : active ? {
+            title: '讨论进行中',
+            body: '可以在下方补充想法，也可以回到「项目主理人」连续推进讨论。',
+            cta: '去项目主理人',
+            action: onOpenDiscussion,
+          } : null;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!discussion || !canSend || sending) return;
-    const content = chatDraft.trim();
+    const content = outgoingText;
     const request: DiscussionMessageRequest = action ? {
       action, text: content, target_role: target,
       ...(action === 'debate' ? { opponent_role: opponent } : {}),
@@ -100,16 +144,16 @@ export function RoundTableView({
     <>
       <div className="page-head">
         <div className="page-head-text">
-          <h2>需求讨论 · 八阶段看板</h2>
+          <h2>需求讨论 · 见证想法变成需求</h2>
           <p>
-            多角色按 A—H 推进：独立发散、结构化批判、共识评价、agent 互相确认。全程不设审批门；
-            你随时可以在右侧圆桌插话、点名或要求举证，流程不会因等待你而暂停。
+            四位评审按 A—H 依次推进：先各自提出观点，再互相质疑、收敛成方案，最后由他们互相确认。
+            你可以随时补充想法或点名追问——讨论不会因为等你而停下。
           </p>
         </div>
         <div className="page-head-actions">
-          <span className={`badge ${discussion ? 'info' : 'neutral'}`}>
+          <span className={`badge ${discussion ? 'info' : 'neutral'}`} title={discussion?.run_id}>
             <i />
-            {discussion ? `${discussion.run_id} · ${narrativeForDiscussionStatus(discussion.status)}` : '尚未创建讨论运行'}
+            {discussion ? narrativeForDiscussionStatus(discussion.status) : '尚未创建讨论运行'}
           </span>
           <button
             type="button"
@@ -146,13 +190,19 @@ export function RoundTableView({
         })}
       </div>
 
-      <div className="metrics">
+      <div className="metrics three">
         <div className="metric"><span>当前阶段</span><strong>{discussion ? narrativeForDiscussionStage(discussion.stage) : '—'}</strong></div>
-        <div className="metric"><span>批判轮次</span><em>{discussion ? `${discussion.round ?? 0} / ${discussion.max_rounds ?? '—'}` : '—'}</em></div>
-        <div className="metric"><span>独立观点</span><em>{claims.length}</em></div>
-        <div className="metric"><span>异议 / 已回应</span><em>{objections.length} / {objections.filter((item) => item.response).length}</em></div>
-        <div className="metric"><span>角色表态</span><em>{signoffs.length} / {SEATS.length}</em></div>
+        <div className="metric"><span>讨论轮次</span><em>{discussion ? `${discussion.round ?? 0} / ${discussion.max_rounds ?? '—'}` : '—'}</em></div>
+        <div className="metric"><span>评审进度</span><em>{signoffs.length} / {SEATS.length}</em></div>
       </div>
+
+      {nextStep && <div className="roundtable-guide">
+        <div>
+          <strong>{nextStep.title}</strong>
+          <p>{nextStep.body}</p>
+        </div>
+        <button type="button" className="btn" onClick={nextStep.action}>{nextStep.cta}</button>
+      </div>}
 
       {stepError && <p className="alert error" role="alert">{stepError}</p>}
       {discussion?.status === 'BLOCKED' && discussion.failure?.message && (
@@ -165,27 +215,29 @@ export function RoundTableView({
         <section className="card">
           <div className="card-head">
             <div>
-              <h3>圆桌 · 多 agent 与用户同场</h3>
+              <h3>讨论圆桌 · 你和四位评审同场</h3>
               <p>指令和插话将在下一阶段边界应用。</p>
             </div>
           </div>
 
           <div className="roundtable-seats" aria-label="圆桌席位">
-            {SEATS.map((seat, index) => {
+            {SEATS.map((seat) => {
               const stance = signoffs.find((item) => item.role === seat.name);
+              const stanceKey = stance?.stance ?? '未表态';
               const stanceClass = !stance ? 'pending' : stance.stance === 'Agree' ? 'agree' : stance.stance === 'Disagree' ? 'disagree' : 'conditional';
               return (
-                <div className={`seat${index === 0 && discussion ? ' speaking' : ''}`} key={seat.id}>
+                <div className="seat" key={seat.id} title={seat.hint}>
                   <span className="seat-avatar" style={{ background: seat.color }}>{seat.name.slice(0, 1)}</span>
                   <b>{seat.name}</b>
-                  <small>{seat.hint}</small>
-                  {stance && <span className={`badge ${stanceClass === 'agree' ? 'ready' : stanceClass === 'disagree' ? 'real offline' : 'local'}`}>{stance.stance}</span>}
+                  <span className={`badge ${stanceClass === 'agree' ? 'ready' : stanceClass === 'disagree' ? 'real offline' : stanceClass === 'conditional' ? 'local' : 'neutral'}`}>
+                    {STANCE_LABEL[stanceKey] ?? stanceKey}
+                  </span>
                 </div>
               );
             })}
           </div>
 
-          <div className="chat-log" aria-label="讨论记录">
+          <div className="chat-log" aria-label="讨论记录" ref={logRef}>
             {claims.length === 0 && messages.length === 0 && (
               <div className="chat-msg system">
                 <span className="chat-msg-avatar">系</span>
@@ -289,7 +341,7 @@ export function RoundTableView({
               </div>
             )}
             <div className="chat-input">
-              <textarea aria-label="圆桌插话" placeholder="输入问题或补充" value={chatDraft}
+              <textarea aria-label="圆桌插话" placeholder={action ? ACTION_PROMPTS[action] : '输入问题或补充'} value={chatDraft}
                 onChange={(event) => onChatDraftChange(event.target.value)} disabled={!active || sending} rows={2} />
               <button type="submit" className="btn primary" disabled={!canSend || sending}>{sending ? '发送中…' : '发送'}</button>
             </div>
@@ -335,28 +387,30 @@ export function RoundTableView({
           )}
           <section className="card card-pad">
             <div className="card-head" style={{ marginBottom: 8 }}>
-              <h3>本轮议题</h3>
-              <span className="badge neutral">黑板</span>
+              <h3>讨论概况</h3>
             </div>
-            {(discussion?.blackboard?.open_questions?.length ?? 0) === 0
-              ? <p className="muted" style={{ margin: 0 }}>暂无未决问题</p>
-              : (
-                <ul className="plain-list" style={{ fontSize: 12.5, lineHeight: 1.8 }}>
-                  {discussion?.blackboard?.open_questions?.map((item, index) => <li key={index}>{item}</li>)}
-                </ul>
-              )}
+            <dl className="kv">
+              <dt>独立观点</dt><dd>{claims.length} 条</dd>
+              <dt>不同意见 / 已回应</dt><dd>{objections.length} / {objections.filter((item) => item.response).length}</dd>
+              <dt>待定问题</dt><dd>{openQuestions.length} 个</dd>
+            </dl>
+            {openQuestions.length > 0 && (
+              <ul className="plain-list" style={{ fontSize: 12.5, lineHeight: 1.8, marginTop: 8 }}>
+                {openQuestions.map((item, index) => <li key={index}>{item}</li>)}
+              </ul>
+            )}
           </section>
 
           <section className="card card-pad">
             <div className="card-head" style={{ marginBottom: 8 }}>
-              <h3>设计规格细化进度</h3>
+              <h3>规格完成度</h3>
               <span className="badge neutral">阶段一终点</span>
             </div>
             <dl className="kv">
-              <dt>需求条目</dt><dd>{discussion?.blackboard?.requirements_draft?.requirements?.length ?? discussion?.blackboard?.r1?.requirements.length ?? 0} 条</dd>
-              <dt>接口 / 错误码</dt><dd>{designSpec ? `${count('operations')} 项 / ${count('errors')} 项` : '待补全'}</dd>
-              <dt>字段边界 / 数据模型</dt><dd>{designSpec ? `${count('field_bounds')} 项 / ${count('data_model')} 项` : '待补全'}</dd>
-              <dt>响应结构 / 非功能</dt><dd>{designSpec ? `${count('response_envelope')} 块 / ${count('nonfunctional')} 项` : '待补全'}</dd>
+              <dt>需求条目</dt><dd>{requirementCount} 条</dd>
+              <dt>功能 / 出错提示</dt><dd>{designSpec ? `${count('operations')} 项 / ${count('errors')} 项` : '待补全'}</dd>
+              <dt>输入规则 / 数据结构</dt><dd>{designSpec ? `${count('field_bounds')} 项 / ${count('data_model')} 项` : '待补全'}</dd>
+              <dt>返回内容 / 其他要求</dt><dd>{designSpec ? `${count('response_envelope')} 块 / ${count('nonfunctional')} 项` : '待补全'}</dd>
             </dl>
           </section>
         </aside>

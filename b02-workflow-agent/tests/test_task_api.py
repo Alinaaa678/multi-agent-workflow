@@ -229,7 +229,7 @@ class TaskApiTests(unittest.TestCase):
         self.assertIn("视频文件", r1["requirements"][0]["input_fields"][0]["label"])
         self.assertTrue(r1["scope"]["open_questions"])
         self.assertNotIn("design_spec", snapshot)
-        self.assertTrue(snapshot["requirements"]["filename"].endswith("-requirements.md"))
+        self.assertEqual(f"{created['run_id']}_PRD_r1.md", snapshot["requirements"]["filename"])
         self.assertTrue(snapshot["design"]["filename"].endswith("-design.md"))
         for part in ("主流程", "异常与边界场景", "验收条件", "仅使用测试视频", r1["r1_id"]):
             self.assertIn(part, snapshot["requirements"]["markdown"])
@@ -237,6 +237,30 @@ class TaskApiTests(unittest.TestCase):
             self.assertIn(part, snapshot["design"]["markdown"])
         self.assertIn("video\\_file", snapshot["design"]["markdown"])
         self.assertEqual(201, self.call("POST", "/api/task-runs/from-discussion", {"discussion_run_id": created["run_id"]})[0])
+
+        payload = {
+            "expected_revision": 1, "title": created["idea"], "overview": snapshot["prd"]["overview"],
+            "proposal": snapshot["prd"]["proposal"], "open_questions": ["需要确认支持的视频格式"],
+            "requirements": [
+                {key: item[key] for key in ("req_id", "description", "priority", "acceptance")}
+                for item in r1["requirements"]
+            ],
+        }
+        payload["requirements"][0]["description"] = "修订短视频发布说明。"
+        status, changed = self.call("PATCH", f"{run_path}/prd", payload)
+        self.assertEqual(200, status, changed)
+        edited = self.call("GET", f"{run_path}/specification-review")[1]
+        self.assertEqual(2, edited["prd"]["revision"])
+        self.assertEqual(2, edited["design_baseline"]["r1_revision"])
+        self.assertEqual(raw["baseline"]["baseline_id"], edited["design_baseline"]["parent_baseline_id"])
+        rich_requirement = edited["prd"]["requirements"][0]
+        self.assertEqual(r1["requirements"][0]["main_flow"], rich_requirement["main_flow"])
+        self.assertEqual(r1["scope"]["target_users"], edited["prd"]["scope"]["target_users"])
+        self.assertIn("需要确认支持的视频格式", edited["requirements"]["markdown"])
+        status, downloaded = self.call("POST", f"{run_path}/export-prd", {"format": "markdown"})
+        self.assertEqual(200, status, downloaded)
+        self.assertEqual(edited["requirements"]["filename"], downloaded["filename"])
+        self.assertEqual(edited["requirements"]["markdown"], downloaded["content"])
 
     def test_create_run_accepts_mode(self):
         status, body = self.call("POST", "/api/runs", {"idea": "模式接口演示", "mode": "minimal"})

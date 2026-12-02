@@ -46,7 +46,7 @@ interface Props {
 }
 
 const SCENARIOS = [
-  { value: 'normal', label: '正常收敛（agent 共识）' },
+  { value: 'normal', label: '正常收敛（评审达成一致）' },
   { value: 'value_conflict', label: '价值分歧（自动辩论后判定）' },
   { value: 'budget_exhaustion', label: '预算耗尽（诚实停止）' },
   { value: 'agent_failure', label: 'Agent 失败（阻断）' },

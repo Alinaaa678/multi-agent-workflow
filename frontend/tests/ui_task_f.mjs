@@ -233,7 +233,7 @@ async function verifySpecificationDocuments({ cdp, base, openPage, openStage, ch
   await waitFor(page, contains('[aria-label="需求规格"]', '发布短视频'));
   check(await page.evaluate(`document.querySelector('[aria-label="需求规格"]').innerText.includes('异常与边界场景')`),
     '需求页默认展示主流程与异常场景');
-  await click(page, '[aria-label="需求规格"] button', '下载需求规格 Markdown');
+  await click(page, '[aria-label="需求规格"] button', '下载文档');
 
   await openStage(page, '规格与计划');
   await fill(page, 'input[aria-label="第一阶段运行编号"]', runId);

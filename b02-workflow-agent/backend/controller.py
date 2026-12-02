@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import json
 import re
 import threading
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from .adapters import ROLES, ConsensusEvaluator, LocalAgentGateway, RequirementGateway
+from .adapters import ROLES, ConsensusEvaluator, LocalAgentGateway, RequirementGateway, r1_content_hash, specification_texts
+from .contract_consistency import find_issues, repair
 from .errors import AgentExecutionError, InvalidTransition, WorkflowError
+from .prd import current_prd_revision, prd_snapshot
 from .store import BlackboardStore
 
 ROUNDTABLE_ACTIONS = ("call_on", "follow_up", "demand_evidence", "debate")
@@ -288,6 +291,15 @@ class DiscussionController:
                 **refinement,
                 "r1_sha256": current["baseline"]["r1_sha256"],
             }
+            # 确定性一致性修复：机械问题（未登记错误码、状态码不一致）就地闭合，
+            # 不依赖模型再生成，避免细化→复审反复震荡。语义结论仍由四角色评审给出。
+            contract = candidate_refinement.get("contract")
+            if isinstance(contract, dict):
+                issues = find_issues(contract)
+                if issues:
+                    fixed, count = repair(contract)
+                    if count:
+                        candidate_refinement["contract"] = fixed
             previous = board.get("design_refinement")
             board["design_refinement"] = candidate_refinement
             try:
@@ -765,7 +777,9 @@ class DiscussionController:
         if not board["proposal_draft"]:
             board["proposal_draft"] = self.agents.draft_proposal(board, extra_context)
             self._record(run, "PROPOSAL_DRAFTED", {"length": len(board["proposal_draft"])})
-        board["requirements_draft"] = self.requirements.prepare_draft(board)
+        draft = board.get("requirements_draft") or {}
+        if draft.get("generation_source") != "user-edit":
+            board["requirements_draft"] = self.requirements.prepare_draft(board)
         board["signoffs"] = self.agents.review_proposal(board, extra_context)
         if {item.get("role") for item in board["signoffs"]} != set(ROLES):
             raise AgentExecutionError("Proposal 审阅未覆盖四个角色。")
@@ -834,9 +848,168 @@ class DiscussionController:
             raise AgentExecutionError("四个角色未能形成可发布共识；未决分歧不得伪装为通过。")
         draft = {**board["requirements_draft"], "signoffs": board["signoffs"]}
         board["r1"] = self.requirements.publish(draft, selected)
+        if board.get("prd_revision"):
+            board["prd_revision"] = int(board["prd_revision"]) + 1
         run["stage"] = "COMPLETED"
         run["status"] = "COMPLETED"
         self._record(run, "R1_PUBLISHED", {"version": "R1", "confirmed_by": selected})
+
+    @staticmethod
+    def _text_list(value, field_name: str) -> list[str]:
+        if value is None:
+            return []
+        if not isinstance(value, (str, list)) or (isinstance(value, list) and any(not isinstance(item, str) for item in value)):
+            raise WorkflowError(f"{field_name} 必须是文本或文本列表。")
+        return specification_texts(value)
+
+    def update_prd(self, run_id: str, payload: dict) -> dict:
+        """用户编辑生成新 PRD 版本；expected_revision 防止静默覆盖他人的修改。"""
+        with self._lock:
+            run = self.store.get(run_id)
+            board = run["blackboard"]
+            current_revision = current_prd_revision(run)
+            try:
+                expected_revision = int(payload.get("expected_revision"))
+            except (TypeError, ValueError) as error:
+                raise WorkflowError("保存 PRD 必须携带 expected_revision。") from error
+            if expected_revision != current_revision:
+                raise WorkflowError(
+                    f"PRD 已更新为 r{current_revision}，请刷新后重新合并修改。",
+                    409,
+                )
+
+            overview = payload.get("overview") or {}
+            if not isinstance(overview, dict):
+                raise WorkflowError("PRD overview 必须是对象。")
+            title = str(payload.get("title") or "").strip()
+            if len(title) < 3:
+                raise WorkflowError("项目名称或想法至少需要 3 个字符。")
+            requirements = payload.get("requirements")
+            if not isinstance(requirements, list) or not requirements:
+                raise WorkflowError("PRD 至少需要一条需求。")
+
+            previous_r1 = board.get("r1") or {}
+            previous_draft = board.get("requirements_draft") or {}
+            existing_requirements = {
+                entry["req_id"]: entry for entry in (previous_r1 or previous_draft).get("requirements", [])
+            }
+            normalized = []
+            seen_ids = set()
+            for index, item in enumerate(requirements, 1):
+                if not isinstance(item, dict):
+                    raise WorkflowError(f"第 {index} 条需求格式不正确。")
+                req_id = str(item.get("req_id") or "").strip()
+                description = str(item.get("description") or "").strip()
+                acceptance = self._text_list(item.get("acceptance"), "验收条件")
+                if not req_id or req_id in seen_ids:
+                    raise WorkflowError("需求编号不能为空或重复。")
+                if not description:
+                    raise WorkflowError(f"{req_id} 缺少需求描述。")
+                if not acceptance:
+                    raise WorkflowError(f"{req_id} 至少需要一条验收条件。")
+                seen_ids.add(req_id)
+                details = RequirementGateway.normalize_requirement_details({**existing_requirements.get(req_id, {}), **item})
+                normalized.append({
+                    "req_id": req_id,
+                    "description": description,
+                    "priority": str(item.get("priority") or "P1").strip(),
+                    "acceptance": acceptance,
+                    "constraints": self._text_list(item.get("constraints"), "需求约束"),
+                    "status": str(item.get("status") or ("CONFIRMED" if board.get("r1") else "IN_REVIEW")),
+                    **details,
+                })
+
+            if previous_r1 and self.baseline_history is not None:
+                from .phase_bridge import r1_to_design_spec
+
+                r1_to_design_spec(run, self.baseline_history)
+
+            # 首次编辑旧运行时，先补上编辑前快照，再追加新版本。
+            history = board.setdefault("prd_versions", [])
+            before = prd_snapshot(run)
+            if not any(
+                int(item.get("revision") or 0) == current_revision
+                and item.get("r1_id") == before.get("r1_id")
+                for item in history
+            ):
+                history.append(before)
+
+            edited_at = now_iso()
+            decision_id = f"D{len(board.get('decisions') or []) + 1:03d}"
+            note = str(payload.get("note") or "用户在 PRD 编辑器中保存").strip()[:500]
+            board.setdefault("decisions", []).append({
+                "decision_id": decision_id,
+                "content": note or "保存 PRD 修订",
+                "decided_by": "user:prd-editor",
+                "writeback": "blackboard.r1" if board.get("r1") else "blackboard.requirements_draft",
+                "applied_to": f"PRD-r{current_revision + 1}",
+                "time": edited_at,
+            })
+            run["idea"] = title
+            run["constraints"] = str(overview.get("constraints") or "").strip()
+            board["idea"] = title
+            board["constraints"] = run["constraints"]
+            board["problem"] = str(overview.get("problem") or "").strip()
+            board["assumptions"] = self._text_list(overview.get("assumptions"), "关键假设")
+            proposal = payload.get("proposal")
+            board["proposal_draft"] = (
+                json.dumps(proposal, ensure_ascii=False) if isinstance(proposal, dict) else str(proposal or "").strip()
+            )
+            if "open_questions" in payload:
+                board["open_questions"] = self._text_list(payload.get("open_questions"), "开放问题")
+
+            scope = dict((previous_r1 or previous_draft).get("scope") or {})
+            if "open_questions" in payload:
+                scope["open_questions"] = list(board["open_questions"])
+            decision_refs = list(previous_r1.get("decision_refs") or previous_draft.get("decision_refs") or [])
+            decision_refs.append(decision_id)
+            board["prd_revision"] = current_revision + 1
+            if previous_r1:
+                confirmed = [{**item, "status": "CONFIRMED"} for item in normalized]
+                r1_content = {
+                    "version": "R1",
+                    "requirements": confirmed,
+                    "generation_source": "user-edit",
+                    "decision_refs": decision_refs,
+                }
+                if scope:
+                    r1_content["scope"] = scope
+                r1_sha256 = r1_content_hash(r1_content)
+                board["r1"] = {
+                    **r1_content,
+                    "r1_id": f"R1-{r1_sha256[:12]}",
+                    "revision": int(previous_r1.get("revision") or 1) + 1,
+                    "parent_r1_id": previous_r1.get("r1_id"),
+                    "sha256": r1_sha256,
+                    "status": "CONFIRMED",
+                    "agent_generation_source": previous_r1.get("agent_generation_source") or previous_r1.get("generation_source"),
+                    "confirmed_by": ["user"],
+                    "agent_confirmed_by": list(previous_r1.get("agent_confirmed_by") or previous_r1.get("confirmed_by") or []),
+                    "edited_at": edited_at,
+                    "edit_note": note,
+                }
+                board["requirements_draft"] = {
+                    "version": "R-draft", "status": "CONFIRMED", "generation_source": "user-edit",
+                    "requirements": confirmed, "decision_refs": decision_refs, "scope": scope,
+                }
+            else:
+                board["requirements_draft"] = {
+                    "version": "R-draft", "status": "IN_REVIEW", "generation_source": "user-edit",
+                    "revision": current_revision + 1, "requirements": normalized,
+                    "decision_refs": decision_refs, "scope": scope,
+                }
+
+            # 内容变化后，旧设计细化与语义签核不能继续冒充当前版本证据。
+            board.pop("design_refinement", None)
+            board.pop("semantic_review", None)
+            history.append(prd_snapshot(run, note=note, edited_at=edited_at))
+            self._record(run, "PRD_USER_EDITED", {
+                "from_revision": current_revision,
+                "to_revision": current_revision + 1,
+                "decision_id": decision_id,
+                "r1_id": (board.get("r1") or {}).get("r1_id"),
+            })
+            return run
 
     def confirm_requirements(self, run_id: str, roles: list[str] | None = None) -> dict:
         with self._lock:

@@ -983,8 +983,17 @@ class LocalAgentGateway:
                         "不得把 private 可授权误判为冲突。设计阈值与实测值分字段且 planned_not_run 不填实测值时，"
                         "不得要求未实测接口返回占位数值。只指出会直接导致实现分叉或验收不可判定的具体缺口，"
                         "不得用纯命名偏好、可选增强或重复已关闭风险阻止通过。"
+                        "【严格引用纪律】判断必须严格基于 design_spec 中的 requirements、design_entries、"
+                        "contract 原文：每条 risks 必须引用具体的 op_id / 字段名 / 错误码，并复述契约中"
+                        "相关原文片段；如果你在契约里找不到你所描述的规则或冲突，就不得臆造它。"
+                        "对于契约已明确定义的口径（权限主体、状态流转、错误码映射、隔离策略、分页上限、"
+                        "变更记录等），应视为已裁决，不得因需求原文措辞差异或你自己的不同解读而判定冲突；"
+                        "只有在契约文本确实自相矛盾、缺失或不可实现时才判 PENDING_AGENT_REVIEW。"
+                        "先把契约相关段落核对一遍再下结论，禁止凭空推断契约允许了它实际没有允许的行为。"
                         "不得虚构外部事实。只输出 JSON: status(PASSED/PENDING_AGENT_REVIEW), "
                         "stance(Agree/Conditional/Disagree/Pending), reason, summary, risks。"
+                        "reason 不超过 200 字；risks 只列最关键且当前仍存在的缺口，最多 8 条，"
+                        "不得逐条复述已关闭的旧风险或把同一问题重复编号。"
                     ),
                     user={
                         "title": design_spec.get("title"),
@@ -1000,7 +1009,7 @@ class LocalAgentGateway:
                         ).get("signoffs", []),
                         "user_context": extra_context or [],
                     },
-                    context={"run_id": run_id, "node_id": "DESIGN_SEMANTIC_REVIEW", "role": role},
+                    context={"run_id": run_id, "node_id": "DESIGN_SEMANTIC_REVIEW", "role": role, "max_tokens": 8192},
                 )
                 status = str(result.get("status") or "")
                 stance = str(result.get("stance") or "")
@@ -1087,7 +1096,7 @@ class ConsensusEvaluator:
 
 
 def specification_texts(raw: object) -> list[str]:
-    values = [raw] if isinstance(raw, str) else raw if isinstance(raw, (list, tuple)) else []
+    values = raw.splitlines() if isinstance(raw, str) else raw if isinstance(raw, (list, tuple)) else []
     return list(dict.fromkeys(item.strip() for item in values if isinstance(item, str) and item.strip()))
 
 
@@ -1184,6 +1193,22 @@ class RequirementGateway:
         return list(fields.values())
 
     @staticmethod
+    def normalize_requirement_details(item: dict) -> dict:
+        details = {}
+        for key in ("title", "actor"):
+            if isinstance(item.get(key), str) and item[key].strip():
+                details[key] = item[key].strip()
+        for key in ("preconditions", "main_flow", "exception_flows"):
+            values = specification_texts(item.get(key))
+            if values:
+                details[key] = values
+        for key in ("input_fields", "output_fields"):
+            fields = RequirementGateway._normalize_business_fields(item.get(key))
+            if fields:
+                details[key] = fields
+        return details
+
+    @staticmethod
     def _normalize_requirements(raw: object) -> list[dict]:
         if not isinstance(raw, list) or not 2 <= len(raw) <= 8:
             raise AgentExecutionError("大模型返回的 requirements 必须是 2—8 项数组。")
@@ -1200,25 +1225,14 @@ class RequirementGateway:
             if req_id in seen or not description or not isinstance(acceptance, list) or not acceptance:
                 raise AgentExecutionError(f"大模型需求第 {index} 项缺少唯一编号、描述或验收条件。")
             seen.add(req_id)
-            requirement = {
+            normalized.append({
                 "req_id": req_id,
                 "description": description,
                 "priority": str(item.get("priority") or "Must").title(),
                 "acceptance": specification_texts(acceptance),
                 "constraints": specification_texts(item.get("constraints")),
-            }
-            for key in ("title", "actor"):
-                if isinstance(item.get(key), str) and item[key].strip():
-                    requirement[key] = item[key].strip()
-            for key in ("preconditions", "main_flow", "exception_flows"):
-                values = specification_texts(item.get(key))
-                if values:
-                    requirement[key] = values
-            for key in ("input_fields", "output_fields"):
-                fields = RequirementGateway._normalize_business_fields(item.get(key))
-                if fields:
-                    requirement[key] = fields
-            normalized.append(requirement)
+                **RequirementGateway.normalize_requirement_details(item),
+            })
         if any(not item["acceptance"] for item in normalized):
             raise AgentExecutionError("大模型需求包含空验收条件。")
         return normalized
