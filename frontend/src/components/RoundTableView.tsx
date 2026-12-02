@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import type { ConversationMessage, DiscussionRun, RoundtableAction, RoundtableReceipt, RoundtableRequest } from '../api/workbenchApi';
+import type { ConversationMessage, DiscussionMessageReceipt, DiscussionMessageRequest, DiscussionRun, RoundtableAction } from '../api/workbenchApi';
 import { narrativeForDiscussionStage, narrativeForDiscussionStatus } from '../constants/naturalLanguage';
 import { DISCUSSION_PHASES, SEATS, phaseIndexForStage } from '../constants/discussion';
 
@@ -9,8 +9,10 @@ interface Props {
   chatDraft: string;
   onChatDraftChange: (value: string) => void;
   messages: ConversationMessage[];
-  onSend: (runId: string, request: RoundtableRequest) => Promise<RoundtableReceipt>;
+  onSend: (runId: string, request: DiscussionMessageRequest) => Promise<DiscussionMessageReceipt>;
   onStep: () => void;
+  onContinue: () => void;
+  onRecover: () => void;
   stepping: boolean;
   stepError: string;
   onOpenRequirements: () => void;
@@ -31,7 +33,7 @@ const EXECUTION_STAGES = new Set([
 ]);
 
 export function RoundTableView({
-  discussion, designSpec, chatDraft, onChatDraftChange, messages, onSend, onStep, stepping, stepError, onOpenRequirements,
+  discussion, designSpec, chatDraft, onChatDraftChange, messages, onSend, onStep, onContinue, onRecover, stepping, stepError, onOpenRequirements,
 }: Props) {
   const [action, setAction] = useState<RoundtableAction | null>(null);
   const [target, setTarget] = useState('');
@@ -46,6 +48,15 @@ export function RoundTableView({
   const signoffs = discussion?.blackboard?.signoffs ?? [];
   const claims = discussion?.blackboard?.claims ?? [];
   const objections = discussion?.blackboard?.objections ?? [];
+  const hasOpenObjections = objections.some((item) => item.status === 'open');
+  const reviewItems = objections.filter((item) => item.status === 'open' || item.guidance).sort((left, right) => (
+    Number(right.status === 'open') - Number(left.status === 'open') || Number(right.severity === 'high') - Number(left.severity === 'high')
+  ));
+  const canReconsider = discussion?.scenario === 'normal' && discussion.status === 'STOPPED'
+    && discussion.stage === 'EVALUATE' && (discussion.round ?? 5) < 5;
+  const canRetry = discussion?.scenario === 'normal' && discussion.status === 'BLOCKED';
+  const canContinueWithGuidance = discussion?.scenario === 'normal' && discussion.status === 'READY'
+    && discussion.stage === 'EVALUATE' && hasOpenObjections;
   const active = Boolean(discussion && !FINISHED.has(discussion.status));
   const allowsReference = action === 'follow_up' || action === 'demand_evidence';
   const reference = allowsReference ? claims.find((claim) => claim.claim_id === refId) : undefined;
@@ -67,11 +78,11 @@ export function RoundTableView({
     event.preventDefault();
     if (!discussion || !canSend || sending) return;
     const content = chatDraft.trim();
-    const request: RoundtableRequest = action ? {
+    const request: DiscussionMessageRequest = action ? {
       action, text: content, target_role: target,
       ...(action === 'debate' ? { opponent_role: opponent } : {}),
       ...(reference ? { ref_id: reference.claim_id } : {}),
-    } : { action: 'follow_up', text: content };
+    } : { text: content };
     setSending(true);
     setSendError('');
     setReceipt('');
@@ -108,6 +119,14 @@ export function RoundTableView({
           >
             {stepping ? '正在推进…' : '推进一阶段'}
           </button>
+          {canContinueWithGuidance && (
+            <button type="button" className="btn primary" disabled={stepping || sending} onClick={onContinue}>让 Agent 拟方案并继续</button>
+          )}
+          {(canReconsider || canRetry) && (
+            <button type="button" className="btn primary" disabled={stepping} onClick={onRecover}>
+              {stepping ? '处理中…' : canRetry ? '重试当前阶段' : '让 Agent 拟方案并复议'}
+            </button>
+          )}
           <button type="button" className="btn" onClick={onOpenRequirements}>查看需求与方案 →</button>
         </div>
       </div>
@@ -136,6 +155,12 @@ export function RoundTableView({
       </div>
 
       {stepError && <p className="alert error" role="alert">{stepError}</p>}
+      {discussion?.status === 'BLOCKED' && discussion.failure?.message && (
+        <p className="alert blocked">当前阶段出错。{discussion.failure.message}</p>
+      )}
+      {discussion?.status === 'STOPPED' && hasOpenObjections && (
+        <p className="alert blocked">本轮讨论已用完，仍有异议待处理。{canReconsider ? '你可以请 Agent 提出方案并加审一轮。' : ''}</p>
+      )}
       <div className="roundtable">
         <section className="card">
           <div className="card-head">
@@ -200,7 +225,7 @@ export function RoundTableView({
                     {message.target_role && <div className="muted">{message.target_role}{message.opponent_role ? ` ↔ ${message.opponent_role}` : ''}{message.ref_id ? ` · ${message.ref_id}` : ''}</div>}
                     <div>{message.content}</div>
                     <span className={`badge ${message.consumed_at ? 'ready' : 'local'}`}>
-                      {message.consumed_at ? `已应用${message.applied_to ? ` · ${message.applied_to}` : ''}` : '待应用'}
+                      {message.consumed_at ? (discussion?.blackboard?.r1 && message.applied_to ? `已应用 · ${message.applied_to}` : '已应用于讨论') : '待应用'}
                     </span>
                   </div>
                 </div>
@@ -275,6 +300,39 @@ export function RoundTableView({
         </section>
 
         <aside style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {reviewItems.length > 0 && (
+            <section className="card card-pad" aria-label="异议处理">
+              <div className="card-head">
+                <div>
+                  <h3>异议处理</h3>
+                  <p>架构师拟方案，提出异议的角色负责复核。你可以补充想要的功能和使用范围。</p>
+                </div>
+              </div>
+              <div className="objection-guidance-list">
+                {reviewItems.map((item) => (
+                  <article className="objection-guidance" key={item.objection_id}>
+                    <div className="objection-guidance-heading">
+                      <strong>{item.raised_by}</strong>
+                      <span className={`badge ${item.status === 'open' ? 'local' : 'ready'}`}>
+                        {item.status === 'open' ? (item.severity === 'high' ? '高影响 · 待复核' : '待复核') : '已复核'}
+                      </span>
+                    </div>
+                    {item.guidance ? (
+                      <>
+                        <p>{item.guidance.plain_summary}</p>
+                        <dl>
+                          <dt>{item.guidance.generation_source === 'llm' ? '架构师建议' : '本地参考建议'}</dt><dd>{item.guidance.proposal}</dd>
+                          <dt>上线前要核实</dt><dd>{item.guidance.check}</dd>
+                        </dl>
+                        <details><summary>查看原异议</summary><p>{item.content}</p></details>
+                      </>
+                    ) : <p>{item.content}</p>}
+                    {item.response && <p className="muted">{item.response}</p>}
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
           <section className="card card-pad">
             <div className="card-head" style={{ marginBottom: 8 }}>
               <h3>本轮议题</h3>

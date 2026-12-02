@@ -391,6 +391,13 @@ code, .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, mono
 .roundtable-targets { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
 .roundtable-targets label { display: grid; gap: var(--space-1); }
 .roundtable-receipt { color: var(--success); }
+.objection-guidance-list { display: grid; gap: var(--space-2); max-height: 25rem; overflow-y: auto; }
+.objection-guidance { padding: var(--space-2) var(--space-3); border: 1px solid var(--line-soft); border-radius: 10px; overflow-wrap: anywhere; }
+.objection-guidance-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.objection-guidance p, .objection-guidance dl { margin: var(--space-2) 0; }
+.objection-guidance dt { font-weight: 650; }
+.objection-guidance dd { margin: 0 0 var(--space-2); color: var(--text-2); }
+.objection-guidance summary { cursor: pointer; color: var(--primary); }
 .modal-dialog {
   width: min(440px, calc(100% - 32px));
   padding: var(--space-5);
@@ -417,13 +424,22 @@ code, .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, mono
 .requirement-grid b { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
 .requirement-grid p { margin: 0; font-size: 12.5px; line-height: 1.7; color: var(--text); }
 .requirement-grid ul { margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.8; }
-.requirement-list { display: flex; flex-direction: column; gap: 8px; }
-.requirement-item { padding: 10px 12px; background: var(--surface-muted); border: 1px solid var(--line-soft); border-radius: var(--radius-sm); }
-.requirement-item strong { font-size: 12.5px; color: var(--text); }
-.requirement-item p { margin: 4px 0 0; font-size: 11.5px; color: var(--text-2); line-height: 1.6; }
 .proposal { padding: 10px 12px; border-left: 3px solid var(--primary); background: var(--primary-soft); border-radius: 4px; white-space: pre-wrap; }
-.spec-pre { max-height: 420px; overflow: auto; background: var(--surface-muted); border: 1px solid var(--line-soft); border-radius: var(--radius-sm); padding: 12px; font-size: 11px; line-height: 1.6; color: var(--text); }
 .requirement-section details summary { cursor: pointer; font-size: 12.5px; color: var(--primary); }
+
+.spec-document { min-width: 0; max-width: 1100px; overflow-wrap: anywhere; }
+.spec-document-head { align-items: flex-start; flex-wrap: wrap; gap: var(--space-2); }
+.spec-document-head h3 { font-size: 16px; }
+.spec-document-section { border-top: 1px solid var(--line-soft); }
+.spec-document-section > summary, .spec-import > summary { cursor: pointer; padding: var(--space-2) 0; color: var(--primary); font-weight: 650; }
+.spec-document-content { min-width: 0; padding: 0 var(--space-2) var(--space-2); font-size: 13px; line-height: 1.65; }
+.spec-document-content p { margin: var(--space-2) 0; }
+.spec-document-content .spec-document-section { margin: 0 var(--space-1); }
+.spec-document-block { margin: var(--space-2) 0; }
+.spec-document-block ul, .spec-document-block ol { margin: var(--space-1) 0; padding-inline-start: 1.6em; }
+.spec-document-block caption { padding: 8px 12px; color: var(--text); text-align: left; font-weight: 650; }
+.spec-document-block td { min-width: 5.5rem; }
+.specification-actions { margin-top: var(--space-2); }
 
 /* 立场卡片（agent 共识，替代六人确认） */
 .stances { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
@@ -451,10 +467,6 @@ code, .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, mono
 .spec-source-row input { flex: 1; }
 .config-grid button, .spec-source-row button { height: 34px; padding: 0 14px; border: 1px solid var(--primary); border-radius: var(--radius-sm); background: var(--primary); color: var(--on-accent); font-size: 12px; cursor: pointer; white-space: nowrap; }
 .config-grid button:disabled, .spec-source-row button:disabled { opacity: .5; cursor: not-allowed; }
-.spec-preview { margin-top: 10px; border-top: 1px solid var(--line-soft); padding-top: 8px; }
-.spec-preview summary { cursor: pointer; color: var(--primary); font-size: 12px; }
-.spec-preview pre { max-height: 260px; overflow: auto; margin: 8px 0 0; padding: 10px; background: var(--surface-muted); border: 1px solid var(--line-soft); border-radius: var(--radius-sm); font: 11px/1.5 ui-monospace, monospace; white-space: pre-wrap; word-break: break-word; }
-
 .spec-launch-bar {
   padding: 12px 16px; background: var(--surface); border: 1px solid var(--line-soft); border-radius: var(--radius);
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12.5px;

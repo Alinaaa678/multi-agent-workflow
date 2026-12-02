@@ -206,6 +206,38 @@ class TaskApiTests(unittest.TestCase):
         self.assertEqual(discussion["run_id"], phase_two["source"]["phase1_source"]["run_id"])
         self.assertRegex(phase_two["plan"]["plan_version"], r"^PLAN-[A-Za-z0-9._-]+-v[0-9]+\.[0-9]+$")
 
+    def test_specification_review_exports_markdown_for_the_same_confirmed_baseline(self):
+        controller = RequestHandler.service.controller
+        created = controller.create_run("制作短视频小程序 <需审查>", "仅使用测试视频")
+        run_path = f"/api/runs/{created['run_id']}"
+        status, draft = self.call("GET", f"{run_path}/specification-review")
+        self.assertEqual(200, status, draft)
+        self.assertIsNone(draft["design"])
+        self.assertIn("需求分析阶段", draft["requirements"]["summary"])
+        self.assertIn("&lt;需审查&gt;", draft["requirements"]["markdown"])
+        self.assertEqual(409, self.call("GET", f"{run_path}/design-spec")[0])
+
+        completed = controller.run_until_control_point(created["run_id"])
+        self.assertEqual("COMPLETED", completed["status"])
+        status, snapshot = self.call("GET", f"{run_path}/specification-review")
+        self.assertEqual(200, status, snapshot)
+        raw = self.call("GET", f"{run_path}/design-spec")[1]["design_spec"]
+        self.assertEqual(raw["baseline"], snapshot["design_baseline"])
+        r1 = completed["blackboard"]["r1"]
+        self.assertEqual(r1["sha256"], raw["baseline"]["r1_sha256"])
+        self.assertGreaterEqual(len(r1["requirements"]), 4)
+        self.assertIn("视频文件", r1["requirements"][0]["input_fields"][0]["label"])
+        self.assertTrue(r1["scope"]["open_questions"])
+        self.assertNotIn("design_spec", snapshot)
+        self.assertTrue(snapshot["requirements"]["filename"].endswith("-requirements.md"))
+        self.assertTrue(snapshot["design"]["filename"].endswith("-design.md"))
+        for part in ("主流程", "异常与边界场景", "验收条件", "仅使用测试视频", r1["r1_id"]):
+            self.assertIn(part, snapshot["requirements"]["markdown"])
+        for part in ("接口定义", "请求字段", "响应字段", "数据模型", "验收用例", "待语义确认", raw["baseline"]["sha256"]):
+            self.assertIn(part, snapshot["design"]["markdown"])
+        self.assertIn("video\\_file", snapshot["design"]["markdown"])
+        self.assertEqual(201, self.call("POST", "/api/task-runs/from-discussion", {"discussion_run_id": created["run_id"]})[0])
+
     def test_create_run_accepts_mode(self):
         status, body = self.call("POST", "/api/runs", {"idea": "模式接口演示", "mode": "minimal"})
         self.assertEqual(status, 201, body)
@@ -227,6 +259,8 @@ class TaskApiTests(unittest.TestCase):
             {"content": "请关注权限与失败路径。"},
         )
         self.assertEqual(status, 202, body)
+        self.assertEqual("user", body["message"]["kind"])
+        self.assertEqual(1, body["pending_count"])
         self.assertIsNone(body["message"]["consumed_at"])
         status, listed = self.call("GET", f"/api/runs/{run['run_id']}/messages")
         self.assertEqual(status, 200)
@@ -242,6 +276,27 @@ class TaskApiTests(unittest.TestCase):
         self.assertEqual(status, 202, body)
         self.assertEqual("roundtable", body["message"]["kind"])
         self.assertEqual("call_on", body["message"]["action"])
+
+    def test_recover_keeps_unverified_objection_open_after_a_user_constraint(self):
+        controller = RequestHandler.service.controller
+        run_id = controller.create_run("构建聊天交友平台", max_rounds=1)["run_id"]
+        controller.add_roundtable_message(run_id, "demand_evidence", "年龄校验后是否会保留身份证？")
+        for _ in range(4):
+            controller.step(run_id)
+        controller.add_message(run_id, "首期不长期保存身份证原件。")
+        stopped = controller.run_until_control_point(run_id)
+        self.assertEqual("STOPPED", stopped["status"])
+        self.assertEqual("open", stopped["blackboard"]["objections"][0]["status"])
+        status, body = self.call("POST", f"/api/runs/{run_id}/recover", {
+            "expected_event_id": stopped["events"][-1]["event_id"],
+        })
+        self.assertEqual(200, status, body)
+        self.assertEqual(run_id, body["run"]["run_id"])
+        self.assertEqual(2, body["run"]["round"])
+        objection = body["run"]["blackboard"]["objections"][0]
+        self.assertEqual("open", objection["status"])
+        self.assertIn("测试账号", objection["guidance"]["proposal"])
+        self.assertIsNone(body["run"]["blackboard"]["r1"])
 
     def test_get_unknown_plan_is_404(self):
         self.assertEqual(self.call("GET", "/api/task-plans/PLAN-missing-v1.0")[0], 404)

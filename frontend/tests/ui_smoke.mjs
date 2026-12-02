@@ -404,8 +404,9 @@ async function verifySpecPage(cdp) {
   const modelValue = await page.evaluate(`document.querySelector('input[aria-label="模型名称"]')?.value ?? ''`);
   check(modelValue.includes('deepseek'), `默认模型名称已填入（实际 ${modelValue || '空'}）`);
   check(text.includes('设计规格查看'), '设计规格查看入口渲染');
-  check(text.includes('第二阶段入口：设计规格 → PM Agent → 编排器'), '第二阶段入口渲染');
-  check(text.includes('从设计规格启动'), '从设计规格启动按钮渲染');
+  check(text.includes('导入已有规格生成计划'), '已有规格入口默认折叠');
+  await page.evaluate(`document.querySelector('.spec-import').open = true`);
+  check(await page.evaluate(`document.querySelector('.spec-import').innerText.includes('从设计规格启动')`), '展开后保留已有规格启动入口');
 
   const specInput = await page.evaluate(`Boolean(document.querySelector('input[aria-label="设计规格路径"]'))`);
   check(specInput, '设计规格路径输入框可用');

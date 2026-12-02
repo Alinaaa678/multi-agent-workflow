@@ -10,6 +10,7 @@ from .errors import AgentExecutionError, InvalidTransition, WorkflowError
 from .store import BlackboardStore
 
 ROUNDTABLE_ACTIONS = ("call_on", "follow_up", "demand_evidence", "debate")
+MAX_CRITIQUE_ROUNDS = 5
 
 
 def now_iso() -> str:
@@ -65,7 +66,7 @@ class DiscussionController:
         if scenario not in ("normal", "value_conflict", "budget_exhaustion", "agent_failure"):
             raise WorkflowError("未知演示场景。")
         max_rounds = int(max_rounds)
-        if not 1 <= max_rounds <= 5:
+        if not 1 <= max_rounds <= MAX_CRITIQUE_ROUNDS:
             raise WorkflowError("最大批判轮数必须在 1—5 之间。")
         if mode not in ("full", "simplified", "minimal"):
             raise WorkflowError("mode 必须是 full、simplified 或 minimal。")
@@ -161,7 +162,7 @@ class DiscussionController:
             result = self.agents.critique(board, run["round"], run["scenario"], extra_context)
             self._apply_critique(run, result)
             self._record_visual_change(run, "critique_applied", before, f"第 {run['round']} 轮结构化批判已写入。")
-            self._complete(run, "CRITIQUE_COMPLETED", "EVALUATE", {"new_objections": len(result.get("objections", []))})
+            self._complete(run, "CRITIQUE_COMPLETED", "EVALUATE", {"new_objections": len(board["objections"]) - len(before["objections"])})
         elif stage == "EVALUATE":
             self._evaluate_discussion(run)
         elif stage == "PROPOSAL_REVIEW":
@@ -228,7 +229,7 @@ class DiscussionController:
         answer = str(answer or "").strip()
         if answer:
             decision_id = f"D{len(board['decisions']) + 1:03d}"
-            response = self._response_to_feedback(run, answer)
+            response = self._response_to_feedback(answer)
             board["decisions"].append({
                 "decision_id": decision_id,
                 "content": answer,
@@ -517,21 +518,11 @@ class DiscussionController:
         board.setdefault("feedback_writebacks", []).append(change)
         return change
 
-    def _response_to_feedback(self, run: dict, content: str) -> str:
-        board = run["blackboard"]
-        conflicts = [
-            item for item in board.get("objections", [])
-            if item.get("status") == "open" and item.get("severity") == "high"
-        ]
-        if conflicts:
-            refs = "、".join(item["objection_id"] for item in conflicts[:3])
-            return (
-                f"已收到冲突意见“{content}”。不会静默覆盖原异议；已在 {refs} 上记录回应，"
-                "相关取舍写入 decisions，并在下一轮批判中复核。"
-            )
+    @staticmethod
+    def _response_to_feedback(content: str) -> str:
         return (
             f"已收到用户意见“{content}”。该意见已写入阶段边界上下文，"
-            "并将在独立发散、批判或 Proposal 草案中作为约束使用。"
+            "相关异议仍由 Agent 根据方案与验证条件复核。"
         )
 
     def _consume_user_messages(self, run: dict) -> None:
@@ -542,6 +533,7 @@ class DiscussionController:
             return
         board = run["blackboard"]
         context = list(board.get("user_context") or [])
+        board["user_context"] = context
         consumed = []
         applied_target = self._artifact_target(run)
         for message in pending:
@@ -551,7 +543,7 @@ class DiscussionController:
                 if not content:
                     continue
                 decision_id = f"D{len(board['decisions']) + 1:03d}"
-                response = self._response_to_feedback(run, content)
+                response = self._response_to_feedback(content)
                 writeback = self._writeback_feedback(run, content, decision_id)
                 board["decisions"].append({
                     "decision_id": decision_id,
@@ -564,18 +556,11 @@ class DiscussionController:
                     "source_message_id": message["message_id"],
                 })
                 context.append(content)
-                for objection in board["objections"]:
-                    if objection["status"] == "open" and objection["severity"] == "high":
-                        objection["status"] = "responded"
-                        objection["response"] = response
-                        objection["resolution_ref"] = decision_id
-                        objection["applied_to"] = applied_target
             elif kind == "roundtable":
                 self._apply_roundtable_message(run, message)
                 context.append(str(message.get("content") or ""))
             self.conversation.mark_consumed(message["message_id"], applied_target)
             consumed.append(message["message_id"])
-        board["user_context"] = context
         self._record(run, "MESSAGES_CONSUMED", {
             "message_ids": consumed,
             "applied_to": applied_target,
@@ -646,6 +631,11 @@ class DiscussionController:
     def _apply_critique(self, run: dict, result: dict) -> None:
         board = run["blackboard"]
         claims = {item["claim_id"] for item in board["claims"]}
+
+        def objection_key(item: dict) -> tuple:
+            return (item["raised_by"], item["target_id"], item["category"], item["severity"], "".join(item["content"].split()))
+
+        seen = {objection_key(item) for item in board["objections"] if item["status"] in ("open", "responded")}
         for objection in result.get("objections", []):
             if not all(objection.get(field) for field in ("raised_by", "target_id", "category", "content", "severity", "evidence", "status")):
                 raise AgentExecutionError("批判结果缺少异议对象、理由、证据或状态。")
@@ -653,15 +643,20 @@ class DiscussionController:
                 raise AgentExecutionError("异议指向了不存在的观点。")
             if objection["severity"] not in ("low", "medium", "high") or objection["category"] not in ("fact", "value", "tradeoff"):
                 raise AgentExecutionError("异议分类或严重级别不合法。")
+            key = objection_key(objection)
+            if key in seen:
+                continue
+            seen.add(key)
             board["objections"].append({
                 **objection, "objection_id": f"O{len(board['objections']) + 1:03d}",
                 "round": run["round"], "response": None, "resolution_ref": None,
             })
+        reasons = result.get("resolution_reasons", {})
         for objection_id in result.get("resolved_ids", []):
             target = next((item for item in board["objections"] if item["objection_id"] == objection_id), None)
             if target:
                 target["status"] = "resolved"
-                target["response"] = "已补充适用范围、验证方式与责任边界。"
+                target["response"] = reasons.get(objection_id) or "本地规则已完成本轮演示复核。"
         board["stances"] = result.get("stances", [])
         if {item.get("role") for item in board["stances"]} != set(ROLES):
             raise AgentExecutionError("本轮立场记录未覆盖四个角色。")
@@ -672,7 +667,12 @@ class DiscussionController:
         run["latest_consensus"] = verdict
         self._record_scorecard(run, "DISCUSSION", verdict)
         self._record(run, "CONSENSUS_EVALUATED", verdict)
-        if verdict["needs_human"]:
+        if run["scenario"] == "normal" and verdict["open_count"]:
+            self._prepare_objection_guidance(run)
+        if verdict["needs_human"] and run["scenario"] == "value_conflict" and all(
+            item.get("generation_source") == "local-offline-fallback" and item["category"] == "value"
+            for item in board["objections"] if item["status"] == "open"
+        ):
             self._auto_debate(run)
         elif verdict["open_count"] > 0 and run["round"] < run["max_rounds"]:
             run["round"] += 1
@@ -684,6 +684,32 @@ class DiscussionController:
             self._record(run, "BUDGET_STOPPED", {"reason": "达到最大轮数仍有开放异议；停止不等于达成共识。", "open_count": verdict["open_count"]})
         else:
             self._complete(run, "DISCUSSION_CONVERGED", "PROPOSAL_REVIEW", {"reason": verdict["reason"]})
+
+    def _prepare_objection_guidance(self, run: dict, *, refresh: bool = False) -> None:
+        board = run["blackboard"]
+        objections = [
+            item for item in board["objections"]
+            if item["status"] == "open" and (refresh or not item.get("guidance"))
+        ]
+        if not objections:
+            return
+        objections.sort(key=lambda item: item["severity"] != "high")
+        critic_replies = [
+            reply["reply"] for event in reversed(run["events"])
+            if event["type"].startswith("ROUNDTABLE_")
+            for reply in event["payload"].get("responses", [])
+            if reply.get("role") == "质疑者" and reply.get("reply")
+        ][:3]
+        for start in range(0, len(objections), 8):
+            batch = objections[start:start + 8]
+            suggestions = self.agents.suggest_objection_responses(board, batch, critic_replies)
+            for item in batch:
+                item["guidance"] = suggestions[item["objection_id"]]
+        self._record(run, "OBJECTION_GUIDANCE_PREPARED", {
+            "suggestions": [
+                {"objection_id": item["objection_id"], **item["guidance"]} for item in objections
+            ],
+        })
 
     def _auto_debate(self, run: dict) -> None:
         """高影响分歧由非提出者角色辩论并显式记录取舍，不等待人工裁决。"""
@@ -739,6 +765,7 @@ class DiscussionController:
         if not board["proposal_draft"]:
             board["proposal_draft"] = self.agents.draft_proposal(board, extra_context)
             self._record(run, "PROPOSAL_DRAFTED", {"length": len(board["proposal_draft"])})
+        board["requirements_draft"] = self.requirements.prepare_draft(board)
         board["signoffs"] = self.agents.review_proposal(board, extra_context)
         if {item.get("role") for item in board["signoffs"]} != set(ROLES):
             raise AgentExecutionError("Proposal 审阅未覆盖四个角色。")
@@ -755,7 +782,6 @@ class DiscussionController:
                     "revision_attempts": run["revision_attempts"],
                 })
                 return
-            board["requirements_draft"] = self.requirements.prepare_draft(board)
             board["proposal_draft"] = self.agents.draft_proposal(board, extra_context)
             self._record(run, "PROPOSAL_AUTO_REVISION", {
                 "attempt": run["revision_attempts"],
@@ -773,7 +799,6 @@ class DiscussionController:
             run["status"] = "STOPPED"
             self._record(run, "REVIEW_STOPPED", {"reason": "Proposal 未通过且修订预算已用尽。"})
         else:
-            board["requirements_draft"] = self.requirements.prepare_draft(board)
             self._consensus_confirm(run)
 
     def resolve_human_decision(self, run_id: str, decision: str) -> dict:
@@ -843,6 +868,29 @@ class DiscussionController:
             run["status"] = "READY"
             self._record(run, "RUN_RESUMED", {"checkpoint": run["stage"]})
             return run
+
+    def recover(self, run_id: str, expected_event_id: str) -> dict:
+        with self._lock:
+            run = self.store.get(run_id)
+            if expected_event_id != run["events"][-1]["event_id"]:
+                raise InvalidTransition("讨论状态已更新，请重新查看后再试。", 409)
+            if run["scenario"] != "normal" or run["blackboard"].get("r1"):
+                raise InvalidTransition("当前讨论不能恢复。", 409)
+            if run["status"] == "BLOCKED":
+                run["status"] = "READY"
+                failure = run["failure"]
+                run["failure"] = None
+                self._record(run, "DISCUSSION_STAGE_RETRIED", {"previous_failure": failure})
+                return self.step(run_id)
+            if run["status"] != "STOPPED" or run["stage"] != "EVALUATE" or run["round"] >= MAX_CRITIQUE_ROUNDS:
+                raise InvalidTransition("当前阶段没有可用的复议轮次。", 409)
+            self._prepare_objection_guidance(run, refresh=True)
+            run["round"] += 1
+            run["max_rounds"] = max(run["max_rounds"], run["round"])
+            run["status"] = "READY"
+            run["stage"] = "CRITIQUE"
+            self._record(run, "DISCUSSION_RECONSIDERED", {"round": run["round"], "max_rounds": run["max_rounds"]})
+            return self.run_until_control_point(run_id)
 
     def replay(self, run_id: str) -> dict:
         run = self.store.get(run_id)

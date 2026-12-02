@@ -30,6 +30,32 @@ export interface R1Result {
   [key: string]: unknown;
 }
 
+export type SpecificationBlock =
+  | { kind: 'paragraph'; text: string }
+  | { kind: 'list'; title: string; items: string[]; ordered: boolean }
+  | { kind: 'table'; title: string; columns: string[]; rows: string[][] };
+
+export interface SpecificationSection {
+  title: string;
+  blocks: SpecificationBlock[];
+  sections: SpecificationSection[];
+}
+
+export interface SpecificationDocument {
+  title: string;
+  summary: string;
+  filename: string;
+  sections: SpecificationSection[];
+  markdown: string;
+}
+
+export interface SpecificationReview {
+  run_id: string;
+  requirements: SpecificationDocument;
+  design: SpecificationDocument | null;
+  design_baseline: Record<string, unknown> | null;
+}
+
 export interface DiscussionClaim {
   claim_id: string;
   role: string;
@@ -49,6 +75,12 @@ export interface DiscussionObjection {
   severity?: string;
   status?: string;
   response?: string;
+  guidance?: {
+    plain_summary: string;
+    proposal: string;
+    check: string;
+    generation_source: string;
+  };
 }
 
 export interface DiscussionSignoff {
@@ -136,6 +168,7 @@ export interface DiscussionRun {
   } | null;
   failure?: { message?: string; stage?: string } | null;
   events?: {
+    event_id?: string;
     type?: string;
     time?: string;
     stage?: string;
@@ -221,13 +254,6 @@ export interface ConversationMessage {
   applied_to?: string | null;
 }
 
-export interface SendMessageResult {
-  queued?: boolean;
-  message_id?: string;
-  pending_count: number;
-  message?: ConversationMessage;
-}
-
 export type RoundtableAction = 'call_on' | 'follow_up' | 'demand_evidence' | 'debate';
 
 export interface RoundtableRequest {
@@ -238,7 +264,9 @@ export interface RoundtableRequest {
   ref_id?: string;
 }
 
-export interface RoundtableReceipt {
+export type DiscussionMessageRequest = RoundtableRequest | { action?: undefined; text: string };
+
+export interface DiscussionMessageReceipt {
   queued: true;
   message_id: string;
   pending_count: number;
@@ -321,6 +349,10 @@ export function getDesignSpec(
   return fetchJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/design-spec`, signal);
 }
 
+export function getSpecificationReview(baseUrl: string, runId: string, signal?: AbortSignal): Promise<SpecificationReview> {
+  return fetchJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/specification-review`, signal);
+}
+
 /** 推进讨论到下一个控制点（阶段边界 / 诚实停止）。 */
 export function advanceDiscussion(baseUrl: string, runId: string): Promise<{ run: DiscussionRun }> {
   return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/until-control-point`, {});
@@ -328,6 +360,10 @@ export function advanceDiscussion(baseUrl: string, runId: string): Promise<{ run
 
 export function stepDiscussion(baseUrl: string, runId: string): Promise<{ run: DiscussionRun }> {
   return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/step`, {});
+}
+
+export function recoverDiscussion(baseUrl: string, runId: string, eventId: string): Promise<{ run: DiscussionRun }> {
+  return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/recover`, { expected_event_id: eventId });
 }
 
 /**
@@ -355,13 +391,13 @@ export function listMessages(
 }
 
 /** 非阻塞插话：202 仅表示已接收，阶段边界消费后由 consumed_at/applied_to 标记。 */
-export function sendMessage(baseUrl: string, runId: string, content: string): Promise<SendMessageResult> {
+export function sendMessage(baseUrl: string, runId: string, content: string): Promise<DiscussionMessageReceipt> {
   return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/messages`, { content });
 }
 
 export function sendRoundtableAction(
   baseUrl: string, runId: string, request: RoundtableRequest,
-): Promise<RoundtableReceipt> {
+): Promise<DiscussionMessageReceipt> {
   return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/roundtable`, { ...request, role: 'user' });
 }
 

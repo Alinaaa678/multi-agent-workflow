@@ -16,6 +16,7 @@ from workflow_runtime.canonical import canonical_hash
 
 from .errors import AgentExecutionError, WorkflowError
 from .llm import OpenAICompatibleClient
+from .requirement_templates import local_requirements
 
 ROLES = ("产品经理", "用户研究员", "技术架构师", "质疑者")
 
@@ -173,11 +174,13 @@ class LocalAgentGateway:
             result = self._complete(
                 system=(
                     f"你是{role}，请回应圆桌请求。如有另一角色的回应，具体说明你的赞同或反对依据。"
+                    "先用日常语言说清担忧和下一步。技术设计由负责的 Agent 拟定；只向用户询问必须由其决定的产品偏好。"
                     "使用需求与已有观点，缺少证据时明确指出。只返回 JSON 对象，字段 reply 是简洁的中文回应。"
                 ),
                 user={
                     "idea": blackboard.get("idea"),
                     "constraints": blackboard.get("constraints"),
+                    "user_context": blackboard.get("user_context", []),
                     "action": action,
                     "request": content,
                     "referenced_claim": claim,
@@ -207,42 +210,90 @@ class LocalAgentGateway:
             "generation_source": "local-offline-fallback",
         }
 
+    def suggest_objection_responses(
+        self, blackboard: dict, objections: list[dict], critic_replies: list[str],
+    ) -> dict[str, dict]:
+        """拟定可复核的候选方案，异议状态由后续评审决定。"""
+        suggestions = {}
+        if self.llm_client.enabled():
+            try:
+                result = self._complete(
+                    system=(
+                        "你是技术架构师，为用户看不懂或无法回答的异议拟方案。只输出 JSON 对象 {suggestions: [...]}，"
+                        "每项含 objection_id、plain_summary、proposal、check。按输入原样引用编号。"
+                        "plain_summary 用一句白话解释为什么要处理此事；proposal 给一个可试的具体做法，说明影响与边界；"
+                        "check 写清上线前由团队核实什么、如何核实。优先遵守最新用户约束。"
+                        "没有证据或适用规则待确认时，优先提供隔离的演示方案，明确哪些能力暂缓开放。"
+                        "不可替用户改变硬约束、要求用户自行设计、虚构测试证据或给出合规结论。每个字段最多 140 字。"
+                    ),
+                    user={
+                        "idea": blackboard.get("idea"),
+                        "constraints": blackboard.get("constraints"),
+                        "user_context": blackboard.get("user_context", []),
+                        "objections": objections,
+                        "critic_replies": critic_replies,
+                    },
+                    context={"run_id": blackboard["run_id"], "node_id": "OBJECTION_GUIDANCE", "role": "技术架构师", "max_tokens": 3000},
+                )
+            except AgentExecutionError:
+                # 指引不可用时保留未验证状态，下一轮仍可读取异议与本地验证建议。
+                result = {}
+            raw = result.get("suggestions")
+            expected = {item["objection_id"] for item in objections}
+            if isinstance(raw, list):
+                for item in raw:
+                    if not isinstance(item, dict):
+                        continue
+                    objection_id = str(item.get("objection_id"))
+                    fields = {key: item.get(key) for key in ("plain_summary", "proposal", "check")}
+                    if objection_id in expected and all(isinstance(value, str) and value.strip() for value in fields.values()):
+                        suggestions[objection_id] = {
+                            **{key: value.strip() for key, value in fields.items()}, "generation_source": "llm",
+                        }
+        for item in objections:
+            objection_id = item["objection_id"]
+            if objection_id not in suggestions:
+                suggestions[objection_id] = self._local_objection_guidance(item)
+        return suggestions
+
+    @staticmethod
+    def _local_objection_guidance(objection: dict) -> dict:
+        content = objection["content"]
+        if "年龄" in content or "未成年" in content:
+            summary = "需要确认怎样判断用户是否达到年龄要求，以及怎样留下可追溯的记录。"
+            proposal = "先用测试账号模拟通过、未通过和查询失败，演示时无需上传身份证。正式方案可评估只接收核验结果或回执。"
+            check = "团队上线前核对适用的实名要求、回执是否足以举证，以及记录保留多久、谁能查看。"
+        elif any(term in content for term in ("实名", "身份核验", "身份证")):
+            summary = "需要确认平台在哪些环节核对身份，以及会保留哪些记录。"
+            proposal = "先用测试账号模拟身份核验和失败路径，待核实的实名功能留在演示范围外。"
+            check = "团队上线前核实适用要求、保留字段、查询权限和删除时机。"
+        elif objection["category"] == "fact":
+            summary = "团队需要用可复查的证据核对这个判断。"
+            proposal = "先把这个判断当成待验证假设，用最小测试或样例数据走一遍受影响的流程。"
+            check = "团队记录测试步骤和观察结果；证据齐全后再判断是否采用。"
+        else:
+            summary = "团队需要决定首期做哪些事，以及范围缩小后是否仍能达到目标。"
+            proposal = "先验证不依赖这项取舍的核心流程，把本项涉及的能力暂留在候选范围。"
+            check = "团队列出受影响的功能与失败情况，通过可观察的验收条件复核范围。"
+        return {"plain_summary": summary, "proposal": proposal, "check": check, "generation_source": "local-offline-fallback"}
+
     def critique(self, blackboard: dict, round_number: int, scenario: str, extra_context: list[str] | None = None) -> dict:
         if self.llm_client.enabled():
             valid_ids = {item["claim_id"] for item in blackboard.get("claims", [])}
             existing_objections = {
-                item["objection_id"] for item in blackboard.get("objections", [])
+                item["objection_id"]: item for item in blackboard.get("objections", [])
                 if item.get("status") in ("open", "responded")
             }
 
-            def one_role(role: str) -> dict:
-                result = self._complete(
-                    system=(
-                        f"你是{role}，现在执行第 {round_number} 轮结构化批判。只能代表本角色，"
-                        "请阅读当前观点、已有异议和用户补充；不要虚构外部证据。"
-                        "只输出 JSON: objections, resolved_ids, stance。"
-                        "objections 最多 2 项，每项含 target_id/category/content/severity/evidence/status；"
-                        "content 不超过 120 字，evidence 不超过 100 字，不得重复已有异议。"
-                        "category 只能 fact/value/tradeoff，severity 只能 low/medium/high，status 为 open。"
-                        "resolved_ids 只列本轮已有充分回应且可以关闭的已有 objection_id；"
-                        "stance 含 stance/reason，stance 只能 Agree/Conditional/Disagree/Pending，reason 不超过 120 字。"
-                    ),
-                    user={
-                        "claims": blackboard.get("claims", []),
-                        "objections": blackboard.get("objections", []),
-                        "round": round_number,
-                        "scenario": scenario,
-                        "user_context": extra_context or [],
-                    },
-                    context={
-                        "run_id": str(blackboard.get("run_id") or ""),
-                        "node_id": "CRITIQUE", "role": role, "max_tokens": 3000,
-                    },
-                )
+            def normalize(role: str, result: dict) -> dict:
                 raw_objections = result.get("objections")
                 resolved_ids = result.get("resolved_ids")
+                reasons = result.get("resolution_reasons", {})
                 stance = result.get("stance")
-                if not isinstance(raw_objections, list) or not isinstance(resolved_ids, list) or not isinstance(stance, dict):
+                if (
+                    not isinstance(raw_objections, list) or not isinstance(resolved_ids, list)
+                    or not isinstance(reasons, dict) or not isinstance(stance, dict)
+                ):
                     raise AgentExecutionError(f"{role} 的批判结果结构不完整。")
                 objections = []
                 for item in raw_objections:
@@ -268,9 +319,16 @@ class LocalAgentGateway:
                     ):
                         raise AgentExecutionError(f"{role} 返回了无效异议。")
                     objections.append(normalized)
-                resolved = [str(item) for item in resolved_ids]
-                if any(item not in existing_objections for item in resolved):
-                    raise AgentExecutionError(f"{role} 试图关闭不存在的异议。")
+                resolutions = {}
+                for objection_id in map(str, resolved_ids):
+                    item = existing_objections.get(objection_id, {})
+                    reason = reasons.get(objection_id)
+                    if (
+                        item.get("raised_by") == role
+                        and (item.get("guidance") or {}).get("generation_source") == "llm"
+                        and isinstance(reason, str) and reason.strip()
+                    ):
+                        resolutions[objection_id] = f"{role}复核：{reason.strip()}"
                 normalized_stance = {
                     "role": role,
                     "stance": str(stance.get("stance") or ""),
@@ -279,22 +337,65 @@ class LocalAgentGateway:
                 }
                 if normalized_stance["stance"] not in ("Agree", "Conditional", "Disagree", "Pending") or not normalized_stance["reason"]:
                     raise AgentExecutionError(f"{role} 的批判立场或理由无效。")
-                return {"objections": objections, "resolved_ids": resolved, "stance": normalized_stance}
+                return {"objections": objections, "resolutions": resolutions, "stance": normalized_stance}
+
+            def one_role(role: str) -> dict:
+                system = (
+                    f"你是{role}，现在执行第 {round_number} 轮结构化批判。只能代表本角色。"
+                    "优先复核自己尚未关闭的异议与技术架构师的 guidance。先判断是否回应了真正的阻断问题；"
+                    "已有具体做法和可执行的验证条件可以解决设计问题，待测试不等于已经验证。"
+                    "缺少外部事实、合规依据或圆桌索取的证据时保持开放；证据已提供时在复核理由中写明来源。"
+                    "不得把猜测、转述或其他角色的异议判为已关闭。"
+                    "只新增会导致实现分叉或验收无法判定的问题。可选增强不新增；旧问题未解决就保留原编号，不重复提出。"
+                    "只输出 JSON: objections, resolved_ids, resolution_reasons, stance。"
+                    "objections 最多 2 项，每项含 target_id/category/content/severity/evidence/status；"
+                    "content 不超过 120 字，evidence 不超过 100 字。category 为 fact/value/tradeoff，"
+                    "severity 为 low/medium/high，status 为 open。"
+                    "resolved_ids 为数组，每项是本角色可关闭的 objection_id；resolution_reasons 为编号到具体复核理由的对象。"
+                    "stance 含 stance/reason，stance 只能 Agree/Conditional/Disagree/Pending，reason 不超过 120 字。"
+                    "没有新增异议或可关闭项时，对应字段用空数组、空对象。"
+                )
+                user = {
+                    "claims": blackboard.get("claims", []),
+                    "objections": blackboard.get("objections", []),
+                    "round": round_number,
+                    "scenario": scenario,
+                    "user_context": extra_context or [],
+                }
+                context = {
+                    "run_id": str(blackboard.get("run_id") or ""),
+                    "node_id": "CRITIQUE", "role": role, "max_tokens": 3000,
+                }
+                result = self._complete(system=system, user=user, context=context)
+                try:
+                    return normalize(role, result)
+                except AgentExecutionError as error:
+                    retry = self._complete(
+                        system=system,
+                        user={**user, "schema_error": str(error), "previous_result": result},
+                        context=context,
+                    )
+                    return normalize(role, retry)
 
             results = self._parallel_roles(one_role)
+            resolutions = {key: value for result in results for key, value in result["resolutions"].items()}
             return {
                 "objections": [item for result in results for item in result["objections"]],
-                "resolved_ids": list(dict.fromkeys(
-                    item for result in results for item in result["resolved_ids"]
-                )),
+                "resolved_ids": list(resolutions),
+                "resolution_reasons": resolutions,
                 "stances": [result["stance"] for result in results],
             }
         objections = blackboard["objections"]
         stances = []
         new_objections = []
         if round_number > 1 and scenario == "normal":
-            resolved_ids = [item["objection_id"] for item in objections if item["status"] in ("open", "responded")]
-            stances = [{"role": role, "stance": "Agree", "reason": "上一轮异议已回应，当前无新增阻断理由。"} for role in ROLES]
+            unresolved = [item for item in objections if item["status"] in ("open", "responded")]
+            resolved_ids = [item["objection_id"] for item in unresolved if item.get("generation_source") == "local-offline-fallback"]
+            if len(resolved_ids) < len(unresolved):
+                stance, reason = "Conditional", "仍有需要真实证据或角色复核的异议。"
+            else:
+                stance, reason = "Agree", "本地演示异议已复核。"
+            stances = [{"role": role, "stance": stance, "reason": reason} for role in ROLES]
             return {"objections": [], "resolved_ids": resolved_ids, "stances": stances}
         else:
             claims = blackboard["claims"]
@@ -336,6 +437,7 @@ class LocalAgentGateway:
                 system=(
                     "你是 Proposal 起草 Agent。基于观点、异议、用户补充起草方案。"
                     "只输出 JSON: proposal。内容必须包含背景、目标、MVP、风险与验证计划。"
+                    "把已复核方案的 guidance.check 写入验证计划；保持待核实条件与原型范围，不能把设计评审写成已实测或已获准上线。"
                 ),
                 user={
                     "idea": blackboard.get("idea", ""),
@@ -375,6 +477,7 @@ class LocalAgentGateway:
                     system=(
                         f"你是{role}，现在独立审阅 Proposal。只能代表本角色给出立场，"
                         "必须阅读方案、未决异议和决定，不能替其他角色签名。"
+                        "同时审查需求草案的参与者、正常与异常流程、约束及可观察的验收条件，确认首期范围可验证。"
                         "只输出 JSON: stance, reason；stance 只能 Agree/Conditional/Disagree/Pending。"
                     ),
                     user={
@@ -844,9 +947,9 @@ class LocalAgentGateway:
             nonfunctional = contract.get("nonfunctional")
             if not isinstance(nonfunctional, list):
                 raise AgentExecutionError("设计契约细化的 nonfunctional 必须是数组。")
-            merged["nonfunctional"] = list(dict.fromkeys(
-                [*merged["nonfunctional"], *(str(item) for item in nonfunctional)]
-            ))
+            for item in nonfunctional:
+                if isinstance(item, (dict, str)) and item not in merged["nonfunctional"]:
+                    merged["nonfunctional"].append(item)
             summaries.append(str(result.get("summary") or "完成本批契约细化。").strip())
         self._reconcile_duplicate_entities(design_spec, merged, previous)
         return {
@@ -983,6 +1086,23 @@ class ConsensusEvaluator:
         return result
 
 
+def specification_texts(raw: object) -> list[str]:
+    values = [raw] if isinstance(raw, str) else raw if isinstance(raw, (list, tuple)) else []
+    return list(dict.fromkeys(item.strip() for item in values if isinstance(item, str) and item.strip()))
+
+
+def r1_content_hash(r1: dict) -> str:
+    content = {
+        "version": str(r1.get("version") or "R1"),
+        "requirements": list(r1.get("requirements") or []),
+        "generation_source": str(r1.get("generation_source") or "unknown"),
+        "decision_refs": list(r1.get("decision_refs") or []),
+    }
+    if r1.get("scope"):
+        content["scope"] = r1["scope"]
+    return canonical_hash(content)
+
+
 class RequirementGateway:
     """B01 boundary with an optional structured LLM and a local fallback.
 
@@ -1002,10 +1122,16 @@ class RequirementGateway:
 
     def _prepare_with_llm(self, blackboard: dict) -> dict:
         system = (
-            "你是软件工程需求分析 Agent。请把用户想法转换成可执行的 MVP 需求。"
-            "只输出 JSON 对象，字段为 requirements 和 open_questions。"
-            "requirements 必须是 2 到 8 项，每项包含 req_id、description、priority、"
-            "acceptance 和 constraints。acceptance 必须是可观察的验收条件。"
+            "你是软件工程需求分析 Agent。把讨论转换成可供逐条审查与测试的 MVP 需求。"
+            "只输出 JSON 对象，字段为 requirements、scope、open_questions。"
+            "scope 包含 goals、target_users、out_of_scope、nonfunctional，均为字符串数组。"
+            "requirements 为 2 到 8 项，按可独立验收的业务结果拆分；每项含唯一 req_id、简短 title、"
+            "完整 description、priority(Must/Should/May)、actor，以及以下字符串数组："
+            "preconditions、main_flow、exception_flows、acceptance、constraints。主流程写参与者动作和系统结果，"
+            "异常流程写触发条件与预期处理，验收覆盖可观察的成功结果与关键失败、越权或边界。"
+            "可附 input_fields 和 output_fields 描述已知业务输入和输出，每项含 name(英文标识)、label、type、required，"
+            "只有讨论已确定的取值限制才写入 bounds。不得为了填表而编造字段、权限、数值、集成或实测证据。"
+            "保留用户最新约束和原型范围，把缺失信息写入 open_questions；已知但待验证的上线条件放入相关需求约束。"
         )
         user = {
             "idea": blackboard.get("idea", ""),
@@ -1014,6 +1140,8 @@ class RequirementGateway:
             "proposal": blackboard.get("proposal_draft", ""),
             "claims": blackboard.get("claims", []),
             "objections": blackboard.get("objections", []),
+            "decisions": blackboard.get("decisions", []),
+            "user_context": blackboard.get("user_context", []),
             "open_questions": blackboard.get("open_questions", []),
         }
         result = self.llm_client.complete_json(
@@ -1023,42 +1151,37 @@ class RequirementGateway:
                 "run_id": str(blackboard.get("run_id") or "unknown"),
                 "node_id": str(blackboard.get("stage") or "PROPOSAL_REVIEW"),
                 "role": "产品经理",
+                "max_tokens": 6500,
             },
         )
         requirements = self._normalize_requirements(result.get("requirements"))
-        return self._draft(requirements, blackboard, source="llm")
+        raw_scope = result.get("scope")
+        scope = dict(raw_scope) if isinstance(raw_scope, dict) else {}
+        scope["open_questions"] = specification_texts(result.get("open_questions"))
+        return self._draft(requirements, blackboard, source="llm", scope=scope)
 
     def _prepare_locally(self, blackboard: dict) -> dict:
         idea = str(blackboard.get("idea") or "通用软件系统")
-        normalized = idea.lower()
-        if any(token in normalized for token in ("微信", "聊天", "社交", "即时消息", "通讯")):
-            requirements = [
-                {"req_id": "REQ-01", "description": "用户可以安全注册、登录并管理个人资料。", "priority": "Must", "acceptance": ["注册和登录成功后生成会话", "错误凭据不会建立会话"]},
-                {"req_id": "REQ-02", "description": "用户可以搜索、添加和管理联系人关系。", "priority": "Must", "acceptance": ["联系人搜索结果可分页", "重复添加不会产生重复关系"]},
-                {"req_id": "REQ-03", "description": "联系人之间可以发送、接收并查看消息。", "priority": "Must", "acceptance": ["消息发送后可在会话中查询", "消息失败时返回可识别错误"]},
-                {"req_id": "REQ-04", "description": "系统需要提供消息隐私、举报和内容安全边界。", "priority": "Should", "acceptance": ["未授权用户不能读取他人会话", "举报记录可追溯"]},
-            ]
-        elif any(token in normalized for token in ("失物", "招领", "物品", "认领")):
-            requirements = [
-                {"req_id": "REQ-01", "description": "用户可以发布带图片、位置和时间的物品信息。", "priority": "Must", "acceptance": ["缺失必要字段时拒绝发布", "发布记录可查询"]},
-                {"req_id": "REQ-02", "description": "用户可以按关键词和状态搜索公开物品信息。", "priority": "Must", "acceptance": ["搜索结果支持分页", "已关闭记录不会出现在默认结果"]},
-                {"req_id": "REQ-03", "description": "用户可以提交、审核和处理认领申请。", "priority": "Must", "acceptance": ["本人不能认领本人发布的物品", "申请状态变化可追踪"]},
-                {"req_id": "REQ-04", "description": "系统需要保护联系方式和操作权限。", "priority": "Must", "acceptance": ["未授权用户不能查看私密字段", "越权操作返回明确错误"]},
-                {"req_id": "REQ-05", "description": "认领完成后系统应通知相关用户并关闭物品状态。", "priority": "Should", "acceptance": ["认领结果会通知发布者和申请者", "完成后的物品不会再次进入待认领列表"]},
-            ]
-        elif any(token in normalized for token in ("预约", "设备", "借用", "实验室", "会议室")):
-            requirements = [
-                {"req_id": "REQ-01", "description": "管理员可以维护可预约资源及其可用状态。", "priority": "Must", "acceptance": ["资源编号唯一", "停用资源不能被预约"]},
-                {"req_id": "REQ-02", "description": "用户可以查询时间段并提交资源预约。", "priority": "Must", "acceptance": ["冲突时间段不能重复预约", "预约状态可查询"]},
-                {"req_id": "REQ-03", "description": "管理员可以审核、批准或拒绝预约申请。", "priority": "Must", "acceptance": ["审批结果记录操作人和时间", "拒绝时返回原因"]},
-            ]
-        else:
-            requirements = [
-                {"req_id": "REQ-01", "description": f"用户可以进入 {idea} 的核心业务流程。", "priority": "Must", "acceptance": ["核心流程可以从入口开始并到达完成状态"]},
-                {"req_id": "REQ-02", "description": "系统可以保存核心业务数据并支持查询。", "priority": "Must", "acceptance": ["数据保存后可按主要字段查询", "无效数据不会写入"]},
-                {"req_id": "REQ-03", "description": "系统为关键操作提供权限和失败处理。", "priority": "Must", "acceptance": ["未授权操作被拒绝", "失败响应包含可识别错误"]},
-            ]
-        return self._draft(requirements, blackboard, source="local-heuristic")
+        requirements, scope = local_requirements(idea)
+        return self._draft(requirements, blackboard, source="local-heuristic", scope=scope)
+
+    @staticmethod
+    def _normalize_business_fields(raw: object) -> list[dict]:
+        fields = {}
+        for item in raw if isinstance(raw, list) else []:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name") or "").strip()
+            kind = item.get("type")
+            if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name) or kind not in ("string", "integer", "number", "boolean", "array", "object"):
+                continue
+            field = {"name": name, "label": str(item.get("label") or name).strip(), "type": kind}
+            if isinstance(item.get("required"), bool):
+                field["required"] = item["required"]
+            if isinstance(item.get("bounds"), dict) and item["bounds"]:
+                field["bounds"] = item["bounds"]
+            fields.setdefault(name, field)
+        return list(fields.values())
 
     @staticmethod
     def _normalize_requirements(raw: object) -> list[dict]:
@@ -1077,23 +1200,43 @@ class RequirementGateway:
             if req_id in seen or not description or not isinstance(acceptance, list) or not acceptance:
                 raise AgentExecutionError(f"大模型需求第 {index} 项缺少唯一编号、描述或验收条件。")
             seen.add(req_id)
-            normalized.append({
+            requirement = {
                 "req_id": req_id,
                 "description": description,
                 "priority": str(item.get("priority") or "Must").title(),
-                "acceptance": [str(value).strip() for value in acceptance if str(value).strip()],
-                "constraints": [str(value).strip() for value in (item.get("constraints") or []) if str(value).strip()],
-            })
+                "acceptance": specification_texts(acceptance),
+                "constraints": specification_texts(item.get("constraints")),
+            }
+            for key in ("title", "actor"):
+                if isinstance(item.get(key), str) and item[key].strip():
+                    requirement[key] = item[key].strip()
+            for key in ("preconditions", "main_flow", "exception_flows"):
+                values = specification_texts(item.get(key))
+                if values:
+                    requirement[key] = values
+            for key in ("input_fields", "output_fields"):
+                fields = RequirementGateway._normalize_business_fields(item.get(key))
+                if fields:
+                    requirement[key] = fields
+            normalized.append(requirement)
         if any(not item["acceptance"] for item in normalized):
             raise AgentExecutionError("大模型需求包含空验收条件。")
         return normalized
 
     @staticmethod
-    def _draft(requirements: list[dict], blackboard: dict, *, source: str) -> dict:
+    def _draft(requirements: list[dict], blackboard: dict, *, source: str, scope: dict) -> dict:
+        normalized_scope = {
+            key: specification_texts(scope.get(key)) for key in ("goals", "target_users", "out_of_scope", "nonfunctional")
+        }
+        normalized_scope["open_questions"] = specification_texts([
+            *specification_texts(blackboard.get("open_questions")),
+            *specification_texts(scope.get("open_questions")),
+        ])
         return {
             "version": "R-draft", "status": "IN_REVIEW", "generation_source": source,
             "requirements": [{**item, "status": "IN_REVIEW"} for item in requirements],
-            "open_questions": list(blackboard["open_questions"]),
+            "scope": normalized_scope,
+            "open_questions": normalized_scope["open_questions"],
             "decision_refs": [item["decision_id"] for item in blackboard["decisions"]],
         }
 
@@ -1117,21 +1260,21 @@ class RequirementGateway:
         decision_refs = [str(item) for item in (draft.get("decision_refs") or [])]
         # R1 也是内容寻址基线，而不只是一个叫 "R1" 的需求列表。
         # 角色签名放在哈希外：同一需求内容不会因 signoff 列表顺序变化而漂移。
-        r1_sha256 = canonical_hash({
+        r1 = {
             "version": "R1",
             "requirements": confirmed,
             "generation_source": generation_source,
             "decision_refs": decision_refs,
-        })
+        }
+        if draft.get("scope"):
+            r1["scope"] = draft["scope"]
+        r1_sha256 = r1_content_hash(r1)
         return {
-            "version": "R1",
+            **r1,
             "r1_id": f"R1-{r1_sha256[:12]}",
             "revision": 1,
             "parent_r1_id": None,
             "sha256": r1_sha256,
             "status": "CONFIRMED",
-            "requirements": confirmed,
-            "generation_source": generation_source,
-            "decision_refs": decision_refs,
             "confirmed_by": list(roles),
         }

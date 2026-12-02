@@ -47,19 +47,24 @@ function mockDiscussion() {
     const item = discussions.get(pathname.split('/')[3]);
     if (!item) return fetchReal(input, options);
     const { run, messages } = item;
-    if (pathname.endsWith('/messages')) return Response.json({ messages: [...messages].reverse() });
-    if (pathname.endsWith('/roundtable')) {
-      const { text, action, target_role, opponent_role, ref_id } = JSON.parse(options.body);
+    if (pathname.endsWith('/messages') && method === 'GET') return Response.json({ messages: [...messages].reverse() });
+    if (pathname.endsWith('/messages') || pathname.endsWith('/roundtable')) {
+      const { text, content, action, target_role, opponent_role, ref_id } = JSON.parse(options.body);
       const id = `MSG-${run.run_id}-${messages.length + 1}`;
-      const message = { run_id: run.run_id, message_id: id, role: 'user', content: text, action, target_role, opponent_role, ref_id };
+      const message = {
+        run_id: run.run_id, message_id: id, role: 'user', kind: action ? 'roundtable' : 'user',
+        content: content ?? text, action, target_role, opponent_role, ref_id,
+      };
       messages.push(message);
       return Response.json({ queued: true, message_id: id, pending_count: messages.filter((item) => !item.consumed_at).length, message }, { status: 202 });
     }
     if (pathname.endsWith('/step')) {
       item.messages = messages.map((message) => {
         if (message.consumed_at) return message;
-        run.events.push({ payload: { message_id: message.message_id, responses: [message.target_role ?? '质疑者', message.opponent_role]
-          .filter(Boolean).map((role) => ({ role, reply: '圆桌测试回应' })) } });
+        if (message.kind === 'roundtable') {
+          run.events.push({ payload: { message_id: message.message_id, responses: [message.target_role ?? '质疑者', message.opponent_role]
+            .filter(Boolean).map((role) => ({ role, reply: '圆桌测试回应' })) } });
+        }
         return { ...message, consumed_at: '2026-12-01T00:00:00Z', applied_to: 'BL-F' };
       });
       run.blackboard.claims = [{ claim_id: 'C001', role: '产品经理', content: '圆桌测试观点' }];
@@ -69,11 +74,11 @@ function mockDiscussion() {
   };
 }
 
-function rejectFirstRoundtable() {
+function rejectFirstMessage() {
   const fetchReal = window.fetch;
   let reject = true;
   window.fetch = (input, options) => {
-    if (reject && new URL(input, location.href).pathname.endsWith('/roundtable')) {
+    if (reject && options?.method === 'POST' && new URL(input, location.href).pathname.endsWith('/messages')) {
       reject = false;
       return Promise.resolve(Response.json({ error: '圆桌测试：暂时无法发送' }, { status: 422 }));
     }
@@ -81,12 +86,12 @@ function rejectFirstRoundtable() {
   };
 }
 
-function delayRoundtableReceipt() {
+function delayMessageReceipt() {
   const fetchReal = window.fetch;
   window.fetch = async (input, options) => {
     const response = await fetchReal(input, options);
-    if (new URL(input, location.href).pathname.endsWith('/roundtable')
-      && JSON.parse(options.body).text === '上一场讨论的迟到回执') {
+    if (options?.method === 'POST' && new URL(input, location.href).pathname.endsWith('/messages')
+      && JSON.parse(options.body).content === '上一场讨论的迟到回执') {
       await new Promise((resolve) => { window.releaseRoundtableReceipt = resolve; });
     }
     return response;
@@ -96,7 +101,7 @@ function delayRoundtableReceipt() {
 async function verifyRoundtable({ cdp, base, openPage, openStage, check, integration }) {
   console.log('\n[F-1 圆桌]');
   const scripts = integration ? [] : [mockDiscussion];
-  scripts.push(rejectFirstRoundtable, delayRoundtableReceipt);
+  scripts.push(rejectFirstMessage, delayMessageReceipt);
   const page = await openPage(cdp, base, scripts.map((fn) => `(${fn})();`).join('\n'));
   await click(page, '.source-switch button', '真实接口');
   await openStage(page, '项目总览');
@@ -114,6 +119,9 @@ async function verifyRoundtable({ cdp, base, openPage, openStage, check, integra
 
   await click(page, '.page-head-actions button', '推进一阶段');
   await waitFor(page, contains('.chat-log', '已应用'));
+  const plainPostEntries = await evaluate(page, () => [...document.querySelectorAll('.chat-log > div')]
+    .find((item) => item.textContent.includes('插话测试：请纳入隐私限制'))?.querySelectorAll(':scope > .chat-msg').length ?? 0);
+  check(plainPostEntries === 1, '普通插话作为用户约束消费，不自动向质疑者提问');
   if (integration) {
     await click(page, '.page-head-actions button', '推进一阶段');
     await waitFor(page, `Boolean(document.querySelectorAll('.chat-log .chat-msg').length > 3)`);
@@ -156,6 +164,88 @@ async function verifyRoundtable({ cdp, base, openPage, openStage, check, integra
   await page.evaluate('window.releaseRoundtableReceipt()');
   await sleep(200);
   check(await page.evaluate(`document.querySelector('${input}').value === '第二场讨论的新草稿'`), '上一场讨论的迟到回执保留当前草稿');
+}
+
+async function verifyObjectionGuidance({ cdp, base, openPage, openStage, check }) {
+  console.log('\n[异议处理与复议]');
+  async function post(path, body) {
+    const response = await fetch(base + path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${path} 返回 ${response.status}`);
+    return response.json();
+  }
+
+  const { run: { run_id: runId } } = await post('/api/runs', { idea: '交友平台年龄核验回归测试', max_rounds: 1 });
+  const runPath = `/api/runs/${runId}`;
+  await post(`${runPath}/roundtable`, { action: 'demand_evidence', text: '年龄校验是否会长期保存身份证原件？', target_role: '质疑者' });
+  await post(`${runPath}/until-control-point`, {});
+
+  const page = await openPage(cdp, base);
+  await click(page, '.source-switch button', '真实接口');
+  await openStage(page, '历史项目');
+  const row = `[...document.querySelectorAll('tbody tr')].find(el => el.textContent.includes(${JSON.stringify(runId)}))`;
+  await waitFor(page, `Boolean(${row})`);
+  await page.evaluate(`${row}.querySelector('button').click()`);
+  await waitFor(page, contains('.objection-guidance-list', '演示时无需上传身份证'));
+  check(await page.evaluate(contains('.objection-guidance-list', '上线前要核实')), '显示通俗解释、可试方案和待核实条件');
+  await click(page, '.page-head-actions button', '让 Agent 拟方案并复议');
+  await waitFor(page, `${contains('.metrics', '2 / 2')} && ${contains('.page-head-actions .badge', '已停止')}`);
+  const { run } = await (await fetch(base + runPath)).json();
+  check(run.status === 'STOPPED' && !run.blackboard.r1 && run.blackboard.objections[0]?.status === 'open',
+    '无需填写技术答案即可复议，缺证据仍保持开放');
+}
+
+async function verifySpecificationDocuments({ cdp, base, openPage, openStage, check }) {
+  console.log('\n[需求与设计规格审查]');
+  const post = async (path, payload) => {
+    const response = await fetch(base + path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    });
+    if (!response.ok) throw new Error(`${path} 返回 ${response.status}`);
+    return response.json();
+  };
+  const { run: { run_id: runId } } = await post('/api/runs', { idea: '制作短视频小程序规格审查测试' });
+  await post(`/api/runs/${runId}/until-control-point`, {});
+  const snapshot = await (await fetch(`${base}/api/runs/${runId}/specification-review`)).json();
+  const script = `
+    window.specificationDownloads = [];
+    const files = new Map();
+    const createObjectURL = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (blob) => {
+      const url = createObjectURL(blob);
+      files.set(url, blob);
+      return url;
+    };
+    document.addEventListener('click', (event) => {
+      const anchor = event.target;
+      if (!(anchor instanceof HTMLAnchorElement) || !anchor.download || !files.has(anchor.href)) return;
+      event.preventDefault();
+      const blob = files.get(anchor.href);
+      blob.text().then((text) => window.specificationDownloads.push({ filename: anchor.download, type: blob.type, text }));
+    });
+  `;
+  const page = await openPage(cdp, base, script);
+  await click(page, '.source-switch button', '真实接口');
+  await openStage(page, '需求与方案');
+  await waitFor(page, `Boolean(document.querySelector('#discussion-select option[value="${runId}"]'))`);
+  await fill(page, '#discussion-select', runId);
+  await waitFor(page, contains('[aria-label="需求规格"]', '发布短视频'));
+  check(await page.evaluate(`document.querySelector('[aria-label="需求规格"]').innerText.includes('异常与边界场景')`),
+    '需求页默认展示主流程与异常场景');
+  await click(page, '[aria-label="需求规格"] button', '下载需求规格 Markdown');
+
+  await openStage(page, '规格与计划');
+  await fill(page, 'input[aria-label="第一阶段运行编号"]', runId);
+  await click(page, '.spec-source-row button', '查看规格');
+  await waitFor(page, contains('[aria-label="设计规格"]', '接口定义'));
+  check(await page.evaluate('document.querySelector("[aria-label=设计规格] table") && !document.querySelector("[aria-label=设计规格] pre")'),
+    '设计页以表格审查规格，无原始 JSON 预览');
+  await click(page, '[aria-label="设计规格"] button', '下载设计规格 Markdown');
+  const files = await waitFor(page, 'window.specificationDownloads.length === 2 && window.specificationDownloads');
+  check([snapshot.requirements, snapshot.design].every((doc) => files.some((file) => (
+    file.filename === doc.filename && file.type.startsWith('text/markdown') && file.text === doc.markdown
+  ))), '两份下载均为 Markdown，内容匹配所审查的版本');
 }
 
 function mockPlan() {
@@ -297,5 +387,9 @@ async function verifyPlan({ cdp, base, openPage, openStage, dragPointer, check, 
 
 export async function verifyTaskF(options) {
   await verifyRoundtable(options);
+  if (options.integration) {
+    await verifyObjectionGuidance(options);
+    await verifySpecificationDocuments(options);
+  }
   await verifyPlan(options);
 }

@@ -1,23 +1,19 @@
 /**
  * 需求与方案页（任务文档阶段一终点）
  *
- * 展示讨论产生的内容：需求分析、PRD（需求草案/R1）、
- * 候选方案（观点/异议/Proposal）与 agent 角色的共识表态。
- * 所有内容读取 /api/runs 与 /api/runs/{id}/design-spec；
- * 尚未产生的内容明确标注"未产生"，不伪造。全程无人工审批门。
+ * 展示规格审查文档、候选方案和讨论证据。
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
-  getDesignSpec,
   getDiscussionRun,
+  getSpecificationReview,
   getVisualization,
   listDiscussionRuns,
   refineDesignContract,
   reviewDesignSemantics,
   type DiscussionRun,
-  type DiscussionSignoff,
-  type RequirementItem,
+  type SpecificationReview,
   type VisualizationData,
 } from '../api/workbenchApi';
 import {
@@ -25,6 +21,7 @@ import {
   narrativeForDiscussionStatus,
 } from '../constants/naturalLanguage';
 import type { DataSource } from '../types/task';
+import { SpecificationDocumentView } from './SpecificationDocumentView';
 
 interface Props {
   apiBase: string;
@@ -32,45 +29,6 @@ interface Props {
   selectedRunId: string;
   onSelectRun: (runId: string) => void;
   onCreateTaskRun: (runId: string) => void;
-}
-
-interface DesignReview {
-  structural_status?: string;
-  semantic_status?: string;
-  checks?: { check_id: string; status: string; detail: string }[];
-  failed_checks?: string[];
-  assumptions?: { field: string; source: string; detail: string }[];
-  summary?: string;
-  semantic_review?: {
-    summary?: string;
-    review_source?: string;
-    reviewed_at?: string;
-    reviewed_sha256?: string;
-    signoffs?: DiscussionSignoff[];
-    risks?: string[];
-  };
-}
-
-function asText(value: string | string[] | undefined): string {
-  if (Array.isArray(value)) return value.join('；');
-  return value ?? '';
-}
-
-function requirementList(items: RequirementItem[] | undefined, emptyHint: string) {
-  if (!items || items.length === 0) return <p className="empty-state">{emptyHint}</p>;
-  return (
-    <div className="requirement-list">
-      {items.map((item) => (
-        <div className="requirement-item" key={item.req_id}>
-          <strong>{item.req_id} · {item.description}</strong>
-          <p>验收：{asText(item.acceptance)}</p>
-          {(item.priority || item.status) && (
-            <p className="muted">优先级：{item.priority ?? '—'} · 状态：{item.status ?? '—'}</p>
-          )}
-        </div>
-      ))}
-    </div>
-  );
 }
 
 export function RequirementsView({
@@ -82,12 +40,14 @@ export function RequirementsView({
 }: Props) {
   const isReal = source === 'real';
   const [runs, setRuns] = useState<DiscussionRun[]>([]);
-  const [detail, setDetail] = useState<DiscussionRun | null>(null);
-  const [designSpec, setDesignSpec] = useState<Record<string, unknown> | null>(null);
+  const [loadedRun, setLoadedRun] = useState<DiscussionRun | null>(null);
+  const [loadedReview, setLoadedReview] = useState<SpecificationReview | null>(null);
   const [visualization, setVisualization] = useState<VisualizationData | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const [error, setError] = useState('');
-  const loading = isReal && Boolean(selectedRunId) && detail?.run_id !== selectedRunId && !error;
+  const detail = loadedRun?.run_id === selectedRunId ? loadedRun : null;
+  const specification = loadedReview?.run_id === selectedRunId ? loadedReview : null;
+  const loading = isReal && Boolean(selectedRunId) && !detail && !error;
 
   useEffect(() => {
     if (!isReal) return undefined;
@@ -110,20 +70,20 @@ export function RequirementsView({
     const controller = new AbortController();
     void Promise.all([
       getDiscussionRun(apiBase, selectedRunId, controller.signal),
-      getDesignSpec(apiBase, selectedRunId, controller.signal).catch(() => null),
+      getSpecificationReview(apiBase, selectedRunId, controller.signal),
       getVisualization(apiBase, selectedRunId, controller.signal),
     ])
       .then(([detailData, specData, visualData]) => {
         if (controller.signal.aborted) return;
-        setDetail(detailData.run);
-        setDesignSpec(specData?.design_spec ?? null);
+        setLoadedRun(detailData.run);
+        setLoadedReview(specData);
         setVisualization(visualData);
         setError('');
       })
       .catch((caught: unknown) => {
         if (!controller.signal.aborted) {
           setError(caught instanceof Error ? caught.message : String(caught));
-          setDetail(null);
+          setLoadedRun(null);
         }
       });
     return () => controller.abort();
@@ -131,51 +91,22 @@ export function RequirementsView({
 
   const board = detail?.blackboard;
   const r1 = board?.r1 ?? null;
-  const contract = (designSpec?.contract ?? {}) as Record<string, unknown>;
-  const designReview = (designSpec?.design_review ?? null) as DesignReview | null;
-  const contractCount = (key: string) => {
-    const value = contract[key];
-    if (Array.isArray(value)) return `${value.length} 项`;
-    if (value && typeof value === 'object') return `${Object.keys(value).length} 项`;
-    return '待补全';
-  };
-  const draftRequirements = useMemo(
-    () => board?.requirements_draft?.requirements ?? [],
-    [board],
-  );
-
-  const handleSemanticReview = async () => {
+  const handleDesignReview = async (refine: boolean) => {
     if (!selectedRunId || !r1) return;
     setReviewing(true);
     setError('');
     try {
-      const result = await reviewDesignSemantics(apiBase, selectedRunId);
-      setDesignSpec(result.design_spec);
+      if (refine) await refineDesignContract(apiBase, selectedRunId);
+      await reviewDesignSemantics(apiBase, selectedRunId);
     } catch (caught: unknown) {
       setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
-      setReviewing(false);
-    }
-  };
-
-  const handleRefineDesign = async () => {
-    if (!selectedRunId || !r1) return;
-    setReviewing(true);
-    setError('');
-    try {
-      await refineDesignContract(apiBase, selectedRunId);
-      const reviewed = await reviewDesignSemantics(apiBase, selectedRunId);
-      setDesignSpec(reviewed.design_spec);
-    } catch (caught: unknown) {
-      setError(caught instanceof Error ? caught.message : String(caught));
-      // 细化成功但复审失败时仍展示已登记的新基线，不把新结果留在旧视图。
       try {
-        const latest = await getDesignSpec(apiBase, selectedRunId);
-        setDesignSpec(latest.design_spec);
-      } catch {
-        // 保留原始错误，避免二次读取错误覆盖细化失败原因。
+        const latest = await getSpecificationReview(apiBase, selectedRunId);
+        setLoadedReview((current) => current?.run_id === latest.run_id ? latest : current);
+      } catch (caught) {
+        setError((current) => current || (caught instanceof Error ? caught.message : String(caught)));
       }
-    } finally {
       setReviewing(false);
     }
   };
@@ -202,17 +133,15 @@ export function RequirementsView({
     <div className="stage-panel">
       <div className="stage-panel-head">
         <h2>需求与方案</h2>
-        <p>读取讨论运行：需求分析与 PRD、候选方案与异议、agent 共识表态与设计规格。</p>
+        <p>审查需求与设计规格，查看讨论决定和 Agent 签核。</p>
       </div>
-
-      <div className="source-note real">真实数据：内容来自 /api/runs 与 /api/runs/{'{id}'}/design-spec。</div>
 
       <div className="requirement-select-bar">
         <label htmlFor="discussion-select">讨论运行</label>
         <select
           id="discussion-select"
           value={selectedRunId}
-          onChange={(event) => onSelectRun(event.target.value)}
+          onChange={(event) => { setError(''); onSelectRun(event.target.value); }}
         >
           <option value="">请选择讨论运行</option>
           {runs.map((run) => (
@@ -233,7 +162,7 @@ export function RequirementsView({
         )}
       </div>
 
-      {error && <div className="alert error" role="alert">读取失败：{error}</div>}
+      {error && <div className="alert error" role="alert">{error}</div>}
       {loading && <div className="stage-card">正在读取讨论运行…</div>}
 
       {detail && !loading && (
@@ -245,31 +174,20 @@ export function RequirementsView({
             <div className="metric"><strong>{board?.claims?.length ?? 0}</strong><span>独立观点</span></div>
           </div>
 
-          <section className="requirement-section">
-            <h3>项目想法与需求分析</h3>
-            <div className="requirement-grid">
-              <div><b>项目想法</b><p>{detail.idea}</p></div>
-              <div><b>约束与目标</b><p>{detail.constraints || '未填写'}</p></div>
-              <div><b>问题定义</b><p>{board?.problem || '尚未产生（讨论还在进行中）'}</p></div>
-              <div>
-                <b>关键假设</b>
-                {board?.assumptions?.length
-                  ? <ul>{board.assumptions.map((item, index) => <li key={index}>{item}</li>)}</ul>
-                  : <p>尚未产生</p>}
+          {specification && <SpecificationDocumentView key={specification.requirements.filename} doc={specification.requirements} kind="需求规格" />}
+          {specification?.design ? (
+            <>
+              <SpecificationDocumentView key={specification.design.filename} doc={specification.design} kind="设计规格" />
+              <div className="btn-row">
+                <button type="button" className="btn" onClick={() => void handleDesignReview(true)} disabled={reviewing}>
+                  {reviewing ? '正在处理设计规格…' : '细化契约并复审'}
+                </button>
+                <button type="button" className="btn" onClick={() => void handleDesignReview(false)} disabled={reviewing}>
+                  重新执行语义评审
+                </button>
               </div>
-            </div>
-          </section>
-
-          <section className="requirement-section">
-            <h3>PRD · 需求草案 {r1 ? '（R1 已发布）' : '（R1 未发布）'}</h3>
-            {requirementList(r1?.requirements ?? draftRequirements, '讨论尚未产出需求条目；agent 共识确认后才会发布 R1。')}
-            {r1?.r1_id && (
-              <p className="source-note real" title={r1.sha256 ?? ''}>
-                R1 基线：{r1.r1_id} · r{r1.revision ?? 1} · 内容哈希 {r1.sha256?.slice(0, 12) ?? '未记录'}
-                {r1.parent_r1_id ? ` · 父版本 ${r1.parent_r1_id}` : ' · 首版'}
-              </p>
-            )}
-          </section>
+            </>
+          ) : <p className="empty-state">R1 确认后可查看设计规格。</p>}
 
           <section className="requirement-section">
             <h3>候选方案与异议</h3>
@@ -418,87 +336,6 @@ export function RequirementsView({
             )}
           </section>
 
-          <section className="requirement-section">
-            <h3>设计规格</h3>
-            {designSpec ? (
-              <>
-                <div className="requirement-grid" aria-label="设计规格六块摘要">
-                  <div><b>接口操作</b><p>{contractCount('operations')}</p></div>
-                  <div><b>错误码</b><p>{contractCount('errors')}</p></div>
-                  <div><b>字段边界</b><p>{contractCount('field_bounds')}</p></div>
-                  <div><b>响应结构</b><p>{contractCount('response_envelope')}</p></div>
-                  <div><b>数据模型</b><p>{contractCount('data_model')}</p></div>
-                  <div><b>非功能约束</b><p>{contractCount('nonfunctional')}</p></div>
-                </div>
-                {designReview && (
-                  <div className="stage-card" aria-label="设计规格结构审查">
-                    <div className="card-head">
-                      <div>
-                        <h3>机器结构审查与 agent 语义评审</h3>
-                        <p>{designReview.summary}</p>
-                      </div>
-                      <span className={`badge ${designReview.structural_status === 'PASSED' ? 'ready' : 'real offline'}`}>
-                        {designReview.structural_status === 'PASSED' ? '结构通过' : '结构未通过'}
-                      </span>
-                    </div>
-                    <p className={`source-note ${designReview.semantic_status === 'PASSED' ? 'real' : 'sim'}`}>
-                      语义评审：{designReview.semantic_status === 'PASSED'
-                        ? '四角色语义评审通过'
-                        : '待 agent 评审或评审未通过；结构通过不代表业务设计合理'}
-                    </p>
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                      <button type="button" onClick={() => void handleRefineDesign()} disabled={reviewing || !r1}>
-                        {reviewing ? '正在处理设计规格…' : '细化契约并复审'}
-                      </button>
-                      <button type="button" onClick={() => void handleSemanticReview()} disabled={reviewing || !r1}>
-                        {reviewing ? '正在处理设计规格…' : '仅重新执行语义评审'}
-                      </button>
-                    </div>
-                    <ul className="plain-list">
-                      {designReview.checks?.map((item) => (
-                        <li key={item.check_id}>
-                          <strong>{item.status === 'PASS' ? '✓' : '✗'} {item.check_id}</strong> · {item.detail}
-                        </li>
-                      ))}
-                    </ul>
-                    {!!designReview.assumptions?.length && (
-                      <details>
-                        <summary>查看 {designReview.assumptions.length} 项默认边界假设</summary>
-                        <ul className="plain-list">
-                          {designReview.assumptions.map((item) => (
-                            <li key={item.field}><strong>{item.field}</strong>：{item.detail}</li>
-                          ))}
-                        </ul>
-                      </details>
-                    )}
-                    {designReview.semantic_review && (
-                      <details open={designReview.semantic_status === 'PASSED'}>
-                        <summary>语义评审证据 · {designReview.semantic_review.review_source || '来源未记录'}</summary>
-                        <p>{designReview.semantic_review.summary || '未提供评审摘要'}</p>
-                        <ul className="plain-list">
-                          {designReview.semantic_review.signoffs?.map((item) => (
-                            <li key={item.role}><strong>{item.role} · {item.stance}</strong>：{item.reason || '未给出理由'}</li>
-                          ))}
-                          {designReview.semantic_review.risks?.map((item, index) => (
-                            <li key={index}>风险：{item}</li>
-                          ))}
-                        </ul>
-                        {designReview.semantic_review.reviewed_sha256 && (
-                          <p className="muted">被评审内容哈希：{designReview.semantic_review.reviewed_sha256}</p>
-                        )}
-                      </details>
-                    )}
-                  </div>
-                )}
-                <details>
-                  <summary>展开原始 JSON（{Object.keys(designSpec).length} 个顶层字段）</summary>
-                  <pre className="spec-pre">{JSON.stringify(designSpec, null, 2)}</pre>
-                </details>
-              </>
-            ) : (
-              <p className="empty-state">该讨论尚无 R1，设计规格未生成。</p>
-            )}
-          </section>
         </>
       )}
     </div>

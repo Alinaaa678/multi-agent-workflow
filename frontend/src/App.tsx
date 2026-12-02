@@ -8,6 +8,7 @@ import { PlanConflictDialog } from './components/PlanConflictDialog';
 import { ProjectOverview, type CurrentProject } from './components/ProjectOverview';
 import { RequirementsView } from './components/RequirementsView';
 import { RoundTableView } from './components/RoundTableView';
+import { SpecificationDocumentView } from './components/SpecificationDocumentView';
 import { StageNav } from './components/StageNav';
 import { STAGE_TITLES, type StageKey } from './constants/stages';
 import { TaskDetailPanel } from './components/TaskDetailPanel';
@@ -34,12 +35,16 @@ import {
   createDiscussionRun,
   getDesignSpec,
   getDiscussionRun,
+  getSpecificationReview,
   listMessages,
+  recoverDiscussion,
+  sendMessage,
   sendRoundtableAction,
   stepDiscussion,
   type ConversationMessage,
+  type DiscussionMessageRequest,
   type DiscussionRun,
-  type RoundtableRequest,
+  type SpecificationReview,
 } from './api/workbenchApi';
 import { useTaskRun } from './hooks/useTaskRun';
 import { useObservation } from './hooks/useObservation';
@@ -150,7 +155,12 @@ function App() {
   // 设计规格查看
   const [sourceRunId, setSourceRunId] = useState('');
   const [designSpec, setDesignSpec] = useState<Record<string, unknown> | null>(null);
+  const [loadedSpecification, setLoadedSpecification] = useState<SpecificationReview | null>(null);
   const [specLoading, setSpecLoading] = useState(false);
+  const specification = loadedSpecification?.run_id === sourceRunId.trim() ? loadedSpecification : null;
+  const designSource = designSpec?.phase1_source as { run_id?: string } | undefined;
+  const baselineForReview = specification?.design_baseline ? { baseline: specification.design_baseline }
+    : designSource?.run_id === sourceRunId.trim() ? designSpec : null;
 
   // 模型 API 配置
   const [llmConfig, setLlmConfig] = useState<LlmConfigStatus | null>(null);
@@ -267,6 +277,15 @@ function App() {
       .catch(() => { if (!cancelled) setDesignSpec(null); });
     return () => { cancelled = true; };
   }, [apiBase, discussionRunId, hasR1]);
+
+  useEffect(() => {
+    if (stage !== 'spec' || !hasR1 || discussion?.run_id !== sourceRunId.trim()) return undefined;
+    const controller = new AbortController();
+    void getSpecificationReview(apiBase, discussion.run_id, controller.signal)
+      .then((review) => { if (!controller.signal.aborted) setLoadedSpecification(review); })
+      .catch(() => { /* “查看规格”可在需要时重试并显示错误。 */ });
+    return () => controller.abort();
+  }, [apiBase, discussion?.run_id, hasR1, sourceRunId, stage]);
 
   const stats = useMemo(() => {
     const done = tasks.filter((task) => task.status === 'SUCCEEDED').length;
@@ -433,7 +452,13 @@ function App() {
     setChatDraft(null);
     setWorkbenchError('');
     setDiscussionRunId(runId);
+    setSourceRunId(runId);
     setStage('roundtable');
+  }, []);
+
+  const handleSelectSpecificationRun = useCallback((runId: string) => {
+    setDiscussionRunId(runId);
+    setSourceRunId(runId);
   }, []);
 
   /** 项目主理人提交想法：真实写入 B02 讨论服务。 */
@@ -449,18 +474,21 @@ function App() {
     setDiscussionRunId(created.run.run_id);
     setSourceRunId(created.run.run_id);
     setDesignSpec(null);
+    setLoadedSpecification(null);
     setWorkbenchError('');
     setStage('roundtable');
   }, [apiBase]);
 
-  const handleAdvanceDiscussion = useCallback(async (singleStep = false) => {
+  const handleAdvanceDiscussion = useCallback(async (command: 'advance' | 'step' | 'recover' = 'advance') => {
     if (!discussion) return;
+    const { run_id: runId } = discussion;
     setDiscussionBusy(true);
     setWorkbenchError('');
     try {
-      const advance = singleStep ? stepDiscussion : advanceDiscussion;
-      const advanced = await advance(apiBase, discussion.run_id);
-      setDiscussion(advanced.run);
+      const advanced = command === 'recover'
+        ? await recoverDiscussion(apiBase, runId, discussion.events?.at(-1)?.event_id ?? '')
+        : await (command === 'step' ? stepDiscussion : advanceDiscussion)(apiBase, runId);
+      setDiscussion((current) => current?.run_id === runId ? advanced.run : current);
       await refreshMessages();
     } catch (caught) {
       setWorkbenchError(caught instanceof Error ? caught.message : String(caught));
@@ -469,8 +497,10 @@ function App() {
     }
   }, [apiBase, discussion, refreshMessages]);
 
-  async function handleRoundtableSend(runId: string, request: RoundtableRequest) {
-    const result = await sendRoundtableAction(apiBase, runId, request);
+  async function handleRoundtableSend(runId: string, request: DiscussionMessageRequest) {
+    const result = request.action
+      ? await sendRoundtableAction(apiBase, runId, request)
+      : await sendMessage(apiBase, runId, request.text);
     setChatDraft((current) => current?.runId === runId && current.text.trim() === request.text ? null : current);
     const receipt = result.message;
     setMessages((current) => current.some((message) => message.message_id === receipt.message_id)
@@ -517,12 +547,13 @@ function App() {
   }, [apiBase, discussion?.run_id, discussionRunId]);
 
   const handleLoadDesignSpec = useCallback(async () => {
-    if (!sourceRunId.trim()) return;
+    const runId = sourceRunId.trim();
+    if (!runId) return;
     setSpecLoading(true);
     setWorkbenchError('');
     try {
-      const spec = await getDesignSpec(apiBase, sourceRunId.trim());
-      setDesignSpec(spec.design_spec);
+      const review = await getSpecificationReview(apiBase, runId);
+      setLoadedSpecification(review);
     } catch (caught) {
       setWorkbenchError(caught instanceof Error ? caught.message : String(caught));
     } finally {
@@ -854,7 +885,9 @@ function App() {
                 onChatDraftChange={(text) => setChatDraft({ runId: discussionRunId, text })}
                 messages={messages.filter((message) => message.run_id === discussionRunId)}
                 onSend={handleRoundtableSend}
-                onStep={() => void handleAdvanceDiscussion(true)}
+                onStep={() => void handleAdvanceDiscussion('step')}
+                onContinue={() => void handleAdvanceDiscussion()}
+                onRecover={() => void handleAdvanceDiscussion('recover')}
                 stepping={discussionBusy}
                 stepError={workbenchError}
                 onOpenRequirements={() => setStage('requirements')}
@@ -869,7 +902,7 @@ function App() {
                 apiBase={apiBase}
                 source={source}
                 selectedRunId={discussionRunId}
-                onSelectRun={setDiscussionRunId}
+                onSelectRun={handleSelectSpecificationRun}
                 onCreateTaskRun={(runId) => void handleBridgeDiscussion(runId)}
               />
             </div>
@@ -880,10 +913,7 @@ function App() {
               <div className="page-head">
                 <div className="page-head-text">
                   <h2>规格与计划</h2>
-                  <p>
-                    阶段一只交付一个对象：带哈希与父链的设计规格基线。它经 PM Agent 生成任务计划；
-                    版本链展示当前运行绑定的规格 / 契约 / 计划 / 快照。
-                  </p>
+                  <p>审查设计规格，或从已确认的需求基线生成任务计划。</p>
                 </div>
                 <div className="page-head-actions">
                   <span className={`badge ${llmConfig?.enabled ? 'ready' : 'local'}`}>
@@ -892,19 +922,20 @@ function App() {
                 </div>
               </div>
 
-              <BaselineCard spec={designSpec} planVersion={meta?.plan_version} specVersion={meta?.spec_version} />
+              <BaselineCard spec={baselineForReview} planVersion={meta?.plan_version} specVersion={meta?.spec_version} />
 
               <section className="card">
                 <div className="card-head">
                   <div>
                     <h3>设计规格查看</h3>
-                    <p>输入第一阶段 RUN 编号，查看实际桥接后的 design spec。</p>
+                    <p>输入讨论运行编号，即可阅读和下载该版本的设计规格。</p>
                   </div>
                 </div>
                 <div className="spec-source-row">
                   <input
                     aria-label="第一阶段运行编号"
                     value={sourceRunId}
+                    disabled={specLoading}
                     onChange={(event) => setSourceRunId(event.target.value)}
                     placeholder="RUN-XXXXXXXXXX"
                   />
@@ -912,16 +943,19 @@ function App() {
                     {specLoading ? '读取中…' : '查看规格'}
                   </button>
                 </div>
-                {designSpec && (
-                  <details className="spec-preview" open>
-                    <summary>
-                      {String(designSpec.title ?? '已加载 design spec')} ·{' '}
-                      {Array.isArray(designSpec.requirements) ? designSpec.requirements.length : 0} 项需求
-                    </summary>
-                    <pre>{JSON.stringify(designSpec, null, 2)}</pre>
-                  </details>
+                {specification?.design && (
+                  <div className="btn-row specification-actions">
+                    <button type="button" className="btn primary" disabled={discussionBusy} onClick={() => void handleBridgeDiscussion(specification.run_id)}>
+                      为此讨论生成任务计划
+                    </button>
+                    <button type="button" className="btn" onClick={() => { handleSelectSpecificationRun(specification.run_id); setStage('requirements'); }}>
+                      查看需求与细化选项
+                    </button>
+                  </div>
                 )}
+                {specification && !specification.design && <p className="empty-state">该讨论尚未确认 R1。</p>}
               </section>
+              {specification?.design && <SpecificationDocumentView key={specification.design.filename} doc={specification.design} kind="设计规格" />}
 
               <VersionChain meta={meta} sourceLabel={isReal ? '真实运行' : '模拟运行'} />
 
@@ -958,30 +992,33 @@ function App() {
                 </div>
               </section>
 
-              <div className="spec-launch-bar">
-                <div>
-                  <strong>第二阶段入口：设计规格 → PM Agent → 编排器</strong>
-                  <span>输入规格路径后创建真实任务运行，可逐步执行或运行至完成。</span>
+              <details className="card spec-import">
+                <summary>导入已有规格生成计划</summary>
+                <div className="spec-launch-bar">
+                  <div>
+                    <strong>第二阶段入口：设计规格 → PM Agent → 编排器</strong>
+                    <span>输入规格路径后创建真实任务运行，可逐步执行或运行至完成。</span>
+                  </div>
+                  <input
+                    aria-label="设计规格路径"
+                    value={specPath}
+                    onChange={(event) => setSpecPath(event.target.value)}
+                    placeholder="b01-spec-planner/docs/fixtures/your.spec.json"
+                  />
+                  <select
+                    aria-label="任务分解模式"
+                    value={decompositionMode}
+                    onChange={(event) => setDecompositionMode(event.target.value as 'base' | 'enhanced' | 'hybrid')}
+                  >
+                    <option value="base">base（确定性基线）</option>
+                    <option value="enhanced">enhanced（规则增强）</option>
+                    <option value="hybrid">hybrid（模型补充）</option>
+                  </select>
+                  <button type="button" onClick={() => void handleCreateFromSpec()} disabled={launching || !specPath.trim()}>
+                    {launching ? '正在生成计划…' : '从设计规格启动'}
+                  </button>
                 </div>
-                <input
-                  aria-label="设计规格路径"
-                  value={specPath}
-                  onChange={(event) => setSpecPath(event.target.value)}
-                  placeholder="b01-spec-planner/docs/fixtures/your.spec.json"
-                />
-                <select
-                  aria-label="任务分解模式"
-                  value={decompositionMode}
-                  onChange={(event) => setDecompositionMode(event.target.value as 'base' | 'enhanced' | 'hybrid')}
-                >
-                  <option value="base">base（确定性基线）</option>
-                  <option value="enhanced">enhanced（规则增强）</option>
-                  <option value="hybrid">hybrid（模型补充）</option>
-                </select>
-                <button type="button" onClick={() => void handleCreateFromSpec()} disabled={launching || !specPath.trim()}>
-                  {launching ? '正在生成计划…' : '从设计规格启动'}
-                </button>
-              </div>
+              </details>
               {decompositionNotice && (
                 <div className="muted" style={{ fontSize: 12 }}>
                   分解模式 {decompositionNotice.mode} · 应用规则：{decompositionNotice.applied_rules.join('、') || '无'}

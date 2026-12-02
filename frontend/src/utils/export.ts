@@ -26,6 +26,10 @@ function download(filename: string, content: string, mime: string) {
   URL.revokeObjectURL(url);
 }
 
+export function downloadSpecification(filename: string, content: string) {
+  download(filename, content, 'text/markdown;charset=utf-8');
+}
+
 function stamp() {
   return new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 }

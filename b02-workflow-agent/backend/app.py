@@ -15,6 +15,7 @@ from .controller import DiscussionController
 from .errors import PlanValidationError, RevisionConflict, WorkflowError
 from .exporter import export_run
 from .phase_bridge import apply_semantic_review, r1_to_design_spec
+from .specification_review import design_document, requirements_document
 from .llm import OpenAICompatibleClient
 from .store import BlackboardStore
 from .task_api import TaskApi
@@ -176,13 +177,24 @@ class RequestHandler(BaseHTTPRequestHandler):
             if len(parts) == 3 and parts[:2] == ["api", "runs"]:
                 self._json({"run": service.controller.get(parts[2])})
                 return
-            if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "design-spec":
+            if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] in ("design-spec", "specification-review"):
                 run = service.controller.get(parts[2])
-                spec = r1_to_design_spec(run, self.service.baseline_history)
-                saved_review = run["blackboard"].get("semantic_review")
-                if saved_review:
-                    spec = apply_semantic_review(spec, saved_review)
-                self._json({"design_spec": spec, "source_run_id": parts[2]})
+                confirmed = (run["blackboard"].get("r1") or {}).get("status") == "CONFIRMED"
+                spec = None
+                if parts[3] == "design-spec" or (run["status"] == "COMPLETED" and confirmed):
+                    spec = r1_to_design_spec(run, service.baseline_history)
+                    saved_review = run["blackboard"].get("semantic_review")
+                    if saved_review:
+                        spec = apply_semantic_review(spec, saved_review)
+                if parts[3] == "design-spec":
+                    self._json({"design_spec": spec, "source_run_id": parts[2]})
+                else:
+                    self._json({
+                        "run_id": run["run_id"],
+                        "requirements": requirements_document(run, spec["baseline"] if spec else None),
+                        "design": design_document(spec) if spec else None,
+                        "design_baseline": spec["baseline"] if spec else None,
+                    })
                 return
             if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "visualization":
                 run = service.controller.get(parts[2])
@@ -286,7 +298,25 @@ class RequestHandler(BaseHTTPRequestHandler):
                 run_id, action = parts[2], parts[3]
                 if action == "messages":
                     message = controller.add_message(run_id, str(payload.get("content") or ""))
-                    self._json({"message": message}, 202)
+                elif action == "roundtable":
+                    message = controller.add_roundtable_message(
+                        run_id,
+                        str(payload.get("action") or ""),
+                        str(payload.get("text") or payload.get("content") or ""),
+                        payload.get("target_role"),
+                        str(payload.get("role") or "产品经理"),
+                        opponent_role=payload.get("opponent_role"),
+                        ref_id=payload.get("ref_id"),
+                    )
+                else:
+                    message = None
+                if message is not None:
+                    self._json({
+                        "queued": True,
+                        "message_id": message["message_id"],
+                        "pending_count": self.service.conversation.pending_count(run_id),
+                        "message": message,
+                    }, 202)
                     return
                 if action == "clarify":
                     run = controller.clarify(run_id, payload.get("answer"))
@@ -301,23 +331,6 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if action == "semantic-review":
                     self._json({"design_spec": controller.semantic_review(run_id)})
                     return
-                if action == "roundtable":
-                    message = controller.add_roundtable_message(
-                        run_id,
-                        str(payload.get("action") or ""),
-                        str(payload.get("text") or payload.get("content") or ""),
-                        payload.get("target_role"),
-                        str(payload.get("role") or "产品经理"),
-                        opponent_role=payload.get("opponent_role"),
-                        ref_id=payload.get("ref_id"),
-                    )
-                    self._json({
-                        "queued": True,
-                        "message_id": message["message_id"],
-                        "pending_count": self.service.conversation.pending_count(run_id),
-                        "message": message,
-                    }, 202)
-                    return
                 if action == "step":
                     run = controller.step(run_id)
                 elif action == "until-control-point":
@@ -326,6 +339,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                     run = controller.pause(run_id)
                 elif action == "resume":
                     run = controller.resume(run_id)
+                elif action == "recover":
+                    run = controller.recover(run_id, str(payload.get("expected_event_id") or ""))
                 elif action == "human-decision":
                     run = controller.resolve_human_decision(run_id, str(payload.get("decision") or ""))
                 elif action == "confirm":
