@@ -47,6 +47,8 @@
 
 ### D-1 B04 真实 runner（14h，第 1 周出最小版）
 
+**2026-12-02 补交验收**。Qwen3.8-Flash 生产 HTTP 的 R1、R2 未完成闭环。修复并重新部署后，R3 完成 Coding、Review、Test、Fix、Retest 和 Final Review，并获 B06 ACCEPT。运行记录为 10 次真实 DashScope 调用、77,182 Token。[详见 R3 交付与验收证据](../deliverables/qwen-production-r3-2026-12-02/README.md)。
+
 **目标**：`execution_mode="runner"` 时，任务由真实模型生成文件内容；模型空返回、截断、语法无效时**不登记产物**，返回结构化错误。
 
 **前置**：读 `gateway.py` 全文（§5 请求/结果契约在 `validate_request / validate_result` 里）；读 `REFERENCE_PROJECTS_3WAY.md` 2.1（SE-DPA 的"不伪提交"与 worktree 做法，**只取原则，不搬实现**）。
