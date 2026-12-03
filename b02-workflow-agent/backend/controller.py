@@ -321,6 +321,10 @@ class DiscussionController:
                 "parent_baseline_id": updated["baseline"]["parent_baseline_id"],
                 "sha256": updated["baseline"]["sha256"],
                 "generation_source": refinement["generation_source"],
+                "design_decisions": len(updated.get("design_decisions") or []),
+                "unresolved_disambiguation": len(
+                    (updated.get("disambiguation") or {}).get("unresolved") or []
+                ),
             })
             return updated
 

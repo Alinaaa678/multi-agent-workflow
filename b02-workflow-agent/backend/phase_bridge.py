@@ -23,6 +23,7 @@ from workflow_runtime.canonical import canonical_hash
 
 from .adapters import ROLES, r1_content_hash, specification_texts
 from .errors import WorkflowError
+from .requirement_disambiguation import disambiguate
 
 
 _HTTP_METHOD_KEYWORDS = (
@@ -419,6 +420,8 @@ def r1_to_design_spec(run: dict[str, Any], baseline_history: Any = None) -> dict
                 requirement[key] = item[key]
         requirements.append(requirement)
 
+    # 消歧裁决是 requirements 的确定性投影，不单独计入内容哈希；人工覆盖需要新的哈希策略。
+    disambiguation = disambiguate(requirements, str(run.get("constraints") or ""))
     r1_sha256 = r1_content_hash(r1)
     refinement = board.get("design_refinement") or {}
     refinement_used = (
@@ -520,6 +523,11 @@ def r1_to_design_spec(run: dict[str, Any], baseline_history: Any = None) -> dict
         "requirements": requirements,
         "design_entries": design_entries,
         "contract": {**contract, "contract_version": contract_version},
+        "design_decisions": disambiguation["decisions"],
+        "disambiguation": {
+            "unresolved": disambiguation["unresolved"],
+            "summary": disambiguation["summary"],
+        },
         "design_review": design_review,
         "design_refinement": {
             "generation_source": refinement["generation_source"],

@@ -155,6 +155,23 @@ class PhaseBridgeTests(unittest.TestCase):
         self.assertEqual(2, self.history.latest(run["run_id"])["revision"])
         self.assertEqual(2, self.history.latest_r1(run["run_id"])["revision"])
 
+    def test_design_spec_exposes_deterministic_disambiguation(self):
+        run = self.confirmed_run()
+        requirement = run["blackboard"]["r1"]["requirements"][0]
+        requirement["description"] = "任意成员可创建任务并按负责人查看，跨团队数据不可见。"
+        requirement["acceptance"] = ["未完成任务可按状态筛选", "标题不超过 80 字且必填"]
+        spec = r1_to_design_spec(run)
+
+        decisions = spec["design_decisions"]
+        self.assertTrue(decisions)
+        self.assertTrue(all(item.get("decision_id") for item in decisions))
+        self.assertTrue(all(item["source"].startswith("rule:") for item in decisions))
+        self.assertEqual(
+            {"permission_scope", "state_scope", "isolation_strategy", "reference_error_map"},
+            {item["category"] for item in decisions},
+        )
+        self.assertEqual(len(decisions), spec["disambiguation"]["summary"]["decisions"])
+
     def test_design_review_separates_structure_from_agent_semantics(self):
         spec = r1_to_design_spec(self.confirmed_run())
         review = spec["design_review"]
