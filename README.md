@@ -10,7 +10,7 @@
 
 ## 快速开始
 
-安装 Python 3.12 或更高版本、Node.js 22.12 或更高版本，以及 npm。
+安装 Python 3.12 或更高版本、Node.js 22.12 或更高版本，以及 npm。前端目录提供 `.nvmrc`（22.12.0），并在 `package.json` 中声明 `engines.node >= 22.12.0`。
 
 ```sh
 git clone https://github.com/soverwth/multi-agent-workflow.git
@@ -34,6 +34,22 @@ python -m workflow_runtime pipeline --scenario success
 ```
 
 成功场景使用校园失物招领示例和确定性的模拟执行，预期 24 项任务全部通过。更多场景见 [闭环运行说明](workflow_runtime/README.md)。
+
+## 当前状态（2026-12-03）
+
+当前稳定分支为 `main` / `integration`。本机最新核对结果：
+
+| 检查 | 结果 |
+| --- | --- |
+| 契约一致性 | 11/11 通过 |
+| 闭环 success | 24/24 任务，186 事件，回放一致 |
+| 跨模块闭环 | 13 passed |
+| 最终验收（跳过 CI） | 12/12 通过 |
+| B01 / B02 / B03 / B06 | 54 / 225 / 57 / 80 passed |
+| B04 | 685 passed、1 skipped（可选 Docker 集成测试） |
+| 前端 | Node 22.12.0 下 26 tests、build、lint 通过 |
+
+已知边界：案例台账当前最高为 C2，C3 待补；教材案例语义评审仍为 `PENDING_AGENT_REVIEW`；阶段一语义验收在干净 clone 上需要显式 `--archive` 才能复核。完整清单见 [交付与答辩检查清单](docs/testing/DELIVERY_CHECKLIST.md)。
 
 ## 项目结构
 

@@ -10,6 +10,9 @@
 # 契约一致性检查：B01 计划 ↔ B02 编排 ↔ B03 状态 ↔ B04 执行 ↔ B06 验收
 python workflow_runtime/verify_contracts.py
 
+# 阶段一确定性检查（语义 PASSED 需 --archive 提供运行归档）
+python workflow_runtime/verify_stage1.py --structure-only
+
 # 闭环演示（四个场景）
 python -m workflow_runtime pipeline --scenario success
 python -m workflow_runtime pipeline --scenario retry
@@ -61,6 +64,8 @@ cd ..\..\frontend
 npm ci
 npm run build
 npm run lint
+
+# 前端依赖要求 Node.js 22.12+；仓库提供 frontend/.nvmrc（22.12.0）。
 
 # B06
 cd ..\b06-quality-consensus

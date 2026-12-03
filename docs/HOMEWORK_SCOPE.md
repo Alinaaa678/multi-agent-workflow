@@ -1,7 +1,7 @@
 # 课堂作业要求与项目现状对照
 
 > 本文区分三次课堂作业的原始要求与仓库当前能力。分工见 `TEAM_DIVISION.md`，真实案例证据见 `CASES.md` 与 `testing/REAL_ACCEPTANCE_REPORT.md`。
-> 当前状态核对日期：2026-12-01；功能分支：`feat/p1-ab-integration`。
+> 当前状态核对日期：2026-12-03；集成分支：`integration` / `main`。
 
 ---
 
@@ -59,6 +59,7 @@ A/B 负责的部分合起来构成**整组作业 1**；C/D 的作业 2 与 E/F �
 | 无人工审批门 | 价值分歧由 agent 自动辩论，方案驳回后有限修订，R1 由四角色签核发布 | B02 控制器与共识测试 |
 | 建设方案与多方评价 | Proposal、异议、立场、签核理由均写入黑板 | 运行导出与前端需求页 |
 | 设计规格六块 | operations、errors、field_bounds、response_envelope、data_model、nonfunctional | `phase_bridge.py`、真实细化运行 |
+| 规格评审与发布 | 需求消歧、规格文档评审、异议处理引导与可评审规格发布 | `specification_review.py`、`requirement_templates.py` |
 | 结构评审与语义评审分离 | 结构通过不等于语义通过；语义通过要求四角色真实签核、模型来源、结构状态和内容哈希全部匹配 | `apply_semantic_review()` |
 | 可机读基线 | R1 与设计规格带 `baseline_id`、revision、父基线、SHA-256、来源与确认角色 | `baseline_history.py`、`workflow_runtime/canonical.py` |
 | 讨论过程可视化 | 展示阶段、观点、异议、立场、用户插话、规格与基线 | `frontend/` 与 B02 真实接口 |
@@ -80,7 +81,10 @@ A/B 负责的部分合起来构成**整组作业 1**；C/D 的作业 2 与 E/F �
 | 编排与持久化 | B02 九态任务状态机，B03 保存事件、快照、尝试和回放 |
 | 真实执行 | B04 支持 runner 模式；真实模型不可用时明确失败，不回退 mock |
 | 网页产物 | 统一服务通过 `/preview/<run_id>/` 提供预览 |
-| 可视化与观测 | 单一十页面工作台，展示 DAG、甘特、时间线、事件、观测与交付 |
+| 任务执行控制 | pause / resume / abort，运行状态与观测持久化 |
+| 执行圆桌 | 任务级留言、Agent 回复、模型输入快照与观测检索 |
+| 可视化与观测 | 单一工作台，展示 DAG、甘特、时间线、事件、观测、回放与交付 |
+| 签名测试证据 | B06 通过受控测试套件与 HMAC 核验独立 runner 证据 |
 | C3 案例 | 当前案例台账最高为 C2，C3 验收待补 |
 
 C2 / C3 是案例成熟度，不是作业编号。作业 1 的规格语义通过，也不能替代作业 2 的真实执行或作业 3 的浏览器交互证据。
@@ -94,12 +98,14 @@ C2 / C3 是案例成熟度，不是作业编号。作业 1 的规格语义通过
 | 范围 | 结果 |
 |---|---|
 | B01 | 54 passed |
-| B02 | 183 tests OK（含旧语义意见进入修订与复审、哈希失效与签核保护） |
-| B03 | 56 passed |
-| B04 | 684 passed，1 skipped（跳过项需要既有 Linux 镜像和 Docker） |
-| B06 | 80 passed |
-| 前端 | 24 tests、build、lint 通过 |
-| 跨模块 / 契约 | 跨模块 17 项；契约 11 项通过 |
+| B02 | 225 tests OK（含消歧裁决、对话记忆、运行控制与执行圆桌） |
+| B03 | 57 passed |
+| B04 | 685 passed、1 skipped（可选 Docker 集成测试） |
+| B06 | 80 passed；smoke PASS |
+| 前端 | 26 tests、build、lint 通过（Node 22.12.0） |
+| 跨模块 / 契约 | 跨模块 13 项；契约 11 项通过 |
+| 最终验收 | 12/12 通过（跳过 CI 核验） |
+| 阶段一语义 | 本机 `verify_stage1.py` 通过；干净 clone 需用 `--archive` 提供入库运行 JSON |
 
 这些数字是回归证据，不替代 REAL 语义评审。最终合入仍以 GitHub `Integration checks` 的 `python-workblocks` 与 `frontend` 两个完整任务为准。
 

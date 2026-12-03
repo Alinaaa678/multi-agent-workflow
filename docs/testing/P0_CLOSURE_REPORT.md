@@ -1,5 +1,7 @@
 # P0 技术闭环报告
 
+> **历史记录**：本文记录 2026-11-27 前后的 P0 闭环实测，测试数字已过期；最新基线见 `HOMEWORK_SCOPE.md` 与 `STAGE2_STATUS.md`。本文保留作为当时证据，不再作为当前回归结论。
+
 > 证据口径：本文只引用**本机实测**的命令输出。REAL（真实模型）证据不在此文，
 > 见 [`REAL_ACCEPTANCE_REPORT.md`](REAL_ACCEPTANCE_REPORT.md)。CI 一律 mock。
 > 复现环境：Windows / Python 3.13.14，代码基线 `origin/integration` + E 分支。

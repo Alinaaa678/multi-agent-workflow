@@ -1,6 +1,6 @@
 # 第二阶段实施记录（B01—B06）
 
-> 当前状态核对日期：2026-12-01。第一阶段与第二阶段的边界见 `HOMEWORK_SCOPE.md`；字段与接口契约见 `TASK_ORCHESTRATION.md`。
+> 当前状态核对日期：2026-12-03。第一阶段与第二阶段的边界见 `HOMEWORK_SCOPE.md`；字段与接口契约见 `TASK_ORCHESTRATION.md`。
 
 ## 一、闭环状态
 
@@ -14,11 +14,11 @@
 | 工作块 | 已交付能力 | 主要位置 |
 | --- | --- | --- |
 | B01 | JSON / Markdown 规格输入、动态计划、依赖与版本校验、追溯表 | `b01-spec-planner/src/b01/` |
-| B02 | 九态任务状态机、依赖检查、防重复派发、有限重试、阻断传播、HTTP API | `b02-workflow-agent/backend/` |
-| B03 | 任务注册表、事件、快照、断点恢复与回放 | `b03/b03_implementation/` |
-| B04 | 统一执行 Gateway、确定性 mock、真实 `ModelFileRunner`、结构化执行结果 | `b04-agent-integration/src/b04/` |
-| B05 | 十页面统一工作台、DAG / 甘特 / 时间线 / 事件流、真实接口与来源区分 | `frontend/` |
-| B06 | 需求覆盖、依赖、产物、日志 / 产物哈希、测试编号、提交与版本质量门 | `b06-quality-consensus/` |
+| B02 | 九态任务状态机、依赖检查、防重复派发、有限重试、阻断传播、pause/resume/abort、执行圆桌、HTTP API | `b02-workflow-agent/backend/` |
+| B03 | 任务注册表、事件、快照、断点恢复、回放、对话记忆与观测存储 | `b03/b03_implementation/` |
+| B04 | 统一执行 Gateway、确定性 mock、真实 `ModelFileRunner`、结构化执行结果、受控测试证据 | `b04-agent-integration/src/b04/` |
+| B05 | 统一工作台、DAG / 甘特 / 时间线 / 事件流、观测与回溯、真实接口与来源区分 | `frontend/` |
+| B06 | 需求覆盖、依赖、产物、日志 / 产物哈希、测试编号、提交与版本质量门、签名测试证据 | `b06-quality-consensus/` |
 | 集成 | 跨块装配、契约校验、场景 pipeline、真实案例与验收记录 | `workflow_runtime/` |
 
 ## 二、关键设计决定
@@ -54,9 +54,9 @@ npm run lint
 npm run test
 ```
 
-最近本地回归：B01 54 passed；B02 183 tests OK；B03 56 passed；B04 684 passed / 1 skipped（需要既有 Linux 镜像和 Docker）；B06 80 passed；跨模块 17 项、契约 11 项通过；前端 24 tests、build 与 lint 通过。
+最近本地回归（2026-12-03）：B01 54 passed；B02 225 tests OK；B03 57 passed；B04 685 passed / 1 skipped（可选 Docker 集成测试）；B06 80 passed；跨模块 13 项、契约 11 项通过；最终验收 12/12（跳过 CI）；前端在 Node 22.12.0 下 26 tests、build、lint 通过。
 
-教材案例的语义复审与模拟消费记录见 [真实验收报告](testing/REAL_ACCEPTANCE_REPORT.md)。
+教材案例的语义复审与模拟消费记录见 [真实验收报告](testing/REAL_ACCEPTANCE_REPORT.md)。当前案例台账最高为 C2，C3 待补。
 
 ## 四、已知限制
 
@@ -67,6 +67,10 @@ npm run test
 3. **真实模型运行有费用和外部依赖**：REAL 运行需显式启用模型；CI 使用确定性测试，不默认调用真实模型。
 4. **开发依赖提示需分别判断**：npm audit 的开发依赖提示不能与生产漏洞混为一谈，也不能因此忽略后续升级。
 5. **历史失败证据不可覆盖**：技术恢复、重试和后续成功均新增记录，不能改写旧事件或旧产物哈希。
+6. **C3 案例待补**：当前台账最高为 C2；D5 与 Qwen 归档是真实执行证据，但不是“讨论产出规格 + runner + 浏览器核心交互”口径的 C3。
+7. **阶段一语义验收需要归档**：干净 clone 默认运行 `verify_stage1.py` 找不到 PASSED 运行；CI 目前只跑 `--structure-only`，真实语义验收仍需 `--archive` 提供入库运行 JSON。
+8. **Windows 时序测试已加固**：B04 的超时测试改为事件门控与轮询，不再依赖墙钟余量；本机全量 685 passed / 1 skipped。可选 Docker 集成测试因本机未配置镜像而跳过。
+9. **前端本地环境**：本机系统 Node 22.11 低于依赖要求的 22.12；已使用 Node 22.12.0 完成 26 tests、build、lint 验证，建议本机升级或使用 `nvm use`。
 
 ### 独立签名测试套件
 
