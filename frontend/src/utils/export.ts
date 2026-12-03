@@ -1,5 +1,6 @@
 import type { DataSource, Task } from '../types/task';
 import type { AckEntry, LogEntry } from '../hooks/useTaskWebSocket';
+import type { ModelCall, Observation } from '../api/workbenchApi';
 
 /**
  * B05 成果导出（文档 10.5：成果导出，导出清单交 B01/B06 复核）
@@ -32,6 +33,18 @@ export function downloadSpecification(filename: string, content: string) {
 
 function stamp() {
   return new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+}
+
+export function exportObservationSnapshot(context: ExportContext, sampledAt: string,
+  observations: Observation[], modelCalls: ModelCall[], discussionRunId?: string | null) {
+  const contents = {
+    ...context,
+    sampled_at: sampledAt,
+    discussion_run_id: discussionRunId ?? null,
+    observations,
+    model_calls: modelCalls,
+  };
+  download(`observations-${context.source}-${stamp()}.json`, JSON.stringify(contents, null, 2), 'application/json');
 }
 
 /** 导出完整任务快照 JSON（含输入版本、尝试历史、异议证据） */

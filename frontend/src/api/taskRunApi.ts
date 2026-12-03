@@ -11,7 +11,7 @@
  */
 
 import { normalizeStatus } from '../constants/status';
-import type { DataSource, Task, TaskStatus } from '../types/task';
+import type { DataSource, Task, TaskStatus, TestEvidence } from '../types/task';
 
 export interface RunSnapshot {
   run_id: string;
@@ -26,6 +26,7 @@ export interface RunSnapshot {
   completed: number;
   total: number;
   events_count: number;
+  source_discussion_run_id?: string | null;
   tasks: Record<string, unknown>[];
   topological_order: string[];
   deliverable_url?: string;
@@ -115,6 +116,7 @@ export interface TaskApiResult {
     status: string;
     completed: number;
     total: number;
+    source_discussion_run_id?: string | null;
     deliverable_url?: string;
   };
   dag: DagPayload;
@@ -127,6 +129,22 @@ function asStringArray(value: unknown): string[] {
 
 function asNumber(value: unknown, fallback = 0): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function taskEvidence(raw: Record<string, unknown>): TestEvidence[] {
+  if (!Array.isArray(raw.test_results)) {
+    if (Array.isArray(raw.attempts) && raw.attempts.length > 0) return [];
+    return asStringArray(raw.evidence_refs).map((case_id) => ({ case_id, passed: true, detail: '' }));
+  }
+  return raw.test_results.flatMap((result) => {
+    if (!result || typeof result.test_id !== 'string'
+      || (result.status !== 'PASS' && result.status !== 'FAIL')) return [];
+    return [{
+      case_id: result.test_id,
+      passed: result.status === 'PASS',
+      detail: typeof result.log_sha256 === 'string' ? `日志哈希 ${result.log_sha256}` : '',
+    }];
+  });
 }
 
 /** 把 B02 快照里的单个任务记录映射成界面 Task。 */
@@ -156,9 +174,7 @@ export function mapSnapshotTask(raw: Record<string, unknown>, source: DataSource
         desc: String(artifact.kind ?? ''),
       };
     }),
-    evidence: (Array.isArray(raw.attempts) ? raw.attempts : []).length
-      ? []
-      : asStringArray(raw.evidence_refs).map((ref) => ({ case_id: ref, passed: true, detail: '' })),
+    evidence: taskEvidence(raw),
     objections: knownIssues.concat(findings as unknown as Record<string, unknown>[]).map((item, index) => {
       const issue = item as Record<string, unknown>;
       return {
@@ -472,6 +488,7 @@ export async function fetchTaskRun(
       status: run.status,
       completed: run.completed,
       total: run.total,
+      source_discussion_run_id: run.source_discussion_run_id,
       deliverable_url: run.deliverable_url && /^https?:\/\//i.test(base)
         ? new URL(run.deliverable_url, base).href
         : run.deliverable_url,

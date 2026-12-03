@@ -52,6 +52,7 @@ import type { DataSource, Task } from './types/task';
 import { reapplyPlanDraft } from './utils/reapplyPlanDraft';
 import {
   exportDefects,
+  exportObservationSnapshot,
   exportRunReport,
   exportSnapshot,
   exportTaskMarkdown,
@@ -176,15 +177,17 @@ function App() {
     enabled: isReal,
     pollIntervalMs: isReal ? 3000 : 0,
   });
-  // E-3：观测页数据（仅真实来源轮询；无 runId 时为空，绝不填充模拟数据）。
+  const hasCurrentRun = Boolean(submittedRunId && real.meta?.run_id === submittedRunId);
+  const sourceDiscussionId = hasCurrentRun ? real.meta?.source_discussion_run_id : null;
   const observation = useObservation({
     baseUrl: apiBase,
     runId: submittedRunId,
-    enabled: isReal && Boolean(submittedRunId),
+    discussionRunId: sourceDiscussionId,
+    enabled: isReal && stage === 'observation' && hasCurrentRun,
     pollIntervalMs: 3000,
   });
+  const observationSampledAt = observation.lastUpdated;
 
-  const hasCurrentRun = Boolean(submittedRunId && real.meta?.run_id === submittedRunId);
   const tasks = useMemo<Task[]>(
     () => (isReal ? (hasCurrentRun ? real.tasks : []) : simulation?.tasks ?? []),
     [hasCurrentRun, isReal, real.tasks, simulation],
@@ -1265,6 +1268,10 @@ function App() {
                 loading={observation.loading}
                 error={observation.error}
                 onReplay={isReal ? () => void real.replay() : undefined}
+                onExport={isReal && hasCurrentRun && observationSampledAt
+                  ? () => exportObservationSnapshot(buildExportContext(), observationSampledAt,
+                    observation.observations, observation.modelCalls, sourceDiscussionId)
+                  : undefined}
               />
             </div>
           )}

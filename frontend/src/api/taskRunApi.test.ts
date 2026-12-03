@@ -33,6 +33,11 @@ describe('mapSnapshotTask', () => {
         input_snapshot: 'snap-9',
         artifacts: [{ path: 'backend/handler.py', sha256: 'abcdef123456', kind: 'source' }],
         attempts: [{ attempt_id: 2, retry_count: 1, state: 'SUCCEEDED', started_at: 't1', finished_at: 't2' }],
+        evidence_refs: ['legacy'],
+        test_results: [
+          { test_id: 'TC-PASS', status: 'PASS', log_sha256: 'test-hash' },
+          { test_id: 'TC-FAIL', status: 'FAIL' },
+        ],
         review: { decision: 'changes_requested', findings: [{ code: 'F-1', severity: 'blocking', message: '缺少测试' }] },
         duration_seconds: 1.25,
       },
@@ -45,6 +50,10 @@ describe('mapSnapshotTask', () => {
     expect(task.input_snapshot).toBe('snap-9');
     expect(task.outputs[0].version).toBe('abcdef12');
     expect(task.attempts[0].result).toBe('success');
+    expect(task.evidence).toEqual([
+      { case_id: 'TC-PASS', passed: true, detail: '日志哈希 test-hash' },
+      { case_id: 'TC-FAIL', passed: false, detail: '' },
+    ]);
     expect(task.review?.decision).toBe('changes_requested');
     expect(task.objections).toHaveLength(1);
     expect(task.objections[0].reason).toContain('缺少测试');

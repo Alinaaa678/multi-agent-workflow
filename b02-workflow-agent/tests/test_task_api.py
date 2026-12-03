@@ -376,6 +376,9 @@ class TaskApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body["run"]["status"], "SUCCEEDED")
         self.assertEqual(body["run"]["completed"], body["run"]["total"])
+        tests = [case for task in body["run"]["tasks"] for case in task["test_results"]]
+        self.assertTrue(tests)
+        self.assertTrue(all(case["status"] == "PASS" for case in tests))
 
         replayed = self.call("POST", f"/api/task-runs/{run['run_id']}/replay")[1]["replay"]
         self.assertTrue(replayed["consistent"])

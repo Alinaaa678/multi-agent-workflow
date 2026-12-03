@@ -24,6 +24,7 @@ interface Props {
   loading?: boolean;
   error?: string | null;
   onReplay?: () => void;
+  onExport?: () => void;
 }
 
 const SUBJECT_LABELS: Record<string, string> = {
@@ -60,6 +61,7 @@ export function ObservationView({
   loading = false,
   error = null,
   onReplay,
+  onExport,
 }: Props) {
   const [traceHash, setTraceHash] = useState<string | null>(null);
 
@@ -127,7 +129,7 @@ export function ObservationView({
         </div>
         <div className="page-head-actions">
           <span className={`badge ${source === 'real' ? 'real' : 'sim'}`}><i />{source === 'real' ? '真实运行' : '模拟推演 · 真实编排器产物'}</span>
-          <button type="button" className="btn" onClick={() => void onReplay?.()} disabled={!onReplay}>导出观测数据</button>
+          <button type="button" className="btn" onClick={onExport} disabled={!onExport}>导出观测快照</button>
         </div>
       </div>
 

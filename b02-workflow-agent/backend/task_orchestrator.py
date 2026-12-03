@@ -1268,9 +1268,16 @@ class TaskOrchestrator:
         with self._lock:
             run = self._require_run(run_id)
             plan = self._plan_of(run)
-            tasks = self._task_map(plan)
+            phase1 = plan.get("phase1_source")
+            source_discussion = phase1.get("run_id") if isinstance(phase1, dict) else None
             records = {item["task_id"]: item for item in self.store.list_task_states(run_id)}
             attempts = self.store.list_attempts(run_id)
+            events = self.store.list_run_events(run_id, limit=1_000_000)
+            test_results_by_attempt = {
+                (event["task_id"], event["attempt_id"]): event["payload"].get("test_results") or []
+                for event in events
+                if event["type"] == "TASK_OUTPUT_SUBMITTED"
+            }
             attempts_by_task: dict[str, list[dict[str, Any]]] = {}
             for attempt in attempts:
                 attempts_by_task.setdefault(attempt["task_id"], []).append(attempt)
@@ -1305,6 +1312,7 @@ class TaskOrchestrator:
                         "retry_count": record["retry_count"],
                         "candidate_commit": record["candidate_commit"],
                         "evidence_refs": record["evidence_refs"],
+                        "test_results": test_results_by_attempt.get((task_id, record["attempt_id"]), []),
                         "known_issues": record["known_issues"],
                         "blocked_reason": record["blocked_reason"],
                         "error": record["error"],
@@ -1325,6 +1333,7 @@ class TaskOrchestrator:
                 "plan_version": run["plan_version"],
                 "input_snapshot": run["input_snapshot"],
                 "project_id": run["project_id"],
+                "source_discussion_run_id": source_discussion if isinstance(source_discussion, str) else None,
                 "spec_version": run["spec_version"],
                 "contract_version": run["contract_version"],
                 "status": run["status"],
@@ -1333,7 +1342,7 @@ class TaskOrchestrator:
                 "counts": counts,
                 "completed": counts.get("SUCCEEDED", 0),
                 "total": len(view),
-                "events_count": len(self.store.list_run_events(run_id, limit=1_000_000)),
+                "events_count": len(events),
                 "tasks": view,
                 "topological_order": list(plan.get("topological_order") or []),
             }
