@@ -143,6 +143,17 @@ priority timeout retry_budget escalation_target
                     "relations": ["Claim.lost_item_id -> LostItem.id"], "indexes": ["id"]}],
     "nonfunctional": ["响应时间 p95 < 500ms", "所有写接口需鉴权"]
   },
+  "design_decisions": [
+    {"decision_id": "DD-01", "category": "permission_scope", "applies_to": ["R-001"],
+     "question": "权限主体如何统一？", "resolution": "permission_matrix",
+     "value": {"manage": "管理员"}, "source": "rule:permission_scope.default",
+     "confidence": "default", "overridable": true}
+  ],
+  "disambiguation": {
+    "unresolved": [],
+    "summary": {"requirements": 1, "decisions": 1, "unresolved": 0,
+                "categories": ["permission_scope"]}
+  },
   "design_review": {
     "structural_status": "PASSED|FAILED",
     "semantic_status": "PENDING_AGENT_REVIEW",
@@ -164,6 +175,11 @@ priority timeout retry_budget escalation_target
 `contract` 六块为 `operations / errors / field_bounds / response_envelope / data_model / nonfunctional`。
 由 B02 `phase_bridge` 生成，字段缺省值见 `b01.spec.v1`。桥接只按固定关键词与验收文本做确定性
 结构化转换；无法抽取的边界使用 `source: "default"` 的保守值，不调用模型补写精确约束。
+
+`design_decisions` 是 R1 → 设计规格时由 `requirement_disambiguation.py` 生成的确定性裁决；
+`disambiguation.unresolved` 列出规则命中但无法唯一定论的歧义。裁决与未决项会进入设计细化和
+四角色语义评审的 prompt，前端设计规格页也会展示。当前裁决是 `requirements` 的确定性投影，
+不单独计入 `baseline.sha256`；人工覆盖需要新的哈希策略，尚未实现。
 真实 `refine-design` 会按每批至多两条需求调用方案整合者，并把请求边界规范为
 `op_id.request.<field>`，在请求字段写入对应 `bound_ref` 与 `operation_ref`。因此同名字段可在发布
 操作中必填、在查询筛选中可选；不得以全局同名覆盖方式丢掉任一操作的 `required` 语义。计划外泛化字段、
