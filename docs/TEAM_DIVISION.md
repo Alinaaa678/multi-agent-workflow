@@ -42,6 +42,7 @@
 | `b04-agent-integration/src/b04/gateway.py` | 执行 Gateway（mock / 真实 runner 注入位） | 组 2 |
 | `b06-quality-consensus/multiagent_quality/task_gate.py` | 九项必查质量门、缺陷登记 | 组 2 / 组 3 |
 | `frontend/src/` | 工作台（`App.tsx` + `components/` + `constants/` + `api/`） | 组 1 / 组 3 |
+| [`docs/UI_GUIDELINES.md`](UI_GUIDELINES.md) | 工作台色彩、布局、组件与可达性规范 | 组 3 / F |
 | `workflow_runtime/` | 装配、`verify_contracts.py`、`run_all_checks.py`、四场景 pipeline | 全体（CI 门禁） |
 | `docs/` | 全部设计文档 | 改哪份由对应任务卡指定 |
 
@@ -99,6 +100,13 @@
 | 已并入 main（8 个） | `b06-quality-consensus`、`feat/b02-b05-single-port`、`feat/llm-adaptive-workbench`、`feat/second-stage-closed-loop`、`feat/unify-b05-and-fix-bridge`、`feat/workbench-gantt-export`、`feature/b03-platform-store`、（`integration` 本身） | 11-16 ~ 11-27 | 确认无本地依赖后**删除远端** |
 | 未并入 main（5 个） | `b01-spec-planner`(11-18)、`feat/b02-discussion-controller`(11-17)、`feature/b03-blackboard`(11-17)、`feat/b05-frontend-viz`(11-18)、`b04-agent-integration-task-delivery`(11-18) | 均早于闭环完成 | 指定人逐个评审：有价值内容 cherry-pick 或写明放弃理由，然后删除 |
 
+F-6 于 2026-12-01 对照 `origin/integration` 的 `acf9533` 评审了以下两条旧分支。
+
+| 旧分支 | 对照范围 | 结论 |
+|---|---|---|
+| `feat/b05-frontend-viz` | `91832ba`、`2415b7c`、`87aa328` | 无需 cherry-pick。三份 TypeScript 配置一致。现有导出覆盖旧分支的格式，Vite 配置保留 React 插件并增加 B02 代理，源代码 lint 已保留。旧 mock 服务与手工数据已由同源 B02 API 和编排器快照接替。 |
+| `feat/b02-discussion-controller` | `f09c1c2`、`eaa0331` | 无需 cherry-pick。`browser_smoke.mjs` 的 Git blob 一致，旧静态样式与 WebSocket 测试一致，现有控制器测试已跟进现行讨论阶段。`eaa0331` 的补丁已等效进入集成分支。 |
+
 ### 2.2 治理任务（0-2，合计约 6h，一周内完成）
 
 | 责任人 | 任务 | 步骤 |
@@ -154,12 +162,12 @@
 
 | 成员 | 组 | 个人文档 | 功能分支（属主） | 核心命题 |
 |---|---|---|---|---|
-| A | 1 | [A-讨论状态机与共识](team/A-讨论状态机与共识.md) | `feat/p1-agent-consensus`、`feat/p1-conversation-memory` | 拆三处人工门、六人确认→agent 共识、对话记忆表、圆桌后端 |
-| B | 1 | [B-设计规格与基线](team/B-设计规格与基线.md) | `feat/p1-design-spec`、`feat/p1-frontend-discussion` | 契约六块补全、基线对象（hash/父链）、阶段一前端、模型调用埋点、C2 案例 |
-| C | 2 | [C-计划编辑与契约](team/C-计划编辑与契约.md) | `feat/p2-plan-editing`、`feat/p2-contract-schema` | 契约 JSON Schema、**前端可编辑（第 1 周可演示）**、后端回写、CAS、**任务分解模块**、图节点语义、增量重算 |
-| D | 2 | [D-真实执行与案例](team/D-真实执行与案例.md) | `feat/p2-real-execution`、`feat/p2-cases` | 真实 runner（不伪提交）、网页产物与预览、写入范围、分档路由、L1→C3 案例 |
-| E | 3 | [E-观测与验收](team/E-观测与验收.md) | `feat/p3-observation`、`feat/p3-acceptance` | 观测 Schema（硬门禁）、埋点、观测页真实化、三类验收报告、签名证据链 |
-| F | 3 | [F-圆桌与统一框架](team/F-圆桌与统一框架.md) | `feat/p3-roundtable`、`feat/p3-unified-ui` | 圆桌前端、CAS 冲突 UI、预览按钮、样式规范、性能可达性基准 |
+| A | 1 | [A-讨论状态机与共识](team/A-discussion-state-machine-and-consensus.md) | `feat/p1-agent-consensus`、`feat/p1-conversation-memory` | 拆三处人工门、六人确认→agent 共识、对话记忆表、圆桌后端 |
+| B | 1 | [B-设计规格与基线](team/B-design-specification-and-baselines.md) | `feat/p1-design-spec`、`feat/p1-frontend-discussion` | 契约六块补全、基线对象（hash/父链）、阶段一前端、模型调用埋点、C2 案例 |
+| C | 2 | [C-计划编辑与契约](team/C-plan-editing-and-contracts.md) | `feat/p2-plan-editing`、`feat/p2-contract-schema` | 契约 JSON Schema、**前端可编辑（第 1 周可演示）**、后端回写、CAS、**任务分解模块**、图节点语义、增量重算 |
+| D | 2 | [D-真实执行与案例](team/D-real-execution-and-cases.md) | `feat/p2-real-execution`、`feat/p2-cases` | 真实 runner（不伪提交）、网页产物与预览、写入范围、分档路由、L1→C3 案例 |
+| E | 3 | [E-观测与验收](team/E-observability-and-acceptance.md) | `feat/p3-observation`、`feat/p3-acceptance` | 观测 Schema（硬门禁）、埋点、观测页真实化、三类验收报告、签名证据链 |
+| F | 3 | [F-圆桌与统一框架](team/F-roundtable-and-unified-framework.md) | `feat/p3-roundtable`、`feat/p3-unified-ui` | 圆桌前端、CAS 冲突 UI、预览按钮、样式规范、性能可达性基准 |
 
 ### 4.2 任务卡总表（38 张）
 

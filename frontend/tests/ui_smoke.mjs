@@ -12,16 +12,19 @@
  *  8. 切换到「真实接口」且后端不可达时显示错误，且不展示模拟数据。
  *  9. C-1a：拖动后重渲染位置保留、拖线新增依赖、草稿徽标出现。
  *
- * 运行：node tests/ui_smoke.mjs [http://localhost:4321] [--layout-only]
+ * 运行：node tests/ui_smoke.mjs [http://localhost:4321] [--layout-only | --task-f | --task-f-integration]
  */
 
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { verifyTaskF } from './ui_task_f.mjs';
 
-const BASE = process.argv[2] || 'http://127.0.0.1:4321';
+const BASE = process.argv.slice(2).find((arg) => !arg.startsWith('--')) || 'http://127.0.0.1:4321';
 const LAYOUT_ONLY = process.argv.includes('--layout-only');
+const TASK_F_INTEGRATION = process.argv.includes('--task-f-integration');
+const TASK_F_ONLY = TASK_F_INTEGRATION || process.argv.includes('--task-f');
 const CHROME_CANDIDATES = [
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
   'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
@@ -105,7 +108,7 @@ async function connect() {
   return new Cdp(socket);
 }
 
-async function openPage(cdp, url) {
+async function openPage(cdp, url, beforeScript) {
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
   const page = {
@@ -115,6 +118,7 @@ async function openPage(cdp, url) {
   };
   await page.send('Page.enable');
   await page.send('Runtime.enable');
+  if (beforeScript) await page.send('Page.addScriptToEvaluateOnNewDocument', { source: beforeScript });
   await page.send('Page.navigate', { url });
   await sleep(2500);
   return page;
@@ -173,9 +177,9 @@ async function main() {
 
   try {
     const cdp = await connect();
-    if (LAYOUT_ONLY) {
+    if (!TASK_F_ONLY && LAYOUT_ONLY) {
       await verifyPlanEditing(cdp);
-    } else {
+    } else if (!TASK_F_ONLY) {
       await verifyStages(cdp);
       await verifySuccess(cdp);
       await verifyPlanViews(cdp);
@@ -185,6 +189,11 @@ async function main() {
       await verifySpecPage(cdp);
       await verifyRealError(cdp);
       await verifyPlanEditing(cdp);
+    }
+    if (!LAYOUT_ONLY) {
+      await verifyTaskF({
+        cdp, base: BASE, openPage, openStage, dragPointer, check, integration: TASK_F_INTEGRATION,
+      });
     }
     cdp.socket.close();
   } finally {
@@ -206,7 +215,7 @@ async function verifyStages(cdp) {
   const labels = [
     ['项目总览', '项目总览'],
     ['项目主理人', '项目主理人'],
-    ['需求讨论', '需求讨论 · 八阶段看板'],
+    ['需求讨论', '需求讨论 · 见证想法变成需求'],
     ['需求与方案', '需求与方案'],
     ['规格与计划', '规格与计划'],
     ['Agent 执行', 'Agent'],
@@ -349,13 +358,13 @@ async function verifyWorkbench(cdp) {
 
   check(text.includes('提交想法'), '想法提交卡片渲染');
   check(text.includes('用户想法'), '第一阶段输入入口渲染');
-  check(text.includes('agent 共识确认'), 'agent 共识确认入口渲染（替代六人确认）');
+  check(text.includes('评审达成一致'), '评审达成一致入口渲染（替代六人确认）');
   check(!text.includes('六人确认'), '不再出现六人确认');
-  check(text.includes('进入第二阶段'), '阶段桥接入口渲染');
-  check(text.includes('本地规则兜底') || text.includes('模型已连接'), '模型状态徽标渲染');
-  check(text.includes('由已有讨论结果创建任务运行'), '讨论结果桥接入口渲染');
-  check(text.includes('最近插话'), '主理人页含最近插话区');
-  check(text.includes('暂无插话记录') || text.includes('待下一阶段边界应用'), '插话区显示真实空态或待消费状态');
+  check(text.includes('进入开发阶段'), '阶段桥接入口渲染');
+  check(text.includes('离线演示') || text.includes('模型已连接'), '模型状态徽标渲染');
+  check(text.includes('继续已有项目'), '讨论结果桥接入口渲染');
+  check(text.includes('你的补充'), '主理人页含你的补充区');
+  check(text.includes('暂无补充记录') || text.includes('待下一阶段边界应用'), '补充区显示真实空态或待消费状态');
 
   const ideaInput = await page.evaluate(`Boolean(document.querySelector('textarea[aria-label="用户想法"]'))`);
   check(ideaInput, '想法输入框可用');
@@ -363,8 +372,8 @@ async function verifyWorkbench(cdp) {
   // 圆桌页占位
   await openStage(page, '需求讨论');
   const round = await page.evaluate('document.body.innerText');
-  check(round.includes('圆桌 · 多 agent 与用户同场'), '圆桌交互占位渲染');
-  check(round.includes('设计规格细化进度') && (round.includes('待补全') || /接口 \/ 错误码\s*\d+ 项/.test(round)), '细化进度卡显示待补全或真实数量');
+  check(round.includes('讨论圆桌'), '圆桌交互渲染');
+  check(round.includes('规格完成度') && (round.includes('待补全') || /功能 \/ 出错提示\s*\d+ 项/.test(round)), '规格完成度卡显示待补全或真实数量');
   const phaseSteps = await page.evaluate(`document.querySelectorAll('.phase-rail-step').length`);
   check(phaseSteps === 8, `八阶段进度条渲染（实际 ${phaseSteps}）`);
   const seats = await page.evaluate(`document.querySelectorAll('.seat').length`);
@@ -387,16 +396,15 @@ async function verifySpecPage(cdp) {
   await openStage(page, '规格与计划');
   const text = await page.evaluate('document.body.innerText');
 
-  check(text.includes('设计规格基线'), '基线卡渲染');
-  check(text.includes('baseline_id'), '基线字段渲染');
-  check(text.includes('sha256'), '基线哈希字段渲染');
-  check(text.includes('r1_sha256'), 'R1 内容哈希绑定字段渲染');
-  check(text.includes('模型 API 配置'), '模型 API 配置入口渲染');
+  check(text.includes('设计规格定稿'), '规格定稿卡渲染');
+  check(text.includes('还没有规格定稿') || text.includes('规格编号'), '规格卡显示空态或已加载内容');
+  check(text.includes('模型设置'), '模型设置入口渲染');
   const modelValue = await page.evaluate(`document.querySelector('input[aria-label="模型名称"]')?.value ?? ''`);
   check(modelValue.includes('deepseek'), `默认模型名称已填入（实际 ${modelValue || '空'}）`);
   check(text.includes('设计规格查看'), '设计规格查看入口渲染');
-  check(text.includes('第二阶段入口：设计规格 → PM Agent → 编排器'), '第二阶段入口渲染');
-  check(text.includes('从设计规格启动'), '从设计规格启动按钮渲染');
+  check(text.includes('导入已有规格生成计划'), '已有规格入口默认折叠');
+  await page.evaluate(`document.querySelector('.spec-import').open = true`);
+  check(await page.evaluate(`document.querySelector('.spec-import').innerText.includes('从设计规格启动')`), '展开后保留已有规格启动入口');
 
   const specInput = await page.evaluate(`Boolean(document.querySelector('input[aria-label="设计规格路径"]'))`);
   check(specInput, '设计规格路径输入框可用');

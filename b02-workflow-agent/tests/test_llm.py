@@ -68,6 +68,65 @@ class LlmAdapterTests(unittest.TestCase):
         self.assertEqual("local-heuristic", chat["generation_source"])
         self.assertEqual("local-heuristic", lost["generation_source"])
 
+    def test_local_fallback_preserves_explicit_checks_and_platform_is_not_the_domain(self):
+        gateway = RequirementGateway(OpenAICompatibleClient(LLMConfig(enabled=False)))
+        cases = (
+            ("微信小程序中的原创翻牌小游戏。", "验收：翻牌匹配后增加1分。", "开始与重开游戏", "翻牌匹配后增加1分"),
+            ("微信小程序会议室预约工具。", "验收：提交重复预约时提示冲突。", "查找时段并预约", "提交重复预约时提示冲突"),
+            ("单人待办清单。输入标题新增待办。", "", "用户指定的业务行为", "输入标题新增待办"),
+        )
+        for idea, constraints, title, check in cases:
+            with self.subTest(idea=idea):
+                draft = gateway.prepare_draft({"idea": idea, "constraints": constraints, "decisions": []})
+                self.assertIn(title, [item["title"] for item in draft["requirements"]])
+                self.assertIn(check, [value for item in draft["requirements"] for value in item["acceptance"]])
+
+    def test_local_fallback_keeps_accepted_feedback_without_turning_questions_into_checks(self):
+        gateway = RequirementGateway(OpenAICompatibleClient(LLMConfig(enabled=False)))
+        draft = gateway.prepare_draft({
+            "idea": "即时通讯工具",
+            "decisions": [],
+            "feedback_writebacks": [
+                {"content": "发送纯空格时提示“请输入内容并重试”，保留输入草稿。"},
+                {"content": "如果没有账号，会显示注册入口吗？"},
+            ],
+        })
+        checks = [check for item in draft["requirements"] for check in item["acceptance"]]
+        self.assertIn("发送纯空格时提示“请输入内容并重试”，保留输入草稿", checks)
+        self.assertFalse(any("注册入口吗" in check for check in checks))
+
+    def test_normalize_requirements_keeps_string_constraints_whole(self):
+        raw = [{
+            "req_id": "REQ-01",
+            "description": "用户可以登录。",
+            "acceptance": ["登录成功后生成会话"],
+            "constraints": "必须复用统一登录\n不得公开手机号",
+        }, {
+            "req_id": "REQ-02",
+            "description": "用户可以发布信息。",
+            "acceptance": ["发布成功后立即可见"],
+            "constraints": ["仅校内实名用户"],
+        }]
+        normalized = RequirementGateway._normalize_requirements(raw)
+        self.assertEqual(["必须复用统一登录", "不得公开手机号"], normalized[0]["constraints"])
+        self.assertEqual(["仅校内实名用户"], normalized[1]["constraints"])
+
+    def test_normalize_requirements_accepts_list_constraints(self):
+        raw = [{
+            "req_id": "REQ-01",
+            "description": "用户可以登录。",
+            "acceptance": ["登录成功后生成会话"],
+            "constraints": ["仅校内实名用户", "控制成本"],
+        }, {
+            "req_id": "REQ-02",
+            "description": "用户可以发布信息。",
+            "acceptance": ["发布成功后立即可见"],
+            "constraints": [],
+        }]
+        normalized = RequirementGateway._normalize_requirements(raw)
+        self.assertEqual(["仅校内实名用户", "控制成本"], normalized[0]["constraints"])
+        self.assertEqual([], normalized[1]["constraints"])
+
     def test_complete_json_records_stable_model_call_artifact(self):
         records = []
         client = OpenAICompatibleClient(

@@ -1,7 +1,7 @@
 import { addEdge, ReactFlow, Background, Controls, MiniMap, useNodesState, useEdgesState } from '@xyflow/react';
-import type { Connection, Edge } from '@xyflow/react';
+import type { Connection, Edge, ReactFlowInstance } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react';
 import { statusColors } from '../constants/status';
 import { layoutTasks } from '../layout/dagreLayout';
 import type { Task, TaskStatus } from '../types/task';
@@ -14,8 +14,7 @@ interface Props {
   runId?: string;
   selectedId?: string | null;
   onNodeClick?: (task: Task) => void;
-  /** C-1a：编辑只改本地 draft，不发送请求；回写由 C-1b 负责。 */
-  onDraftChange?: (draft: Task[]) => void;
+  onDraftChange: (draft: Task[]) => void;
 }
 
 interface SavedPosition {
@@ -65,18 +64,14 @@ function nextTaskId(tasks: Task[]): string {
   return `T${index}`;
 }
 
-export function TaskGraph({ tasks, runId, selectedId, onNodeClick, onDraftChange }: Props) {
-  const [draft, setDraft] = useState<Task[]>(tasks);
+export function TaskGraph({ tasks: draft, runId, selectedId, onNodeClick, onDraftChange }: Props) {
   const [toast, setToast] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [newGoal, setNewGoal] = useState('');
   const [newDeps, setNewDeps] = useState('');
   const [contextMenu, setContextMenu] = useState<{ id: string; x: number; y: number } | null>(null);
-  const draftRef = useRef(draft);
-  useEffect(() => {
-    draftRef.current = draft;
-  }, [draft]);
-
+  const flow = useRef<ReactFlowInstance | null>(null);
+  const setFlow = useCallback((instance: ReactFlowInstance) => { flow.current = instance; }, []);
   useEffect(() => {
     if (!toast) return undefined;
     const timer = window.setTimeout(() => setToast(null), 2600);
@@ -117,11 +112,6 @@ export function TaskGraph({ tasks, runId, selectedId, onNodeClick, onDraftChange
     setEdges(derivedEdges);
   }, [derivedEdges, setEdges]);
 
-  const commit = useCallback((next: Task[]) => {
-    setDraft(next);
-    onDraftChange?.(next);
-  }, [onDraftChange]);
-
   const savePositions = useCallback((dragged?: { id: string; position: { x: number; y: number } }) => {
     const payload: SavedPosition[] = nodes.map((node) => ({
       id: node.id,
@@ -138,41 +128,41 @@ export function TaskGraph({ tasks, runId, selectedId, onNodeClick, onDraftChange
     const source = connection.source;
     const target = connection.target;
     if (!source || !target) return;
-    if (wouldCycle(draftRef.current, source, target)) {
+    if (wouldCycle(draft, source, target)) {
       setToast(source === target ? '不能连接自身' : '会形成环，已拒绝该连线');
       return;
     }
-    const next = draftRef.current.map((task) => task.task_id === target
+    const next = draft.map((task) => task.task_id === target
       ? { ...task, depends_on: [...(task.depends_on || []), source] }
       : task);
-    commit(next);
+    onDraftChange(next);
     setEdges((current) => addEdge({ ...connection, type: 'smoothstep' }, current));
-  }, [commit, setEdges]);
+  }, [draft, onDraftChange, setEdges]);
 
   const deleteTask = useCallback((id: string) => {
-    const downstream = draftRef.current.filter((task) => (task.depends_on || []).includes(id));
+    const downstream = draft.filter((task) => (task.depends_on || []).includes(id));
     if (downstream.length) {
       setToast(`请先断开下游依赖：${downstream.map((task) => task.task_id).join('、')}`);
       return;
     }
-    commit(draftRef.current.filter((task) => task.task_id !== id));
+    onDraftChange(draft.filter((task) => task.task_id !== id));
     setContextMenu(null);
     setToast(`已删除任务 ${id}`);
-  }, [commit]);
+  }, [draft, onDraftChange]);
 
   const createTask = useCallback(() => {
-    const id = nextTaskId(draftRef.current);
+    const id = nextTaskId(draft);
     if (!newGoal.trim()) {
       setToast('请填写任务目标');
       return;
     }
     const deps = newDeps.split(/[,，\s]+/).map((item) => item.trim()).filter(Boolean);
-    const missing = deps.find((dep) => !draftRef.current.some((task) => task.task_id === dep));
+    const missing = deps.find((dep) => !draft.some((task) => task.task_id === dep));
     if (missing) {
       setToast(`依赖任务不存在：${missing}`);
       return;
     }
-    const template = draftRef.current[0];
+    const template = draft[0];
     const task: Task = {
       ...(template || {} as Task),
       task_id: id,
@@ -191,19 +181,37 @@ export function TaskGraph({ tasks, runId, selectedId, onNodeClick, onDraftChange
       objections: [],
       attempts: [],
     };
-    commit([...draftRef.current, task]);
+    onDraftChange([...draft, task]);
     setNewGoal('');
     setNewDeps('');
     setAdding(false);
     setToast(`已新增任务 ${id}`);
-  }, [commit, newDeps, newGoal]);
+  }, [draft, newDeps, newGoal, onDraftChange]);
+
+  function revealFocusedEdge(event: FocusEvent<HTMLDivElement>) {
+    const edge = event.target;
+    const instance = flow.current;
+    if (!instance || !edge.matches('.react-flow__edge:focus-visible')) return;
+
+    const path = edge.querySelector<SVGPathElement>('.react-flow__edge-path');
+    const matrix = path?.getScreenCTM();
+    const viewport = edge.closest('.react-flow')?.getBoundingClientRect();
+    if (!path || !matrix || !viewport) return;
+
+    const midpoint = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(matrix);
+    if (midpoint.x >= viewport.left && midpoint.x <= viewport.right
+      && midpoint.y >= viewport.top && midpoint.y <= viewport.bottom) return;
+
+    const center = instance.screenToFlowPosition(midpoint, { snapToGrid: false });
+    void instance.setCenter(center.x, center.y, { zoom: instance.getZoom() });
+  }
 
   return (
     <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', position: 'relative' }}>
       <div className="plan-edit-toolbar" style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '4px 8px', flexWrap: 'wrap' }}>
         <button type="button" onClick={() => setAdding((value) => !value)}>{adding ? '取消' : '新增任务'}</button>
         <button type="button" disabled={!selectedId} onClick={() => selectedId && deleteTask(selectedId)}>删除选中</button>
-        <span style={{ fontSize: 12, color: '#64748b' }}>拖动节点保存位置 · 从右侧连接点拖到左侧建立依赖 · 右键删除</span>
+        <span className="plan-edit-hint">拖动节点保存位置 · 从右侧连接点拖到左侧建立依赖 · 右键删除</span>
         {adding && (
           <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
             <input value={newGoal} onChange={(event) => setNewGoal(event.target.value)} placeholder="任务目标" aria-label="新任务目标" />
@@ -212,15 +220,16 @@ export function TaskGraph({ tasks, runId, selectedId, onNodeClick, onDraftChange
           </span>
         )}
       </div>
-      <div style={{ flex: 1, minHeight: 0 }}>
+      <div style={{ flex: 1, minHeight: 0 }} onFocusCapture={revealFocusedEdge}>
         <ReactFlow
           nodes={nodes}
           edges={edges}
+          onInit={setFlow}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onEdgesDelete={(removed) => {
             const removedIds = new Set(removed.map((edge) => edge.id));
-            commit(draftRef.current.map((task) => ({
+            onDraftChange(draft.map((task) => ({
               ...task,
               depends_on: (task.depends_on || []).filter((dep) => !removedIds.has(`${dep}-${task.task_id}`)),
             })));
@@ -241,25 +250,25 @@ export function TaskGraph({ tasks, runId, selectedId, onNodeClick, onDraftChange
             if (clicked && onNodeClick) onNodeClick(clicked);
           }}
         >
-          <Background gap={18} size={1} color="#e2e8f0" />
+          <Background gap={18} size={1} color="var(--border)" />
           <Controls showInteractive={false} />
           <MiniMap
             pannable
             zoomable
             nodeColor={(node) => {
               const status = (node.data as { task?: { status?: TaskStatus } })?.task?.status;
-              return status ? statusColors[status] : '#cbd5e1';
+              return status ? statusColors[status] : 'var(--border-strong)';
             }}
-            style={{ background: '#f8fafc', border: '1px solid #e2e8f0' }}
+            className="plan-minimap"
           />
         </ReactFlow>
       </div>
       {contextMenu && (
-        <div className="plan-context-menu" style={{ position: 'fixed', left: contextMenu.x, top: contextMenu.y, zIndex: 20, background: '#fff', border: '1px solid #e2e8f0', borderRadius: 6, padding: 4, boxShadow: '0 4px 16px rgba(15,23,42,.16)' }}>
+        <div className="plan-context-menu" style={{ left: contextMenu.x, top: contextMenu.y }}>
           <button type="button" onClick={() => deleteTask(contextMenu.id)}>删除 {contextMenu.id}</button>
         </div>
       )}
-      {toast && <div className="plan-edit-toast" role="status" style={{ position: 'absolute', left: '50%', bottom: 12, transform: 'translateX(-50%)', zIndex: 30, background: '#1e293b', color: '#fff', borderRadius: 6, padding: '6px 12px', fontSize: 12 }}>{toast}</div>}
+      {toast && <div className="plan-edit-toast" role="status">{toast}</div>}
     </div>
   );
 }

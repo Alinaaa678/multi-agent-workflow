@@ -12,10 +12,12 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from .adapters import ROLES, LocalAgentGateway, RequirementGateway
 from .controller import DiscussionController
-from .errors import WorkflowError
+from .errors import PlanValidationError, RevisionConflict, WorkflowError
 from .exporter import export_run
 from .phase_bridge import apply_semantic_review, r1_to_design_spec
+from .specification_review import design_document, requirements_document
 from .llm import OpenAICompatibleClient
+from .prd import build_prd_document, export_prd
 from .store import BlackboardStore
 from .task_api import TaskApi
 from .websocket import WorkflowEventHub, WebSocketClient, serve_websocket, websocket_accept
@@ -97,7 +99,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         if origin:
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type, Accept")
             self.send_header("Access-Control-Max-Age", "600")
 
@@ -125,15 +127,20 @@ class RequestHandler(BaseHTTPRequestHandler):
         if not length:
             return {}
         try:
-            return json.loads(self.rfile.read(length).decode("utf-8"))
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
         except json.JSONDecodeError as error:
             raise WorkflowError("请求必须是合法 JSON。") from error
+        if not isinstance(payload, dict):
+            raise WorkflowError("请求体必须是 JSON 对象。")
+        return payload
 
     def _query(self) -> dict:
         return parse_qs(urlparse(self.path).query)
 
     def _error(self, error: Exception) -> None:
-        if isinstance(error, WorkflowError):
+        if isinstance(error, (RevisionConflict, PlanValidationError)):
+            self._json({"error": error.error_body}, error.status)
+        elif isinstance(error, WorkflowError):
             self._json({"error": str(error)}, error.status)
         elif hasattr(error, "http_status"):
             # B03 领域错误自带 HTTP 映射（VersionConflict=409、NotFound=404 等）。
@@ -171,13 +178,29 @@ class RequestHandler(BaseHTTPRequestHandler):
             if len(parts) == 3 and parts[:2] == ["api", "runs"]:
                 self._json({"run": service.controller.get(parts[2])})
                 return
-            if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "design-spec":
+            if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "prd":
+                self._json({"prd": build_prd_document(service.controller.get(parts[2]))})
+                return
+            if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] in ("design-spec", "specification-review"):
                 run = service.controller.get(parts[2])
-                spec = r1_to_design_spec(run, self.service.baseline_history)
-                saved_review = run["blackboard"].get("semantic_review")
-                if saved_review:
-                    spec = apply_semantic_review(spec, saved_review)
-                self._json({"design_spec": spec, "source_run_id": parts[2]})
+                confirmed = (run["blackboard"].get("r1") or {}).get("status") == "CONFIRMED"
+                spec = None
+                if parts[3] == "design-spec" or (run["status"] == "COMPLETED" and confirmed):
+                    spec = r1_to_design_spec(run, service.baseline_history)
+                    saved_review = run["blackboard"].get("semantic_review")
+                    if saved_review:
+                        spec = apply_semantic_review(spec, saved_review)
+                if parts[3] == "design-spec":
+                    self._json({"design_spec": spec, "source_run_id": parts[2]})
+                else:
+                    prd = build_prd_document(run)
+                    self._json({
+                        "run_id": run["run_id"],
+                        "prd": prd,
+                        "requirements": requirements_document(run, prd=prd),
+                        "design": design_document(spec) if spec else None,
+                        "design_baseline": spec["baseline"] if spec else None,
+                    })
                 return
             if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "visualization":
                 run = service.controller.get(parts[2])
@@ -213,7 +236,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self._json(api.list_plans())
                 return True
             if len(parts) == 3:
-                self._json(api.get_plan(parts[2]))
+                self._json(api.get_plan(unquote(parts[2]), latest=query.get("latest") == ["true"]))
                 return True
             return False
         if parts[:2] != ["api", "task-runs"]:
@@ -281,7 +304,25 @@ class RequestHandler(BaseHTTPRequestHandler):
                 run_id, action = parts[2], parts[3]
                 if action == "messages":
                     message = controller.add_message(run_id, str(payload.get("content") or ""))
-                    self._json({"message": message}, 202)
+                elif action == "roundtable":
+                    message = controller.add_roundtable_message(
+                        run_id,
+                        str(payload.get("action") or ""),
+                        str(payload.get("text") or payload.get("content") or ""),
+                        payload.get("target_role"),
+                        str(payload.get("role") or "产品经理"),
+                        opponent_role=payload.get("opponent_role"),
+                        ref_id=payload.get("ref_id"),
+                    )
+                else:
+                    message = None
+                if message is not None:
+                    self._json({
+                        "queued": True,
+                        "message_id": message["message_id"],
+                        "pending_count": self.service.conversation.pending_count(run_id),
+                        "message": message,
+                    }, 202)
                     return
                 if action == "clarify":
                     run = controller.clarify(run_id, payload.get("answer"))
@@ -296,16 +337,6 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if action == "semantic-review":
                     self._json({"design_spec": controller.semantic_review(run_id)})
                     return
-                if action == "roundtable":
-                    message = controller.add_roundtable_message(
-                        run_id,
-                        str(payload.get("action") or ""),
-                        str(payload.get("content") or ""),
-                        payload.get("target_role"),
-                        str(payload.get("role") or "产品经理"),
-                    )
-                    self._json({"message": message}, 202)
-                    return
                 if action == "step":
                     run = controller.step(run_id)
                 elif action == "until-control-point":
@@ -314,6 +345,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                     run = controller.pause(run_id)
                 elif action == "resume":
                     run = controller.resume(run_id)
+                elif action == "recover":
+                    run = controller.recover(run_id, str(payload.get("expected_event_id") or ""))
                 elif action == "human-decision":
                     run = controller.resolve_human_decision(run_id, str(payload.get("decision") or ""))
                 elif action == "confirm":
@@ -323,10 +356,27 @@ class RequestHandler(BaseHTTPRequestHandler):
                     run = controller.get(run_id)
                     self._json(export_run(run, controller.replay(run_id), str(payload.get("format") or "json")))
                     return
+                elif action == "export-prd":
+                    self._json(export_prd(controller.get(run_id), str(payload.get("format") or "markdown")))
+                    return
                 else:
                     self._json({"error": "API endpoint not found"}, 404)
                     return
                 self._json({"run": run})
+                return
+            self._json({"error": "API endpoint not found"}, 404)
+        except Exception as error:
+            self._error(error)
+
+    def do_PATCH(self) -> None:
+        try:
+            parts = urlparse(self.path).path.strip("/").split("/")
+            if len(parts) == 4 and parts[:2] == ["api", "runs"] and parts[3] == "prd":
+                run = self.service.controller.update_prd(parts[2], self._payload())
+                self._json({"run": run, "prd": build_prd_document(run)})
+                return
+            if len(parts) == 3 and parts[:2] == ["api", "task-plans"]:
+                self._json(self.service.task_api.edit_plan(unquote(parts[2]), self._payload()))
                 return
             self._json({"error": "API endpoint not found"}, 404)
         except Exception as error:
@@ -345,6 +395,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             return True
         if path == "/api/task-plans/load":
             self._json(api.load_plan(payload), 201)
+            return True
+        if len(parts) == 4 and parts[:2] == ["api", "task-plans"] and parts[3] == "rederive":
+            self._json(api.rederive(unquote(parts[2]), payload))
             return True
         if path == "/api/task-runs":
             self._json(api.create_run(payload), 201)

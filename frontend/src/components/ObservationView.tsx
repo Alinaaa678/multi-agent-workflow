@@ -24,6 +24,7 @@ interface Props {
   loading?: boolean;
   error?: string | null;
   onReplay?: () => void;
+  onExport?: () => void;
 }
 
 const SUBJECT_LABELS: Record<string, string> = {
@@ -35,11 +36,11 @@ const SUBJECT_LABELS: Record<string, string> = {
 };
 
 const SUBJECT_STYLES: Record<string, { background: string; label: string }> = {
-  run: { background: 'var(--obs-run, #3b82f6)', label: '运行' },
-  stage: { background: 'var(--obs-stage, #8b5cf6)', label: '阶段' },
-  task: { background: 'var(--obs-task, #f59e0b)', label: '任务' },
-  agent: { background: 'var(--obs-agent, #22c55e)', label: '智能体' },
-  model_call: { background: 'var(--obs-model, #ec4899)', label: '模型调用' },
+  run: { background: 'var(--obs-run)', label: '运行' },
+  stage: { background: 'var(--obs-stage)', label: '阶段' },
+  task: { background: 'var(--obs-task)', label: '任务' },
+  agent: { background: 'var(--obs-agent)', label: '智能体' },
+  model_call: { background: 'var(--obs-model)', label: '模型调用' },
 };
 
 function shortHash(value?: string | null): string {
@@ -60,6 +61,7 @@ export function ObservationView({
   loading = false,
   error = null,
   onReplay,
+  onExport,
 }: Props) {
   const [traceHash, setTraceHash] = useState<string | null>(null);
 
@@ -127,7 +129,7 @@ export function ObservationView({
         </div>
         <div className="page-head-actions">
           <span className={`badge ${source === 'real' ? 'real' : 'sim'}`}><i />{source === 'real' ? '真实运行' : '模拟推演 · 真实编排器产物'}</span>
-          <button type="button" className="btn" onClick={() => void onReplay?.()} disabled={!onReplay}>导出观测数据</button>
+          <button type="button" className="btn" onClick={onExport} disabled={!onExport}>导出观测快照</button>
         </div>
       </div>
 
