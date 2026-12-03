@@ -115,13 +115,23 @@ def test_slow_poll_cannot_extend_execution_deadline(runtime_factory, monkeypatch
 
 
 def test_start_timeout_is_unknown_and_late_unit_is_cleaned(runtime_factory):
-    backend=SimulatedSandbox(start_delay=.18,never=True);r=configured(runtime_factory,backend)
+    gate=Event()
+    backend=SimulatedSandbox(never=True,start_gate=gate);r=configured(runtime_factory,backend)
     async def scenario():
-        await admit(r);result=await r.tools.execute_tool(command_request(r,timeout_seconds=.05),r.issued_controls.tool)
-        assert result['status']=='unknown' and result['stop_status']=='unknown'
-        # 迟到的 unit 由后台清理，完成时机取决于 start_delay(0.18s) 与调度器负载。
-        # 固定 sleep 在繁忙的 CI 机器上余量不足（曾出现 stopped=True 但 closed 尚未置位），
-        # 因此改为有上限的轮询：既不放宽断言，也不依赖墙钟余量。
+        await admit(r);request=command_request(r,timeout_seconds=.05)
+        task=asyncio.create_task(r.tools.execute_tool(request,r.issued_controls.tool))
+        try:
+            # 不用 to_thread 等待 started：线程池被前序测试占满时，这会和 start
+            # 互相等待。这里只轮询事件，不额外占用工作线程。
+            deadline=asyncio.get_running_loop().time()+2
+            while not backend.started.is_set() and asyncio.get_running_loop().time()<deadline:
+                await asyncio.sleep(.01)
+            assert backend.started.is_set(), "simulated sandbox start was never scheduled"
+            result=await asyncio.wait_for(task,timeout=2)
+            assert result['status']=='unknown' and result['stop_status']=='unknown'
+        finally:
+            gate.set()
+        # 迟到的 unit 由后台清理；这里用有上限的轮询等待，避免依赖墙钟余量。
         deadline=asyncio.get_running_loop().time()+3.0
         while asyncio.get_running_loop().time()<deadline:
             if backend.units and backend.units[0].stopped and backend.units[0].closed:break

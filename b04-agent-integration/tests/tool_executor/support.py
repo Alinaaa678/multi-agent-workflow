@@ -47,15 +47,16 @@ class SimulatedUnit:
 
 
 class SimulatedSandbox:
-    def __init__(self,*,files=None,exit_code=0,never=False,delay=0,start_delay=0,poll_delay=0,receipt=None,capability_override=None):
+    def __init__(self,*,files=None,exit_code=0,never=False,delay=0,start_delay=0,poll_delay=0,receipt=None,capability_override=None,start_gate=None):
         self.files=files or {};self.exit_code=exit_code;self.never=never;self.delay=delay;self.start_delay=start_delay;self.poll_delay=poll_delay
         self.receipt=receipt;self.capability_override=capability_override or {};self.units=[];self.stdout=b'check stdout';self.stderr=b'check stderr';self.truncated=False
-        self.started=threading.Event()
+        self.started=threading.Event();self.start_gate=start_gate
     def describe(self):
         return dict(kind='test-double-only',execution_modes=['mock'],filesystem_isolation=True,network_isolation=True,process_tree_stop=True,memory_limit=True,pid_limit=True,tmpfs_limit=True,**self.capability_override) if not self.capability_override else {**dict(kind='test-double-only',execution_modes=['mock'],filesystem_isolation=True,network_isolation=True,process_tree_stop=True,memory_limit=True,pid_limit=True,tmpfs_limit=True),**self.capability_override}
     def verify(self,spec):pass
     def start(self,spec,unit_ref):
         self.started.set()
+        if self.start_gate:self.start_gate.wait()
         if self.start_delay:time.sleep(self.start_delay)
         unit=SimulatedUnit(self,spec,unit_ref);self.units.append(unit);return unit
     def stop_existing(self,unit_ref,timeout_seconds):

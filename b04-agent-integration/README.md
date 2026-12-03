@@ -7,6 +7,7 @@
 三模块离线闭环可运行 `python examples/tool_executor_demo.py`：模型使用确定性 mock，文件写入、结构自检和候选提交使用实际模块。命令执行要求可验证的隔离后端，未配置时返回 `TOOL_PROFILE_UNSUPPORTED`。最新联合回归及 Docker 验证范围见工具实现说明；以下 model_adapter 表格保留其最初交付的验证记录。
 
 最新源码全量回归：**592 项通过、1 项可选 Docker 集成测试跳过**（model_adapter 136、agent_runner 84、tool_executor 162、参考后端 210 项通过）。先前通用模块的分发包为 `dist/se_workflow_b04-0.3.0-py3-none-any.whl`。
+2026-12-03 本机全量复核为 **685 passed、1 skipped**；上面的 592 项分项统计保留为历史记录。
 
 下文保留 model_adapter 的接口与验证说明。实现依据 [B04 协议 v0.2.1](<./B04_任务执行协议设计.md>) 和 [model_adapter 设计 v0.1.1](<./B04_model_adapter模块设计.md>)。当前分发包版本为 `0.3.0`，运行契约为 `b04.model.v0.1`／`b04.tool.v0.1`／`b04.exec.v0.2`。
 
