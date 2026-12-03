@@ -7,7 +7,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "b02-workflow-agent"))
-from backend.phase_bridge import r1_to_design_spec, _r1_content_hash  # noqa: E402
+from backend.adapters import r1_content_hash  # noqa: E402
+from backend.phase_bridge import r1_to_design_spec  # noqa: E402
 from backend.store import BlackboardStore  # noqa: E402
 
 S = ["待办", "进行中", "阻塞", "完成"]
@@ -265,6 +266,9 @@ def main():
         if r["req_id"] in DISAMBIG else r
         for r in r1["requirements"]
     ]
+    r1["generation_source"] = "rules"
+    digest = r1_content_hash(r1)
+    r1.update({"r1_id": f"R1-{digest[:12]}", "sha256": digest, "revision": 1, "parent_r1_id": None})
     contract = synth()
     rid = "RUN-FULLSYNTH-" + uuid.uuid4().hex[:8].upper()
     now = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
@@ -277,7 +281,7 @@ def main():
             "assumptions": [], "claims": [], "clusters": [], "objections": [],
             "stances": [], "decisions": [], "requirements_draft": {},
             "r1": r1,
-            "design_refinement": {"contract": contract, "summary": "确定性合成完整 7 条（未完成含阻塞）", "generation_source": "llm", "r1_sha256": _r1_content_hash(r1)},
+            "design_refinement": {"contract": contract, "summary": "确定性合成完整 7 条（未完成含阻塞）", "generation_source": "rules", "r1_sha256": digest},
         },
     }
     spec = r1_to_design_spec(run, None)

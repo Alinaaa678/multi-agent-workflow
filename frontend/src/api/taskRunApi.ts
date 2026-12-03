@@ -11,7 +11,7 @@
  */
 
 import { normalizeStatus } from '../constants/status';
-import type { DataSource, Task, TaskStatus } from '../types/task';
+import type { DataSource, Task, TaskStatus, TestEvidence } from '../types/task';
 
 export interface RunSnapshot {
   run_id: string;
@@ -26,6 +26,7 @@ export interface RunSnapshot {
   completed: number;
   total: number;
   events_count: number;
+  source_discussion_run_id?: string | null;
   tasks: Record<string, unknown>[];
   topological_order: string[];
   deliverable_url?: string;
@@ -115,6 +116,7 @@ export interface TaskApiResult {
     status: string;
     completed: number;
     total: number;
+    source_discussion_run_id?: string | null;
     deliverable_url?: string;
   };
   dag: DagPayload;
@@ -127,6 +129,22 @@ function asStringArray(value: unknown): string[] {
 
 function asNumber(value: unknown, fallback = 0): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function taskEvidence(raw: Record<string, unknown>): TestEvidence[] {
+  if (!Array.isArray(raw.test_results)) {
+    if (Array.isArray(raw.attempts) && raw.attempts.length > 0) return [];
+    return asStringArray(raw.evidence_refs).map((case_id) => ({ case_id, passed: true, detail: '' }));
+  }
+  return raw.test_results.flatMap((result) => {
+    if (!result || typeof result.test_id !== 'string'
+      || (result.status !== 'PASS' && result.status !== 'FAIL')) return [];
+    return [{
+      case_id: result.test_id,
+      passed: result.status === 'PASS',
+      detail: typeof result.log_sha256 === 'string' ? `日志哈希 ${result.log_sha256}` : '',
+    }];
+  });
 }
 
 /** 把 B02 快照里的单个任务记录映射成界面 Task。 */
@@ -156,9 +174,7 @@ export function mapSnapshotTask(raw: Record<string, unknown>, source: DataSource
         desc: String(artifact.kind ?? ''),
       };
     }),
-    evidence: (Array.isArray(raw.attempts) ? raw.attempts : []).length
-      ? []
-      : asStringArray(raw.evidence_refs).map((ref) => ({ case_id: ref, passed: true, detail: '' })),
+    evidence: taskEvidence(raw),
     objections: knownIssues.concat(findings as unknown as Record<string, unknown>[]).map((item, index) => {
       const issue = item as Record<string, unknown>;
       return {
@@ -257,6 +273,43 @@ export interface PatchPlanResult {
   revision: number;
 }
 
+type PlanTaskDocument = Record<string, unknown> & { task_id: string };
+
+export class PlanRevisionConflict extends Error {
+  readonly expectedRevision: number;
+  readonly currentRevision: number;
+
+  constructor(message: string, expectedRevision: number, currentRevision: number) {
+    super(message);
+    this.name = 'PlanRevisionConflict';
+    this.expectedRevision = expectedRevision;
+    this.currentRevision = currentRevision;
+  }
+}
+
+async function fetchPlanDocument(baseUrl: string, planId: string, latest = false) {
+  const base = baseUrl.replace(/\/+$/, '');
+  const current = await fetchJson<{ plan?: { plan_id: string; document?: { revision?: number; tasks: PlanTaskDocument[] } } }>(
+    `${base}/api/task-plans/${encodeURIComponent(planId)}${latest ? '?latest=true' : ''}`,
+  );
+  const plan = current.plan;
+  const document = plan?.document;
+  if (!plan || !document || !Array.isArray(document.tasks)) {
+    throw new Error('计划详情缺少任务列表');
+  }
+  return { planId: plan.plan_id, revision: document.revision ?? 1, tasks: document.tasks };
+}
+
+export async function fetchLatestPlan(baseUrl: string, planId: string) {
+  const plan = await fetchPlanDocument(baseUrl, planId, true);
+  return { ...plan, tasks: plan.tasks.map((task) => mapSnapshotTask(task)) };
+}
+
+export async function createTaskRunFromPlan(baseUrl: string, planId: string): Promise<{ run: RunSnapshot }> {
+  const base = baseUrl.replace(/\/+$/, '');
+  return postJson(`${base}/api/task-runs`, { plan_id: planId });
+}
+
 /** C-1b：整份提交任务列表；revision 先从计划详情读取，CAS 失败由后端返回 409。 */
 export async function patchPlan(
   baseUrl: string,
@@ -265,21 +318,30 @@ export async function patchPlan(
 ): Promise<PatchPlanResult> {
   const base = baseUrl.replace(/\/+$/, '');
   const encoded = encodeURIComponent(planId);
-  const current = await fetchJson<{ plan?: { document?: { revision?: number } } }>(
-    `${base}/api/task-plans/${encoded}`,
-  );
-  const expected = current.plan?.document?.revision ?? 1;
+  const document = await fetchPlanDocument(baseUrl, planId);
+  const expectedRevision = document.revision;
+  // 任务快照的 outputs 是运行工件，计划文档的 outputs 是声明的路径。
+  const originals = new Map(document.tasks.map((task) => [task.task_id, task]));
+  const tasks = body.tasks.map((draft) => {
+    const original = originals.get(draft.task_id);
+    return original
+      ? { ...original, goal: draft.goal, depends_on: draft.depends_on }
+      : draft;
+  });
   const response = await fetch(`${base}/api/task-plans/${encoded}`, {
     method: 'PATCH',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...body, expected_revision: expected }),
+    body: JSON.stringify({ ...body, tasks, expected_revision: expectedRevision }),
   });
   if (!response.ok) {
-    let detail = `${response.status} ${response.statusText}`;
-    try {
-      detail = errorMessage(await response.json(), detail);
-    } catch {
-      // 非 JSON 错误体：保留状态码描述
+    const raw = await response.json().catch(() => null) as {
+      error?: { code?: string; current_revision?: number };
+    } | null;
+    const detail = errorMessage(raw, `${response.status} ${response.statusText}`);
+    const error = raw?.error;
+    if (response.status === 409 && error?.code === 'REVISION_CONFLICT'
+      && typeof error.current_revision === 'number' && Number.isInteger(error.current_revision)) {
+      throw new PlanRevisionConflict(detail, expectedRevision, error.current_revision);
     }
     throw new Error(detail);
   }
@@ -426,7 +488,10 @@ export async function fetchTaskRun(
       status: run.status,
       completed: run.completed,
       total: run.total,
-      deliverable_url: run.deliverable_url,
+      source_discussion_run_id: run.source_discussion_run_id,
+      deliverable_url: run.deliverable_url && /^https?:\/\//i.test(base)
+        ? new URL(run.deliverable_url, base).href
+        : run.deliverable_url,
     },
     dag: dagResponse.dag,
     events: eventsResponse.events ?? [],

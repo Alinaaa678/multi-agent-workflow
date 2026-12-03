@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   mapSnapshotTask,
+  patchPlan,
   replayTaskRun,
   restoreTaskRun,
   statusFromEvents,
@@ -32,6 +33,11 @@ describe('mapSnapshotTask', () => {
         input_snapshot: 'snap-9',
         artifacts: [{ path: 'backend/handler.py', sha256: 'abcdef123456', kind: 'source' }],
         attempts: [{ attempt_id: 2, retry_count: 1, state: 'SUCCEEDED', started_at: 't1', finished_at: 't2' }],
+        evidence_refs: ['legacy'],
+        test_results: [
+          { test_id: 'TC-PASS', status: 'PASS', log_sha256: 'test-hash' },
+          { test_id: 'TC-FAIL', status: 'FAIL' },
+        ],
         review: { decision: 'changes_requested', findings: [{ code: 'F-1', severity: 'blocking', message: '缺少测试' }] },
         duration_seconds: 1.25,
       },
@@ -44,6 +50,10 @@ describe('mapSnapshotTask', () => {
     expect(task.input_snapshot).toBe('snap-9');
     expect(task.outputs[0].version).toBe('abcdef12');
     expect(task.attempts[0].result).toBe('success');
+    expect(task.evidence).toEqual([
+      { case_id: 'TC-PASS', passed: true, detail: '日志哈希 test-hash' },
+      { case_id: 'TC-FAIL', passed: false, detail: '' },
+    ]);
     expect(task.review?.decision).toBe('changes_requested');
     expect(task.objections).toHaveLength(1);
     expect(task.objections[0].reason).toContain('缺少测试');
@@ -77,6 +87,40 @@ afterEach(() => {
 function jsonResponse(body: unknown) {
   return { ok: true, json: async () => body, status: 200, statusText: 'OK' };
 }
+
+it('保存依赖编辑时保留原计划的产物路径、预算和图语义', async () => {
+  const original = {
+    task_id: 'T-02',
+    goal: '原目标',
+    depends_on: [],
+    outputs: ['work/expected.md'],
+    project_id: 'test-project',
+    timeout: 300,
+    retry_budget: 2,
+    node_type: 'task',
+  };
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(jsonResponse({ plan: { document: { revision: 3, tasks: [original] } } }))
+    .mockResolvedValueOnce(jsonResponse({ revision: 4 }));
+  vi.stubGlobal('fetch', fetchMock);
+  const draft = mapSnapshotTask({
+    task_id: original.task_id,
+    goal: '原目标',
+    depends_on: ['T-01'],
+    artifacts: [{ path: 'work/actual.md' }],
+  });
+
+  await patchPlan('http://127.0.0.1:7100', 'PLAN-TEST-v1.2', { tasks: [draft] });
+
+  expect(fetchMock).toHaveBeenNthCalledWith(
+    2,
+    'http://127.0.0.1:7100/api/task-plans/PLAN-TEST-v1.2',
+    expect.objectContaining({
+      method: 'PATCH',
+      body: JSON.stringify({ tasks: [{ ...original, depends_on: ['T-01'] }], expected_revision: 3 }),
+    }),
+  );
+});
 
 /**
  * 回归：B02 的 replay/restore 响应带一层包装（`{replay: {...}}` / `{restore: {...}}`）。

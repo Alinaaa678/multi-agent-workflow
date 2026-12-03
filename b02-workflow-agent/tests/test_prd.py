@@ -149,6 +149,17 @@ class PrdDocumentTests(unittest.TestCase):
         self.assertEqual(1, document["revision"])
         self.assertEqual("user-edit", document["generation_source"])
         self.assertEqual("构建活动报名与签到工具", document["title"])
+        published = self.controller.run_until_control_point(run["run_id"])
+        self.assertEqual("COMPLETED", published["status"])
+        self.assertEqual("组织者可以发布活动", published["blackboard"]["r1"]["requirements"][0]["description"])
+        self.assertEqual(1, published["blackboard"]["r1"]["revision"])
+        document = build_prd_document(published)
+        self.assertEqual(2, document["revision"])
+        self.assertEqual([2, 1, 0], [version["revision"] for version in document["versions"]])
+
+        revised = self.controller.update_prd(run["run_id"], self.payload(published))
+        self.assertEqual(3, build_prd_document(revised)["revision"])
+        self.assertEqual(2, revised["blackboard"]["r1"]["revision"])
 
 
 if __name__ == "__main__":

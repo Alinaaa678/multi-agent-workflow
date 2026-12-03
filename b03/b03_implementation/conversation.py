@@ -53,6 +53,8 @@ class ConversationStore:
                     kind TEXT NOT NULL,
                     action TEXT,
                     target_role TEXT,
+                    opponent_role TEXT,
+                    ref_id TEXT,
                     content TEXT NOT NULL,
                     created_at TEXT NOT NULL,
                     consumed_at TEXT,
@@ -62,6 +64,11 @@ class ConversationStore:
                     ON conversation_messages(run_id, consumed_at);
                 """
             )
+            conn.execute("BEGIN IMMEDIATE")
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(conversation_messages)")}
+            for column in ("opponent_role", "ref_id"):
+                if column not in columns:
+                    conn.execute(f"ALTER TABLE conversation_messages ADD COLUMN {column} TEXT")
             conn.commit()
 
     def append(
@@ -73,6 +80,8 @@ class ConversationStore:
         kind: str = "user",
         action: str | None = None,
         target_role: str | None = None,
+        opponent_role: str | None = None,
+        ref_id: str | None = None,
         message_id: str | None = None,
     ) -> dict:
         if not isinstance(content, str) or not content.strip():
@@ -88,6 +97,8 @@ class ConversationStore:
             "kind": kind,
             "action": action,
             "target_role": target_role,
+            "opponent_role": opponent_role,
+            "ref_id": ref_id,
             "content": content.strip(),
             "created_at": _now(),
             "consumed_at": None,
@@ -97,8 +108,10 @@ class ConversationStore:
             conn.execute(
                 """
                 INSERT INTO conversation_messages
-                    (message_id, run_id, role, kind, action, target_role, content, created_at, consumed_at, applied_to)
-                VALUES (:message_id, :run_id, :role, :kind, :action, :target_role, :content, :created_at, :consumed_at, :applied_to)
+                    (message_id, run_id, role, kind, action, target_role, opponent_role, ref_id,
+                     content, created_at, consumed_at, applied_to)
+                VALUES (:message_id, :run_id, :role, :kind, :action, :target_role, :opponent_role, :ref_id,
+                        :content, :created_at, :consumed_at, :applied_to)
                 """,
                 message,
             )
@@ -116,6 +129,14 @@ class ConversationStore:
                 (run_id,),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def pending_count(self, run_id: str) -> int:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) FROM conversation_messages WHERE run_id=? AND consumed_at IS NULL",
+                (run_id,),
+            ).fetchone()
+        return int(row[0])
 
     def mark_consumed(self, message_id: str, applied_to: str) -> dict | None:
         with self._connect() as conn:

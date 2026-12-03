@@ -6,6 +6,8 @@ import json
 import re
 from typing import Any
 
+from .adapters import specification_texts
+
 
 _PROPOSAL_LABELS = {
     "title": "方案名称",
@@ -39,10 +41,11 @@ def parse_proposal(raw: Any) -> dict[str, Any]:
     text = re.sub(r"\n?<!--\s*generation_source:[^>]+-->\s*$", "", text).strip()
     if not text:
         return {}
-    for parser in (json.loads, ast.literal_eval):
+    parsers = (json.loads, ast.literal_eval) if len(text) <= 16000 else (json.loads,)
+    for parser in parsers:
         try:
             parsed = parser(text)
-        except (ValueError, SyntaxError, json.JSONDecodeError):
+        except (ValueError, SyntaxError, RecursionError):
             continue
         if isinstance(parsed, dict):
             return parsed
@@ -68,9 +71,7 @@ def _coalesce_text_list(value: Any) -> list[str]:
 def current_prd_revision(run: dict[str, Any]) -> int:
     board = run.get("blackboard") or {}
     r1 = board.get("r1") or {}
-    if r1:
-        return int(r1.get("revision") or 1)
-    return int(board.get("prd_revision") or 0)
+    return max(int(board.get("prd_revision") or 0), int(r1.get("revision") or (1 if r1 else 0)))
 
 
 def prd_snapshot(run: dict[str, Any], *, note: str = "", edited_at: str = "") -> dict[str, Any]:
@@ -78,6 +79,7 @@ def prd_snapshot(run: dict[str, Any], *, note: str = "", edited_at: str = "") ->
     r1 = board.get("r1") or {}
     draft = board.get("requirements_draft") or {}
     requirements = r1.get("requirements") if r1 else draft.get("requirements")
+    scope = copy.deepcopy((r1 or draft).get("scope") or {})
     source = str(r1.get("generation_source") or draft.get("generation_source") or "local-heuristic")
     requirements = copy.deepcopy(list(requirements or []))
     for item in requirements:
@@ -103,7 +105,12 @@ def prd_snapshot(run: dict[str, Any], *, note: str = "", edited_at: str = "") ->
         },
         "proposal": parse_proposal(board.get("proposal_draft")),
         "requirements": requirements,
-        "open_questions": list(board.get("open_questions") or []),
+        "scope": scope,
+        "open_questions": specification_texts([
+            *specification_texts(scope.get("open_questions")),
+            *specification_texts(draft.get("open_questions")),
+            *specification_texts(board.get("open_questions")),
+        ]),
     }
 
 
@@ -112,8 +119,11 @@ def build_prd_document(run: dict[str, Any]) -> dict[str, Any]:
     board = run.get("blackboard") or {}
     current = prd_snapshot(run)
     versions = copy.deepcopy(board.get("prd_versions") or [])
-    if not versions:
-        versions = [copy.deepcopy(current)]
+    if not any(
+        int(item.get("revision") or 0) == current["revision"] and item.get("r1_id") == current["r1_id"]
+        for item in versions
+    ):
+        versions.append(copy.deepcopy(current))
     versions.sort(key=lambda item: int(item.get("revision") or 0), reverse=True)
     return {
         "schema_version": "prd.v1",
@@ -125,118 +135,8 @@ def build_prd_document(run: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _label(key: Any) -> str:
+def proposal_label(key: Any) -> str:
     return _PROPOSAL_LABELS.get(str(key), str(key).replace("_", " "))
-
-
-def _scalar(value: Any) -> str:
-    if value is None:
-        return "未填写"
-    if isinstance(value, bool):
-        return "是" if value else "否"
-    return str(value)
-
-
-def _append_proposal_value(lines: list[str], value: Any, level: int) -> None:
-    if isinstance(value, dict):
-        for key, item in value.items():
-            lines.extend(["", f"{'#' * min(level, 5)} {_label(key)}", ""])
-            _append_proposal_value(lines, item, level + 1)
-        return
-    if isinstance(value, list):
-        if not value:
-            lines.append("暂无。")
-            return
-        for item in value:
-            if isinstance(item, dict):
-                parts = [f"**{_label(key)}**：{_scalar(val)}" for key, val in item.items() if not isinstance(val, (dict, list))]
-                lines.append(f"- {'；'.join(parts) if parts else _scalar(item)}")
-                for key, nested in item.items():
-                    if isinstance(nested, (dict, list)):
-                        lines.append("")
-                        _append_proposal_value(lines, nested, level + 1)
-            elif isinstance(item, list):
-                lines.append(f"- {_scalar(item)}")
-            else:
-                lines.append(f"- {_scalar(item)}")
-        return
-    lines.append(_scalar(value))
-
-
-def _source_label(source: str) -> str:
-    return {
-        "llm": "真实模型讨论",
-        "user-edit": "用户修订",
-        "local-heuristic": "离线规则讨论",
-        "local-offline-fallback": "离线规则讨论",
-    }.get(source, source or "未记录")
-
-
-def prd_markdown(document: dict[str, Any]) -> str:
-    overview = document["overview"]
-    revision = int(document.get("revision") or 0)
-    lines = [
-        f"# {document['title']} · 产品需求文档",
-        "",
-        f"> 文档状态：{document.get('status') or 'DRAFT'} · 版本：r{revision} · 来源：{_source_label(str(document.get('generation_source') or ''))}",
-        f"> 项目编号：{document['run_id']}" + (f" · R1：{document['r1_id']}" if document.get("r1_id") else ""),
-        "",
-        "## 项目概述",
-        "",
-        f"**项目想法**：{overview.get('idea') or document['title']}",
-        "",
-        f"**约束与目标**：{overview.get('constraints') or '未填写'}",
-        "",
-        f"**问题定义**：{overview.get('problem') or '尚未形成'}",
-        "",
-        "### 关键假设",
-        "",
-    ]
-    assumptions = overview.get("assumptions") or []
-    lines.extend([f"- {item}" for item in assumptions] or ["暂无。"])
-    if document.get("proposal"):
-        lines.extend(["", "## 产品方案"])
-        _append_proposal_value(lines, document["proposal"], 3)
-    lines.extend(["", "## 功能需求", ""])
-    for requirement in document.get("requirements") or []:
-        lines.extend([
-            f"### {requirement.get('req_id') or 'REQ'} · {requirement.get('description') or '未命名需求'}",
-            "",
-            f"- **优先级**：{requirement.get('priority') or '未设置'}",
-            f"- **状态**：{requirement.get('status') or '未记录'}",
-            "",
-            "**验收条件**",
-            "",
-        ])
-        acceptance = requirement.get("acceptance") or []
-        if isinstance(acceptance, str):
-            acceptance = [acceptance]
-        lines.extend([f"- {item}" for item in acceptance] or ["- 待补充"])
-        constraints = requirement.get("constraints") or []
-        if isinstance(constraints, str):
-            constraints = [constraints]
-        if constraints:
-            lines.extend(["", "**约束**", ""])
-            lines.extend(f"- {item}" for item in constraints)
-        lines.append("")
-    if not document.get("requirements"):
-        lines.append("讨论尚未产出需求条目。")
-    lines.extend(["", "## 开放问题", ""])
-    lines.extend([f"- {item}" for item in document.get("open_questions") or []] or ["暂无开放问题。"])
-    lines.extend([
-        "",
-        "## 版本记录",
-        "",
-        "| 版本 | 来源 | 时间 | 说明 |",
-        "|---|---|---|---|",
-    ])
-    for version in document.get("versions") or []:
-        lines.append(
-            f"| r{int(version.get('revision') or 0)} | {_source_label(str(version.get('generation_source') or ''))} "
-            f"| {version.get('edited_at') or '未记录'} | {str(version.get('note') or '版本快照').replace('|', '／')} |"
-        )
-    lines.extend(["", "---", "本文档仅包含产品需求与方案，不包含 Agent 控制事件、流程伪代码或执行日志。", ""])
-    return "\n".join(lines)
 
 
 def export_prd(run: dict[str, Any], format: str) -> dict[str, str]:
@@ -250,8 +150,7 @@ def export_prd(run: dict[str, Any], format: str) -> dict[str, str]:
         }
     if format != "markdown":
         raise ValueError("PRD 仅支持 JSON 或 Markdown 导出。")
-    return {
-        "filename": f"{run['run_id']}_PRD_r{revision}.md",
-        "mime": "text/markdown;charset=utf-8",
-        "content": prd_markdown(document),
-    }
+    from .specification_review import requirements_document
+
+    review = requirements_document(run, prd=document)
+    return {"filename": review["filename"], "mime": "text/markdown;charset=utf-8", "content": review["markdown"]}

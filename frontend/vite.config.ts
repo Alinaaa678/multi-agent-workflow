@@ -12,6 +12,10 @@ export default defineConfig({
         target: 'http://127.0.0.1:7100',
         changeOrigin: true,
       },
+      '/preview': {
+        target: 'http://127.0.0.1:7100',
+        changeOrigin: true,
+      },
       '/ws': {
         target: 'ws://127.0.0.1:7100',
         ws: true,

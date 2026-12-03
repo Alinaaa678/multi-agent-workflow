@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO = ROOT.parent
@@ -14,8 +15,9 @@ for candidate in (ROOT, REPO / "b03"):
     if str(candidate) not in sys.path:
         sys.path.insert(0, str(candidate))
 
-from backend.adapters import ROLES, LocalAgentGateway  # noqa: E402
+from backend.adapters import ROLES, LocalAgentGateway, RequirementGateway  # noqa: E402
 from backend.controller import DiscussionController  # noqa: E402
+from backend.errors import InvalidTransition  # noqa: E402
 from backend.phase_bridge import apply_semantic_review, r1_to_design_spec  # noqa: E402
 from backend.store import BlackboardStore  # noqa: E402
 from b03_implementation.baseline_history import BaselineHistory  # noqa: E402
@@ -40,9 +42,15 @@ class FakeLLM:
                 "requirements": [
                     {
                         "req_id": "REQ-01",
+                        "title": "发布失物信息",
                         "description": "用户可以发布并查询物品信息。",
                         "priority": "Must",
+                        "actor": "发布者",
+                        "preconditions": ["发布者已登录"],
+                        "main_flow": ["填写物品标题并提交", "保存并返回物品编号"],
+                        "exception_flows": ["标题缺失时提示修改"],
                         "acceptance": ["标题不超过 80 字且必填", "发布后可以按编号查询"],
+                        "constraints": ["仅使用测试账号"] if payload.get("user_context") else [],
                     },
                     {
                         "req_id": "REQ-02",
@@ -51,7 +59,8 @@ class FakeLLM:
                         "acceptance": ["未授权用户不能查看联系方式", "申请状态变化可追踪"],
                     },
                 ],
-                "open_questions": [],
+                "scope": {"goals": ["让用户查询失物"], "target_users": ["校内用户"], "out_of_scope": ["跨校信息交换"]},
+                "open_questions": ["待明确物品照片数上限"],
             }
         if "需求分析 Agent" in system:
             answers = payload.get("answers") or []
@@ -69,9 +78,20 @@ class FakeLLM:
                 "assumptions": ["首期范围仍需验证"],
                 "impact": "影响 Proposal 的范围和验证计划。",
             }
+        if (context or {}).get("node_id") == "OBJECTION_GUIDANCE":
+            return {"suggestions": [{
+                "objection_id": item["objection_id"],
+                "plain_summary": "要看看用户能否顺利走完核心流程。",
+                "proposal": "先用测试账号走一遍最小流程，保留实际使用频率作为待验证假设。",
+                "check": "上线前核对试用日志与访谈记录。",
+            } for item in payload["objections"]]}
         if "结构化批判" in system:
             round_number = int(payload.get("round") or 1)
             resolving = round_number > 1
+            owned_ids = [
+                item["objection_id"] for item in payload.get("objections", [])
+                if item.get("status") == "open" and item.get("guidance") and item["raised_by"] == role
+            ] if resolving else []
             return {
                 "objections": [] if resolving or role != "质疑者" else [{
                     "target_id": "C001",
@@ -81,10 +101,8 @@ class FakeLLM:
                     "evidence": "当前没有用户调研记录。",
                     "status": "open",
                 }],
-                "resolved_ids": [
-                    item["objection_id"] for item in payload.get("objections", [])
-                    if item.get("status") in ("open", "responded")
-                ] if resolving else [],
+                "resolved_ids": owned_ids,
+                "resolution_reasons": dict.fromkeys(owned_ids, "原型范围限定为测试账号，使用频率留待上线前核实。"),
                 "stance": {
                     "stance": "Agree" if resolving else "Conditional",
                     "reason": "上一轮异议已回应。" if resolving else "需要补充验证条件。",
@@ -204,6 +222,63 @@ class BFollowUpTests(unittest.TestCase):
         run = self.controller.run_until_control_point(run["run_id"])
         spec = r1_to_design_spec(run, self.history)
         self.assertEqual(spec["baseline"]["baseline_id"], decision["applied_to"])
+
+    def test_architect_proposes_before_roles_review_and_requirements_receive_user_feedback(self):
+        self.controller.requirements = RequirementGateway(self.llm)
+        run_id = self.controller.create_run("构建校园失物招领平台")["run_id"]
+        feedback = "首期演示仅使用测试账号。"
+        self.controller.add_message(run_id, feedback)
+        run = self.controller.run_until_control_point(run_id)
+        self.assertEqual("COMPLETED", run["status"])
+        objection = run["blackboard"]["objections"][0]
+        self.assertIn("试用日志", objection["guidance"]["check"])
+        self.assertEqual("resolved", objection["status"])
+        self.assertIn("质疑者复核", objection["response"])
+        events = [event["type"] for event in run["events"]]
+        self.assertLess(events.index("OBJECTION_GUIDANCE_PREPARED"), events.index("CRITIQUE_LOOP"))
+        self.assertNotIn("WAITING_HUMAN", [event["after"]["status"] for event in run["events"]])
+        requirement_call = next(call for call in self.llm.calls if "软件工程需求分析 Agent" in call["system"])
+        self.assertIn(feedback, json.loads(requirement_call["user"])["user_context"])
+        r1 = run["blackboard"]["r1"]
+        self.assertIn("待明确物品照片数上限", r1["scope"]["open_questions"])
+        self.assertIn("填写物品标题并提交", r1["requirements"][0]["main_flow"])
+        proposal_review = next(call for call in self.llm.calls if "独立审阅 Proposal" in call["system"])
+        self.assertIn("标题缺失时提示修改", json.loads(proposal_review["user"])["requirements_draft"]["requirements"][0]["exception_flows"])
+        spec = r1_to_design_spec(run, self.history)
+        self.assertEqual(r1["sha256"], spec["baseline"]["r1_sha256"])
+        self.assertIn("仅使用测试账号", spec["requirements"][0]["constraints"])
+
+    def test_reconsider_uses_existing_discussion_and_rejects_stale_request(self):
+        run_id = self.controller.create_run("构建设备预约工具", max_rounds=1)["run_id"]
+        stopped = self.controller.run_until_control_point(run_id)
+        self.assertEqual("STOPPED", stopped["status"])
+        self.assertIsNone(stopped["blackboard"]["r1"])
+        event_id = stopped["events"][-1]["event_id"]
+        completed = self.controller.recover(run_id, event_id)
+        self.assertEqual("COMPLETED", completed["status"])
+        self.assertEqual(stopped["events"], completed["events"][:len(stopped["events"])])
+        self.assertEqual(2, completed["max_rounds"])
+        self.assertTrue(self.controller.replay(run_id)["passed"])
+        with self.assertRaisesRegex(InvalidTransition, "状态已更新"):
+            self.controller.recover(run_id, event_id)
+
+    def test_bad_critique_schema_retries_only_the_failed_role(self):
+        original = self.llm.complete_json
+        attempts = []
+
+        def response(**kwargs):
+            context = kwargs.get("context") or {}
+            if context.get("node_id") == "CRITIQUE":
+                payload = json.loads(kwargs["user"])
+                attempts.append((context["role"], bool(payload.get("schema_error"))))
+                if payload["round"] == 1 and context["role"] == "用户研究员" and not payload.get("schema_error"):
+                    return {"objections": {}}
+            return original(**kwargs)
+
+        with patch.object(self.llm, "complete_json", side_effect=response):
+            run = self.completed_run()
+        self.assertEqual("COMPLETED", run["status"])
+        self.assertEqual([("用户研究员", True)], [attempt for attempt in attempts if attempt[1]])
 
     def test_fast_modes_publish_r1_and_design_spec(self):
         for mode in ("simplified", "minimal"):

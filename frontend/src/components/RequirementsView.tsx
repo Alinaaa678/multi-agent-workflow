@@ -1,18 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  exportPrdDocument,
-  getDesignSpec,
   getDiscussionRun,
-  getPrdDocument,
+  getSpecificationReview,
   getVisualization,
   listDiscussionRuns,
   refineDesignContract,
   reviewDesignSemantics,
   updatePrdDocument,
   type DiscussionRun,
-  type DiscussionSignoff,
   type PrdDocument,
   type RequirementItem,
+  type SpecificationReview,
   type VisualizationData,
 } from '../api/workbenchApi';
 import {
@@ -20,6 +18,8 @@ import {
   narrativeForDiscussionStatus,
 } from '../constants/naturalLanguage';
 import type { DataSource } from '../types/task';
+import { downloadSpecification } from '../utils/export';
+import { SpecificationBlocks, SpecificationDocumentView } from './SpecificationDocumentView';
 
 interface Props {
   apiBase: string;
@@ -27,23 +27,6 @@ interface Props {
   selectedRunId: string;
   onSelectRun: (runId: string) => void;
   onCreateTaskRun: (runId: string) => void;
-}
-
-interface DesignReview {
-  structural_status?: string;
-  semantic_status?: string;
-  checks?: { check_id: string; status: string; detail: string }[];
-  failed_checks?: string[];
-  assumptions?: { field: string; source: string; detail: string }[];
-  summary?: string;
-  semantic_review?: {
-    summary?: string;
-    review_source?: string;
-    reviewed_at?: string;
-    reviewed_sha256?: string;
-    signoffs?: DiscussionSignoff[];
-    risks?: string[];
-  };
 }
 
 interface PrdEditorState {
@@ -89,10 +72,14 @@ function statusLabel(status: string): string {
   return { CONFIRMED: '已确认', IN_REVIEW: '讨论中', DRAFT: '草稿' }[status] || status;
 }
 
-function proposalText(proposal: Record<string, unknown>): string {
-  const entries = Object.entries(proposal);
-  if (entries.length === 1 && entries[0][0] === 'summary') return String(entries[0][1] ?? '');
-  return JSON.stringify(proposal, null, 2);
+function proposalText(value: unknown): string {
+  if (Array.isArray(value)) return value.map((item) => proposalText(item)).join('\n');
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value);
+    if (entries.length === 1 && entries[0][0] === 'summary') return proposalText(entries[0][1]);
+    return entries.map(([key, item]) => `${PROPOSAL_LABELS[key] || key}\n${proposalText(item)}`).join('\n\n');
+  }
+  return String(value ?? '');
 }
 
 function editorFromPrd(prd: PrdDocument): PrdEditorState {
@@ -161,17 +148,6 @@ function ProposalView({ proposal }: { proposal: Record<string, unknown> }) {
   return <div className="prd-proposal"><ProposalValue value={proposal} /></div>;
 }
 
-function downloadFile(filename: string, mime: string, content: string) {
-  const url = URL.createObjectURL(new Blob([content], { type: mime }));
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 0);
-}
-
 export function RequirementsView({
   apiBase,
   source,
@@ -181,9 +157,9 @@ export function RequirementsView({
 }: Props) {
   const isReal = source === 'real';
   const [runs, setRuns] = useState<DiscussionRun[]>([]);
-  const [detail, setDetail] = useState<DiscussionRun | null>(null);
-  const [prd, setPrd] = useState<PrdDocument | null>(null);
-  const [designSpec, setDesignSpec] = useState<Record<string, unknown> | null>(null);
+  const [loadedRun, setDetail] = useState<DiscussionRun | null>(null);
+  const [loadedPrd, setPrd] = useState<PrdDocument | null>(null);
+  const [loadedReview, setReview] = useState<SpecificationReview | null>(null);
   const [visualization, setVisualization] = useState<VisualizationData | null>(null);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('document');
   const [reviewing, setReviewing] = useState<'refine' | 'review' | null>(null);
@@ -194,8 +170,10 @@ export function RequirementsView({
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [editor, setEditor] = useState<PrdEditorState | null>(null);
   const [saving, setSaving] = useState(false);
-  const [exporting, setExporting] = useState<'markdown' | 'json' | null>(null);
-  const loading = isReal && Boolean(selectedRunId) && detail?.run_id !== selectedRunId && !error;
+  const detail = loadedRun?.run_id === selectedRunId ? loadedRun : null;
+  const prd = loadedPrd?.run_id === selectedRunId ? loadedPrd : null;
+  const specification = loadedReview?.run_id === selectedRunId && loadedReview.prd.revision === prd?.revision ? loadedReview : null;
+  const loading = isReal && Boolean(selectedRunId) && !detail && !error;
 
   useEffect(() => {
     if (!isReal) return undefined;
@@ -216,17 +194,16 @@ export function RequirementsView({
     const controller = new AbortController();
     void Promise.all([
       getDiscussionRun(apiBase, selectedRunId, controller.signal),
-      getPrdDocument(apiBase, selectedRunId, controller.signal),
-      getDesignSpec(apiBase, selectedRunId, controller.signal).catch(() => null),
+      getSpecificationReview(apiBase, selectedRunId, controller.signal),
       getVisualization(apiBase, selectedRunId, controller.signal),
     ])
-      .then(([detailData, prdData, specData, visualData]) => {
+      .then(([detailData, review, visualData]) => {
         if (controller.signal.aborted) return;
         setDetail(detailData.run);
-        setPrd(prdData.prd);
-        setDesignSpec(specData?.design_spec ?? null);
+        setPrd(review.prd);
+        setReview(review);
         setVisualization(visualData);
-        setExpanded(new Set(prdData.prd.requirements.map((item) => item.req_id)));
+        setExpanded(new Set(review.prd.requirements.map((item) => item.req_id)));
         setEditor(null);
         setActiveTab('document');
         setError('');
@@ -244,14 +221,10 @@ export function RequirementsView({
 
   const board = detail?.blackboard;
   const r1 = board?.r1 ?? null;
-  const contract = (designSpec?.contract ?? {}) as Record<string, unknown>;
-  const designReview = (designSpec?.design_review ?? null) as DesignReview | null;
-  const contractCount = (key: string) => {
-    const value = contract[key];
-    if (Array.isArray(value)) return `${value.length} 项`;
-    if (value && typeof value === 'object') return `${Object.keys(value).length} 项`;
-    return '待补全';
-  };
+  const requirementSections = new Map(specification?.requirements.sections
+    .flatMap((section) => section.sections)
+    .filter((section) => section.requirement_id)
+    .map((section) => [section.requirement_id, section.blocks]));
   const priorities = useMemo(
     () => Array.from(new Set(prd?.requirements.map((item) => item.priority).filter(Boolean) ?? [])),
     [prd],
@@ -262,7 +235,8 @@ export function RequirementsView({
     return prd.requirements.filter((item) => {
       if (priority !== 'all' && item.priority !== priority) return false;
       if (!keyword) return true;
-      return `${item.req_id} ${item.description} ${asText(item.acceptance)}`.toLowerCase().includes(keyword);
+      const fields = [item.req_id, item.title, item.description, item.actor, asText(item.main_flow), asText(item.exception_flows), asText(item.acceptance)];
+      return fields.join(' ').toLowerCase().includes(keyword);
     });
   }, [prd, priority, query]);
   const editorDirty = useMemo(
@@ -270,55 +244,24 @@ export function RequirementsView({
     [editor, prd],
   );
 
-  const handleSemanticReview = async () => {
+  const handleDesignReview = async (action: 'refine' | 'review') => {
     if (!selectedRunId || !r1) return;
-    setReviewing('review');
+    setReviewing(action);
     setError('');
     try {
-      const result = await reviewDesignSemantics(apiBase, selectedRunId);
-      setDesignSpec(result.design_spec);
-      setNotice('语义评审结果已更新，请查看评审证据与剩余风险。');
+      if (action === 'refine') await refineDesignContract(apiBase, selectedRunId);
+      await reviewDesignSemantics(apiBase, selectedRunId);
+      setNotice('语义评审结果已更新。');
     } catch (caught: unknown) {
       setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
-      setReviewing(null);
-    }
-  };
-
-  const handleRefineDesign = async () => {
-    if (!selectedRunId || !r1) return;
-    setReviewing('refine');
-    setError('');
-    try {
-      await refineDesignContract(apiBase, selectedRunId);
-      const reviewed = await reviewDesignSemantics(apiBase, selectedRunId);
-      setDesignSpec(reviewed.design_spec);
-      setNotice('设计规格已细化并完成新一轮语义评审。');
-    } catch (caught: unknown) {
-      setError(caught instanceof Error ? caught.message : String(caught));
       try {
-        const latest = await getDesignSpec(apiBase, selectedRunId);
-        setDesignSpec(latest.design_spec);
-      } catch {
-        // 保留原始错误，避免二次读取错误覆盖细化失败原因。
+        const latest = await getSpecificationReview(apiBase, selectedRunId);
+        setReview((current) => current?.run_id === latest.run_id ? latest : current);
+      } catch (caught) {
+        setError((current) => current || (caught instanceof Error ? caught.message : String(caught)));
       }
-    } finally {
       setReviewing(null);
-    }
-  };
-
-  const handleExport = async (format: 'markdown' | 'json') => {
-    if (!selectedRunId || !prd) return;
-    setExporting(format);
-    setError('');
-    try {
-      const artifact = await exportPrdDocument(apiBase, selectedRunId, format);
-      downloadFile(artifact.filename, artifact.mime, artifact.content);
-      setNotice(`已下载 ${artifact.filename}`);
-    } catch (caught: unknown) {
-      setError(caught instanceof Error ? caught.message : String(caught));
-    } finally {
-      setExporting(null);
     }
   };
 
@@ -363,7 +306,7 @@ export function RequirementsView({
           problem: editor.problem,
           assumptions: asList(editor.assumptions),
         },
-        proposal: editor.proposal,
+        proposal: editor.proposal === proposalText(prd.proposal) ? prd.proposal : editor.proposal,
         requirements: editor.requirements,
         open_questions: asList(editor.openQuestions),
         note: '你在需求工作区保存修订',
@@ -372,8 +315,8 @@ export function RequirementsView({
       setPrd(result.prd);
       setEditor(null);
       setNotice(`修改已保存为 r${result.prd.revision}，旧设计评审已失效。`);
-      const latestSpec = await getDesignSpec(apiBase, selectedRunId).catch(() => null);
-      setDesignSpec(latestSpec?.design_spec ?? null);
+      const latest = await getSpecificationReview(apiBase, selectedRunId);
+      setReview(latest);
     } catch (caught: unknown) {
       setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
@@ -413,7 +356,8 @@ export function RequirementsView({
 
       <div className="requirement-select-bar">
         <label htmlFor="discussion-select">选择项目</label>
-        <select id="discussion-select" value={selectedRunId} onChange={(event) => onSelectRun(event.target.value)}>
+        <select id="discussion-select" value={selectedRunId} disabled={Boolean(editor) || Boolean(reviewing)}
+          onChange={(event) => { setError(''); onSelectRun(event.target.value); }}>
           <option value="">请选择讨论运行</option>
           {runs.map((run) => <option key={run.run_id} value={run.run_id}>{run.idea} · {run.run_id}</option>)}
         </select>
@@ -438,23 +382,22 @@ export function RequirementsView({
           <nav className="prd-tabs" aria-label="需求与方案内容导航">
             <button type="button" className={activeTab === 'document' ? 'active' : ''} aria-current={activeTab === 'document' ? 'page' : undefined} onClick={() => setActiveTab('document')}>需求文档 <span>{prd.requirements.length}</span></button>
             <button type="button" className={activeTab === 'discussion' ? 'active' : ''} aria-current={activeTab === 'discussion' ? 'page' : undefined} onClick={() => setActiveTab('discussion')}>讨论证据 <span>{board?.claims?.length ?? 0}</span></button>
-            <button type="button" className={activeTab === 'design' ? 'active' : ''} aria-current={activeTab === 'design' ? 'page' : undefined} onClick={() => setActiveTab('design')}>技术说明 <span>{designSpec ? '已生成' : '待生成'}</span></button>
+            <button type="button" className={activeTab === 'design' ? 'active' : ''} aria-current={activeTab === 'design' ? 'page' : undefined} onClick={() => setActiveTab('design')}>设计规格 <span>{specification?.design ? '已生成' : '待生成'}</span></button>
           </nav>
 
           {activeTab === 'document' && (
             <div className="prd-document-layout">
-              <main className="prd-document" aria-label="产品需求文档正文">
+              <main className="prd-document" aria-label="需求规格">
                 <header className="prd-document-header">
                   <div>
-                    <span className="prd-document-kicker">PRODUCT REQUIREMENTS DOCUMENT</span>
                     <h3>{prd.title}</h3>
                     <p>{prd.overview.problem || '尚未形成问题定义，可在编辑模式中补充。'}</p>
                   </div>
                   {!editor && (
                     <div className="prd-document-actions">
                       <button type="button" className="btn" onClick={() => { setEditor(editorFromPrd(prd)); setNotice(''); }}>编辑文档</button>
-                      <button type="button" className="btn primary" onClick={() => void handleExport('markdown')} disabled={Boolean(exporting)}>{exporting === 'markdown' ? '正在生成…' : '下载文档'}</button>
-                      <button type="button" className="btn ghost" onClick={() => void handleExport('json')} disabled={Boolean(exporting)} title="下载结构化 JSON 数据">{exporting === 'json' ? '生成中…' : 'JSON'}</button>
+                      <button type="button" className="btn primary" disabled={!specification} aria-label="下载需求规格 Markdown"
+                        onClick={() => specification && downloadSpecification(specification.requirements.filename, specification.requirements.markdown)}>下载文档</button>
                     </div>
                   )}
                 </header>
@@ -484,7 +427,7 @@ export function RequirementsView({
                       <div className="field"><label htmlFor="prd-constraints">约束与目标</label><textarea id="prd-constraints" value={editor.constraints} onChange={(event) => setEditor({ ...editor, constraints: event.target.value })} /></div>
                     </div>
                     <div className="field"><label htmlFor="prd-assumptions">关键假设（每行一条）</label><textarea id="prd-assumptions" value={editor.assumptions} onChange={(event) => setEditor({ ...editor, assumptions: event.target.value })} /></div>
-                    <div className="field"><label htmlFor="prd-proposal">产品方案（保留结构化 JSON，或填写普通文本）</label><textarea id="prd-proposal" className="prd-proposal-editor" value={editor.proposal} onChange={(event) => setEditor({ ...editor, proposal: event.target.value })} /></div>
+                    <div className="field"><label htmlFor="prd-proposal">产品方案</label><textarea id="prd-proposal" className="prd-proposal-editor" value={editor.proposal} onChange={(event) => setEditor({ ...editor, proposal: event.target.value })} /></div>
 
                     <section className="prd-edit-requirements">
                       <div className="prd-section-heading"><div><h4>功能需求</h4><p>每条需求都要有可检查的验收条件。</p></div><button type="button" className="btn" onClick={addRequirement}>添加需求</button></div>
@@ -496,6 +439,22 @@ export function RequirementsView({
                             <button type="button" className="btn danger" onClick={() => { if (window.confirm(`确认移除需求 ${item.req_id}？保存后会生成新版本。`)) setEditor({ ...editor, requirements: editor.requirements.filter((_, itemIndex) => itemIndex !== index) }); }}>移除</button>
                           </div>
                           <div className="field"><label htmlFor={`req-description-${index}`}>需求描述</label><textarea id={`req-description-${index}`} value={item.description} onChange={(event) => updateRequirement(index, { description: event.target.value })} /></div>
+                          <details className="prd-editor-details">
+                            <summary>参与者与业务流程</summary>
+                            <div className="grid-2">
+                              <div className="field"><label htmlFor={`req-title-${index}`}>需求标题</label><input id={`req-title-${index}`} value={item.title || ''} onChange={(event) => updateRequirement(index, { title: event.target.value })} /></div>
+                              <div className="field"><label htmlFor={`req-actor-${index}`}>参与者</label><input id={`req-actor-${index}`} value={item.actor || ''} onChange={(event) => updateRequirement(index, { actor: event.target.value })} /></div>
+                            </div>
+                            {([
+                              ['preconditions', '前置条件'], ['main_flow', '主流程'], ['exception_flows', '异常与边界场景'],
+                            ] as const).map(([field, label]) => (
+                              <div className="field" key={field}>
+                                <label htmlFor={`req-${field}-${index}`}>{label}（每行一条）</label>
+                                <textarea id={`req-${field}-${index}`} value={asText(item[field])}
+                                  onChange={(event) => updateRequirement(index, { [field]: event.target.value.split('\n') })} />
+                              </div>
+                            ))}
+                          </details>
                           <div className="grid-2">
                             <div className="field"><label htmlFor={`req-acceptance-${index}`}>验收条件（每行一条）</label><textarea id={`req-acceptance-${index}`} value={asText(item.acceptance)} onChange={(event) => updateRequirement(index, { acceptance: event.target.value.split('\n') })} /></div>
                             <div className="field"><label htmlFor={`req-constraints-${index}`}>需求约束（每行一条）</label><textarea id={`req-constraints-${index}`} value={asText(item.constraints)} onChange={(event) => updateRequirement(index, { constraints: event.target.value.split('\n') })} /></div>
@@ -508,16 +467,12 @@ export function RequirementsView({
                   </div>
                 ) : (
                   <>
-                    <section className="prd-doc-section">
-                      <h4>项目概述</h4>
-                      <dl className="prd-overview-list">
-                        <div><dt>项目想法</dt><dd>{prd.overview.idea}</dd></div>
-                        <div><dt>约束与目标</dt><dd>{prd.overview.constraints || '未填写'}</dd></div>
-                        <div><dt>问题定义</dt><dd>{prd.overview.problem || '尚未形成'}</dd></div>
-                      </dl>
-                      <h5>关键假设</h5>
-                      {prd.overview.assumptions.length ? <ul>{prd.overview.assumptions.map((item, index) => <li key={index}>{item}</li>)}</ul> : <p>暂无关键假设。</p>}
-                    </section>
+                    {specification?.requirements.sections.slice(0, 2).map((section) => (
+                      <section className="prd-doc-section" key={section.title}>
+                        <h4>{section.title}</h4>
+                        <SpecificationBlocks blocks={section.blocks} />
+                      </section>
+                    ))}
 
                     <section className="prd-doc-section">
                       <div className="prd-section-heading"><div><h4>产品方案</h4><p>范围、流程、风险与验证方式。</p></div></div>
@@ -536,11 +491,9 @@ export function RequirementsView({
                           const isOpen = expanded.has(item.req_id);
                           return (
                             <details className="prd-requirement" key={item.req_id} open={isOpen} onToggle={(event) => { const open = event.currentTarget.open; setExpanded((current) => { const next = new Set(current); if (open) next.add(item.req_id); else next.delete(item.req_id); return next; }); }}>
-                              <summary><span className="prd-req-id">{item.req_id}</span><span className="prd-req-description">{item.description}</span><span className={`badge ${item.priority === 'P0' ? 'real offline' : item.priority === 'P1' ? 'info' : 'neutral'}`}>{item.priority || '未分级'}</span></summary>
+                              <summary><span className="prd-req-id">{item.req_id}</span><span className="prd-req-description">{item.title || item.description}</span><span className={`badge ${item.priority === 'P0' ? 'real offline' : item.priority === 'P1' ? 'info' : 'neutral'}`}>{item.priority || '未分级'}</span></summary>
                               <div className="prd-requirement-body">
-                                <h5>验收条件</h5>
-                                <ol className="prd-acceptance-list">{asList(item.acceptance).map((acceptance, index) => <li key={index}>{acceptance}</li>)}</ol>
-                                {asList(item.constraints).length > 0 && <><h5>需求约束</h5><ul>{asList(item.constraints).map((constraint, index) => <li key={index}>{constraint}</li>)}</ul></>}
+                                <SpecificationBlocks blocks={requirementSections.get(item.req_id) ?? []} />
                                 <p className="hint">状态：{statusLabel(item.status || 'IN_REVIEW')}</p>
                               </div>
                             </details>
@@ -565,7 +518,7 @@ export function RequirementsView({
                 </section>
                 <section>
                   <h3>当前状态</h3>
-                  <dl className="kv"><dt>文档状态</dt><dd>{statusLabel(prd.status)}</dd><dt>当前版本</dt><dd>r{prd.revision}</dd><dt>确认方式</dt><dd>{prd.generation_source === 'user-edit' ? '你保存修订' : `${prd.confirmed_by.length} 位评审达成一致`}</dd><dt>最后更新</dt><dd>{prd.edited_at || prd.updated_at || '未记录'}</dd></dl>
+                  <dl className="kv"><dt>文档状态</dt><dd>{statusLabel(prd.status)}</dd><dt>当前版本</dt><dd>r{prd.revision}</dd><dt>确认方式</dt><dd>{prd.confirmed_by.includes('user') ? '用户确认修订' : prd.confirmed_by.length ? `${prd.confirmed_by.length} 位评审达成一致` : '待确认'}</dd><dt>最后更新</dt><dd>{prd.edited_at || prd.updated_at || '未记录'}</dd></dl>
                 </section>
                 <details className="prd-versions" open={prd.versions.length > 1}>
                   <summary>版本记录 <span>{prd.versions.length}</span></summary>
@@ -617,18 +570,19 @@ export function RequirementsView({
 
           {activeTab === 'design' && (
             <div className="prd-secondary-view">
-              <section className="requirement-section">
-                <div className="prd-section-heading"><div><h3>技术说明</h3><p>这是给开发人员看的接口与数据约束，不影响阅读上方需求文档。</p></div><span className={`badge ${designReview?.structural_status === 'PASSED' ? 'ready' : 'local'}`}>{designReview?.structural_status === 'PASSED' ? '结构通过' : '待检查'}</span></div>
-                {designSpec ? (
-                  <>
-                    <div className="spec-outline" aria-label="设计规格六块摘要">
-                      {[['operations', '接口操作'], ['errors', '错误码'], ['field_bounds', '字段边界'], ['response_envelope', '响应结构'], ['data_model', '数据模型'], ['nonfunctional', '非功能约束']].map(([key, label]) => <div className="spec-outline-item" key={key}><span className="count">{contractCount(key).replace(' 项', '')}</span><b>{label}</b><small>{contractCount(key)}</small></div>)}
-                    </div>
-                    {designReview && <div className="design-review-panel"><div className="card-head"><div><h3>结构检查与语义评审</h3><p>{designReview.summary}</p></div></div><p className={`source-note ${designReview.semantic_status === 'PASSED' ? 'real' : 'sim'}`}>{designReview.semantic_status === 'PASSED' ? '四角色语义评审通过' : '语义评审尚未通过；结构正确不代表业务设计已经合理。'}</p><div className="btn-row"><button type="button" className="btn" onClick={() => void handleRefineDesign()} disabled={Boolean(reviewing) || !r1}>{reviewing === 'refine' ? '正在细化与复审…' : '细化契约并复审'}</button><button type="button" className="btn" onClick={() => void handleSemanticReview()} disabled={Boolean(reviewing) || !r1}>{reviewing === 'review' ? '正在评审…' : '重新执行语义评审'}</button></div><p className="hint">这两个操作会调用已配置的真实模型，可能产生模型费用；未启用模型时会明确保持待审。</p><ul className="plain-list">{designReview.checks?.map((item) => <li key={item.check_id}><strong>{item.status === 'PASS' ? '通过' : '未通过'} · {item.check_id}</strong><br />{item.detail}</li>)}</ul>{!!designReview.assumptions?.length && <details><summary>查看 {designReview.assumptions.length} 项默认边界假设</summary><ul className="plain-list">{designReview.assumptions.map((item) => <li key={item.field}><strong>{item.field}</strong>：{item.detail}</li>)}</ul></details>}{designReview.semantic_review && <details open={designReview.semantic_status === 'PASSED'}><summary>语义评审证据 · {designReview.semantic_review.review_source || '来源未记录'}</summary><p>{designReview.semantic_review.summary || '未提供评审摘要'}</p><ul className="plain-list">{designReview.semantic_review.signoffs?.map((item) => <li key={item.role}><strong>{item.role} · {item.stance}</strong>：{item.reason || '未给出理由'}</li>)}{designReview.semantic_review.risks?.map((item, index) => <li key={index}>风险：{item}</li>)}</ul>{designReview.semantic_review.reviewed_sha256 && <p className="muted">被评审内容哈希：{designReview.semantic_review.reviewed_sha256}</p>}</details>}</div>}
-                    <details className="raw-spec"><summary>查看原始技术数据（{Object.keys(designSpec).length} 个顶层字段）</summary><pre className="spec-pre">{JSON.stringify(designSpec, null, 2)}</pre></details>
-                  </>
-                ) : <p className="empty-state">当前版本尚未生成技术说明。已确认的需求定稿可进入开发阶段，或由技术角色继续细化。</p>}
-              </section>
+              {specification?.design ? (
+                <>
+                  <div className="btn-row design-review-panel">
+                    <button type="button" className="btn" onClick={() => void handleDesignReview('refine')} disabled={Boolean(reviewing) || !r1}>
+                      {reviewing === 'refine' ? '正在细化与复审…' : '细化契约并复审'}
+                    </button>
+                    <button type="button" className="btn" onClick={() => void handleDesignReview('review')} disabled={Boolean(reviewing) || !r1}>
+                      {reviewing === 'review' ? '正在评审…' : '重新执行语义评审'}
+                    </button>
+                  </div>
+                  <SpecificationDocumentView key={specification.design.filename} doc={specification.design} kind="设计规格" />
+                </>
+              ) : <p className="empty-state">确认需求后可查看设计规格。</p>}
             </div>
           )}
         </>

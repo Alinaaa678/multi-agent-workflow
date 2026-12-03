@@ -12,7 +12,12 @@
 
 export interface RequirementItem {
   req_id: string;
+  title?: string;
   description: string;
+  actor?: string;
+  preconditions?: string[];
+  main_flow?: string[];
+  exception_flows?: string[];
   acceptance: string | string[];
   constraints?: string | string[];
   priority?: string;
@@ -56,7 +61,7 @@ export interface UpdatePrdPayload {
     problem: string;
     assumptions: string[];
   };
-  proposal: string;
+  proposal: string | Record<string, unknown>;
   requirements: RequirementItem[];
   open_questions: string[];
   note?: string;
@@ -80,6 +85,34 @@ export interface R1Result {
   [key: string]: unknown;
 }
 
+export type SpecificationBlock =
+  | { kind: 'paragraph'; text: string }
+  | { kind: 'list'; title: string; items: string[]; ordered: boolean }
+  | { kind: 'table'; title: string; columns: string[]; rows: string[][] };
+
+export interface SpecificationSection {
+  title: string;
+  requirement_id?: string;
+  blocks: SpecificationBlock[];
+  sections: SpecificationSection[];
+}
+
+export interface SpecificationDocument {
+  title: string;
+  summary: string;
+  filename: string;
+  sections: SpecificationSection[];
+  markdown: string;
+}
+
+export interface SpecificationReview {
+  run_id: string;
+  prd: PrdDocument;
+  requirements: SpecificationDocument;
+  design: SpecificationDocument | null;
+  design_baseline: Record<string, unknown> | null;
+}
+
 export interface DiscussionClaim {
   claim_id: string;
   role: string;
@@ -99,6 +132,12 @@ export interface DiscussionObjection {
   severity?: string;
   status?: string;
   response?: string;
+  guidance?: {
+    plain_summary: string;
+    proposal: string;
+    check: string;
+    generation_source: string;
+  };
 }
 
 export interface DiscussionSignoff {
@@ -185,7 +224,14 @@ export interface DiscussionRun {
     can_proceed?: boolean;
   } | null;
   failure?: { message?: string; stage?: string } | null;
-  events?: { type?: string; time?: string; stage?: string; status?: string }[];
+  events?: {
+    event_id?: string;
+    type?: string;
+    time?: string;
+    stage?: string;
+    status?: string;
+    payload?: Record<string, unknown> & { message_id?: string; responses?: RoundtableReply[] };
+  }[];
 }
 
 export interface TaskRunSummary {
@@ -254,20 +300,41 @@ export interface ConversationMessage {
   run_id: string;
   stage?: string | null;
   role: string;
+  kind?: 'user' | 'roundtable';
+  action?: RoundtableAction | null;
+  target_role?: string | null;
+  opponent_role?: string | null;
+  ref_id?: string | null;
   content: string;
   created_at: string;
-  kind?: 'user' | 'roundtable';
-  action?: string | null;
-  target_role?: string | null;
   consumed_at?: string | null;
   applied_to?: string | null;
 }
 
-export interface SendMessageResult {
-  queued?: boolean;
-  message_id?: string;
+export type RoundtableAction = 'call_on' | 'follow_up' | 'demand_evidence' | 'debate';
+
+export interface RoundtableRequest {
+  action: RoundtableAction;
+  text: string;
+  target_role?: string;
+  opponent_role?: string;
+  ref_id?: string;
+}
+
+export type DiscussionMessageRequest = RoundtableRequest | { action?: undefined; text: string };
+
+export interface DiscussionMessageReceipt {
+  queued: true;
+  message_id: string;
   pending_count: number;
-  message?: ConversationMessage;
+  message: ConversationMessage;
+}
+
+export interface RoundtableReply {
+  role: string;
+  reply?: string;
+  error?: string;
+  generation_source?: string;
 }
 
 async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
@@ -370,9 +437,21 @@ export function getDesignSpec(
   return fetchJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/design-spec`, signal);
 }
 
+export function getSpecificationReview(baseUrl: string, runId: string, signal?: AbortSignal): Promise<SpecificationReview> {
+  return fetchJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/specification-review`, signal);
+}
+
 /** 推进讨论到下一个控制点（阶段边界 / 诚实停止）。 */
 export function advanceDiscussion(baseUrl: string, runId: string): Promise<{ run: DiscussionRun }> {
   return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/until-control-point`, {});
+}
+
+export function stepDiscussion(baseUrl: string, runId: string): Promise<{ run: DiscussionRun }> {
+  return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/step`, {});
+}
+
+export function recoverDiscussion(baseUrl: string, runId: string, eventId: string): Promise<{ run: DiscussionRun }> {
+  return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/recover`, { expected_event_id: eventId });
 }
 
 /**
@@ -400,25 +479,17 @@ export function listMessages(
 }
 
 /** 非阻塞插话：202 仅表示已接收，阶段边界消费后由 consumed_at/applied_to 标记。 */
-export function sendMessage(baseUrl: string, runId: string, content: string): Promise<SendMessageResult> {
+export function sendMessage(baseUrl: string, runId: string, content: string): Promise<DiscussionMessageReceipt> {
   return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/messages`, { content });
 }
 
-export type RoundtableAction = 'call_on' | 'follow_up' | 'demand_evidence' | 'debate';
-
-/** 圆桌指令：点名发言、追问、要求举证、让两位 agent 辩论；同样在阶段边界应用。 */
 export function sendRoundtableAction(
-  baseUrl: string,
-  runId: string,
-  action: RoundtableAction,
-  content: string,
-  targetRole?: string,
-): Promise<{ message: ConversationMessage }> {
-  return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/roundtable`, {
-    action,
-    content,
-    target_role: targetRole,
-  });
+  baseUrl: string, runId: string, request: RoundtableRequest | RoundtableAction, content?: string, targetRole?: string,
+): Promise<DiscussionMessageReceipt> {
+  const payload = typeof request === 'string'
+    ? { action: request, text: content ?? '', target_role: targetRole }
+    : request;
+  return postJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/roundtable`, { ...payload, role: 'user' });
 }
 
 /** 讨论变化、评分和澄清历史，全部来自后端已记录的黑板证据。 */

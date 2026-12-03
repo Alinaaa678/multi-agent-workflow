@@ -1,73 +1,55 @@
-/**
- * 需求讨论页（阶段一 A—H 看板 + 可真实参与的圆桌）
- *
- * 圆桌不再是占位：用户可以随时补充想法，也可以点名发言、追问、要求举证、
- * 发起辩论。这些指令非阻塞，统一在阶段边界被后端应用。
- */
-
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ConversationMessage, DiscussionRun, RoundtableAction } from '../api/workbenchApi';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import type { ConversationMessage, DiscussionMessageReceipt, DiscussionMessageRequest, DiscussionRun, RoundtableAction } from '../api/workbenchApi';
 import { narrativeForDiscussionStage, narrativeForDiscussionStatus } from '../constants/naturalLanguage';
 import { DISCUSSION_PHASES, SEATS, phaseIndexForStage } from '../constants/discussion';
 
 interface Props {
   discussion: DiscussionRun | null;
   designSpec: Record<string, unknown> | null;
-  messages: ConversationMessage[];
   chatDraft: string;
-  chatSending: boolean;
-  chatNotice: string;
   onChatDraftChange: (value: string) => void;
-  onSendMessage: (content: string) => void;
-  onRoundtableAction: (action: RoundtableAction, content: string, targetRole?: string) => void;
+  messages: ConversationMessage[];
+  onSend: (runId: string, request: DiscussionMessageRequest) => Promise<DiscussionMessageReceipt>;
+  onStep: () => void;
+  onContinue: () => void;
+  onRecover: () => void;
+  stepping: boolean;
+  stepError: string;
   onOpenRequirements: () => void;
   onOpenDiscussion: () => void;
 }
+
+const ACTION_LABELS: Record<RoundtableAction, string> = {
+  call_on: '点名发言',
+  follow_up: '追问观点',
+  demand_evidence: '要求举证',
+  debate: '让两位 Agent 辩论',
+};
+const ACTIONS = Object.keys(ACTION_LABELS) as RoundtableAction[];
+const ACTION_PROMPTS: Record<RoundtableAction, string> = {
+  call_on: '请补充你的观点。',
+  follow_up: '请给出可检验的证据和例子。',
+  demand_evidence: '请说明这个判断的证据来源。',
+  debate: '请针对当前方案的分歧展开讨论。',
+};
+const STANCE_LABEL: Record<string, string> = { Agree: '赞同', Disagree: '反对', Conditional: '有条件赞同', Pending: '待表态' };
+const FINISHED = new Set(['COMPLETED', 'STOPPED', 'BLOCKED']);
 
 const EXECUTION_STAGES = new Set([
   'INTAKE', 'DIVERGE', 'CLUSTER', 'CRITIQUE', 'EVALUATE', 'PROPOSAL_REVIEW',
   'HUMAN_CONFIRMATION', 'DESIGN_SPEC', 'COMPLETED',
 ]);
 
-const TOOL_ACTIONS: { action: RoundtableAction; label: string; hint: string; content: string }[] = [
-  { action: 'call_on', label: '点名发言', hint: '指定一个角色补充观点', content: '请补充你的观点。' },
-  { action: 'follow_up', label: '追问观点', hint: '让某个角色补充证据和例子', content: '请补充可检验的证据和具体例子。' },
-  { action: 'demand_evidence', label: '要求举证', hint: '对当前观点提出质疑并要求证据', content: '请给出可验证的证据，不能只下结论。' },
-  { action: 'debate', label: '发起辩论', hint: '让两个角色就分歧正面交锋', content: '请针对当前范围判断展开辩论。' },
-];
-
-const ACTION_LABEL: Record<string, string> = {
-  call_on: '点名发言',
-  follow_up: '追问观点',
-  demand_evidence: '要求举证',
-  debate: '发起辩论',
-};
-
-const STANCE_LABEL: Record<string, string> = {
-  Agree: '赞同',
-  Disagree: '反对',
-  Conditional: '有条件',
-};
-
-function roundtableLabel(message: ConversationMessage): string {
-  if (message.kind === 'roundtable') return ACTION_LABEL[message.action ?? ''] ?? '圆桌指令';
-  return '补充';
-}
-
 export function RoundTableView({
-  discussion,
-  designSpec,
-  messages,
-  chatDraft,
-  chatSending,
-  chatNotice,
-  onChatDraftChange,
-  onSendMessage,
-  onRoundtableAction,
-  onOpenRequirements,
-  onOpenDiscussion,
+  discussion, designSpec, chatDraft, onChatDraftChange, messages, onSend, onStep, onContinue, onRecover, stepping, stepError, onOpenRequirements, onOpenDiscussion,
 }: Props) {
-  const [targetRole, setTargetRole] = useState('产品经理');
+  const [action, setAction] = useState<RoundtableAction | null>(null);
+  const [target, setTarget] = useState('');
+  const [opponent, setOpponent] = useState('');
+  const [refId, setRefId] = useState('');
+  const [sending, setSending] = useState(false);
+  const [receipt, setReceipt] = useState('');
+  const [sendError, setSendError] = useState('');
   const logRef = useRef<HTMLDivElement>(null);
   const isExecutionStage = Boolean(discussion && EXECUTION_STAGES.has(discussion.stage));
   const phase = isExecutionStage ? phaseIndexForStage(discussion?.stage) : { current: -1, done: 0 };
@@ -75,24 +57,38 @@ export function RoundTableView({
   const claims = discussion?.blackboard?.claims ?? [];
   const objections = discussion?.blackboard?.objections ?? [];
   const openQuestions = discussion?.blackboard?.open_questions ?? [];
-  const requirementCount = discussion?.blackboard?.requirements_draft?.requirements?.length
-    ?? discussion?.blackboard?.r1?.requirements.length ?? 0;
+  const requirementCount = discussion?.blackboard?.r1?.requirements.length
+    ?? discussion?.blackboard?.requirements_draft?.requirements?.length ?? 0;
+  const hasOpenObjections = objections.some((item) => item.status === 'open');
+  const reviewItems = objections.filter((item) => item.status === 'open' || item.guidance).sort((left, right) => (
+    Number(right.status === 'open') - Number(left.status === 'open') || Number(right.severity === 'high') - Number(left.severity === 'high')
+  ));
+  const canReconsider = discussion?.scenario === 'normal' && discussion.status === 'STOPPED'
+    && discussion.stage === 'EVALUATE' && (discussion.round ?? 5) < 5;
+  const canRetry = discussion?.scenario === 'normal' && discussion.status === 'BLOCKED';
+  const canContinueWithGuidance = discussion?.scenario === 'normal' && discussion.status === 'READY'
+    && discussion.stage === 'EVALUATE' && hasOpenObjections;
+  const active = Boolean(discussion && !FINISHED.has(discussion.status));
+  const allowsReference = action === 'follow_up' || action === 'demand_evidence';
+  const reference = allowsReference ? claims.find((claim) => claim.claim_id === refId) : undefined;
+  const outgoingText = chatDraft.trim() || (action ? ACTION_PROMPTS[action] : '');
+  const canSend = active && Boolean(outgoingText) && (
+    !action || (Boolean(target) && (action !== 'debate' || (Boolean(opponent) && opponent !== target)))
+  );
+  const replies = new Map((discussion?.events ?? []).flatMap((event) => {
+    const id = event.payload?.message_id;
+    return id && event.payload?.responses?.length ? [[id, event.payload.responses] as const] : [];
+  }));
   const contract = (designSpec?.contract ?? {}) as Record<string, unknown>;
   const count = (key: string) => {
     const value = contract[key];
     if (Array.isArray(value)) return value.length;
     return value && typeof value === 'object' ? Object.keys(value).length : 0;
   };
-  const orderedMessages = useMemo(
-    () => [...messages].sort((a, b) => a.created_at.localeCompare(b.created_at)),
-    [messages],
-  );
-  const userMessages = orderedMessages;
-
   useEffect(() => {
     const node = logRef.current;
     if (node) node.scrollTop = node.scrollHeight;
-  }, [claims.length, objections.length, orderedMessages.length]);
+  }, [claims.length, objections.length, messages.length, discussion?.events?.length]);
 
   const nextStep = !discussion
     ? {
@@ -103,8 +99,8 @@ export function RoundTableView({
       }
     : discussion.blackboard?.r1
       ? {
-          title: '需求已经定稿',
-          body: '四位评审已达成一致，可以去「需求与方案」查看需求文档，或进入开发阶段。',
+          title: '需求文档已生成',
+          body: '可以查看当前需求版本，或由此生成任务计划。',
           cta: '查看需求与方案',
           action: onOpenRequirements,
         }
@@ -115,23 +111,34 @@ export function RoundTableView({
             cta: '去项目主理人',
             action: onOpenDiscussion,
           }
-        : {
+        : active ? {
             title: '讨论进行中',
-            body: '你可以在下方随时补充想法、点名追问；要继续推进讨论，请到「项目主理人」。',
-            cta: '去推进讨论',
+            body: '可以在下方补充想法，也可以回到「项目主理人」连续推进讨论。',
+            cta: '去项目主理人',
             action: onOpenDiscussion,
-          };
+          } : null;
 
-  const send = () => {
-    const content = chatDraft.trim();
-    if (!content || chatSending || !discussion) return;
-    onSendMessage(content);
-  };
-
-  const runTool = (action: RoundtableAction, content: string) => {
-    if (!discussion || chatSending) return;
-    onRoundtableAction(action, content, targetRole);
-  };
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!discussion || !canSend || sending) return;
+    const content = outgoingText;
+    const request: DiscussionMessageRequest = action ? {
+      action, text: content, target_role: target,
+      ...(action === 'debate' ? { opponent_role: opponent } : {}),
+      ...(reference ? { ref_id: reference.claim_id } : {}),
+    } : { text: content };
+    setSending(true);
+    setSendError('');
+    setReceipt('');
+    try {
+      const queued = await onSend(discussion.run_id, request);
+      setReceipt(`已收到，将在下一阶段边界应用。待应用 ${queued.pending_count} 条（${queued.message_id}）。`);
+    } catch (caught) {
+      setSendError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setSending(false);
+    }
+  }
 
   return (
     <>
@@ -148,6 +155,22 @@ export function RoundTableView({
             <i />
             {discussion ? narrativeForDiscussionStatus(discussion.status) : '尚未创建讨论运行'}
           </span>
+          <button
+            type="button"
+            className="btn"
+            onClick={onStep}
+            disabled={discussion?.status !== 'READY' || discussion.stage === 'HUMAN_CONFIRMATION' || stepping}
+          >
+            {stepping ? '正在推进…' : '推进一阶段'}
+          </button>
+          {canContinueWithGuidance && (
+            <button type="button" className="btn primary" disabled={stepping || sending} onClick={onContinue}>让 Agent 拟方案并继续</button>
+          )}
+          {(canReconsider || canRetry) && (
+            <button type="button" className="btn primary" disabled={stepping} onClick={onRecover}>
+              {stepping ? '处理中…' : canRetry ? '重试当前阶段' : '让 Agent 拟方案并复议'}
+            </button>
+          )}
           <button type="button" className="btn" onClick={onOpenRequirements}>查看需求与方案 →</button>
         </div>
       </div>
@@ -173,22 +196,28 @@ export function RoundTableView({
         <div className="metric"><span>评审进度</span><em>{signoffs.length} / {SEATS.length}</em></div>
       </div>
 
-      <div className="roundtable-guide">
+      {nextStep && <div className="roundtable-guide">
         <div>
           <strong>{nextStep.title}</strong>
           <p>{nextStep.body}</p>
         </div>
         <button type="button" className="btn" onClick={nextStep.action}>{nextStep.cta}</button>
-      </div>
+      </div>}
 
+      {stepError && <p className="alert error" role="alert">{stepError}</p>}
+      {discussion?.status === 'BLOCKED' && discussion.failure?.message && (
+        <p className="alert blocked">当前阶段出错。{discussion.failure.message}</p>
+      )}
+      {discussion?.status === 'STOPPED' && hasOpenObjections && (
+        <p className="alert blocked">本轮讨论已用完，仍有异议待处理。{canReconsider ? '你可以请 Agent 提出方案并加审一轮。' : ''}</p>
+      )}
       <div className="roundtable">
         <section className="card">
           <div className="card-head">
             <div>
               <h3>讨论圆桌 · 你和四位评审同场</h3>
-              <p>下方可以直接补充想法，也可以点名、追问、要求举证或发起辩论。</p>
+              <p>指令和插话将在下一阶段边界应用。</p>
             </div>
-            <span className="badge purple"><i />你可以参与</span>
           </div>
 
           <div className="roundtable-seats" aria-label="圆桌席位">
@@ -208,19 +237,18 @@ export function RoundTableView({
             })}
           </div>
 
-          <div className="chat-log" ref={logRef} aria-label="讨论记录">
-            <div className="chat-log-label">评审们的讨论</div>
-            {claims.length === 0 && objections.length === 0 && (
+          <div className="chat-log" aria-label="讨论记录" ref={logRef}>
+            {claims.length === 0 && messages.length === 0 && (
               <div className="chat-msg system">
-                <span className="chat-msg-avatar" style={{ background: '#9aa7b8' }}>系</span>
-                <div className="chat-msg-body">讨论尚未开始。到「项目主理人」提交想法后，这里会按阶段显示各角色的观点与异议。</div>
+                <span className="chat-msg-avatar">系</span>
+                <div className="chat-msg-body">讨论尚未开始。到「项目主理人」提交想法后，这里会按阶段显示各角色的观点、异议与表态。</div>
               </div>
             )}
             {claims.slice(-6).map((claim) => {
               const seat = SEATS.find((item) => item.name === claim.role);
               return (
                 <div className="chat-msg" key={claim.claim_id}>
-                  <span className="chat-msg-avatar" style={{ background: seat?.color ?? '#6b7a90' }}>{claim.role.slice(0, 1)}</span>
+                  <span className="chat-msg-avatar" style={{ background: seat?.color }}>{claim.role.slice(0, 1)}</span>
                   <div className="chat-msg-body">
                     <b>{claim.role}</b>
                     {claim.claim}
@@ -232,7 +260,7 @@ export function RoundTableView({
             })}
             {objections.slice(-3).map((item) => (
               <div className="chat-msg" key={item.objection_id}>
-                <span className="chat-msg-avatar" style={{ background: '#b42318' }}>质</span>
+                <span className="chat-msg-avatar chat-critic-avatar">质</span>
                 <div className="chat-msg-body">
                   <b>异议 · {item.raised_by}</b>
                   {item.content}
@@ -240,68 +268,123 @@ export function RoundTableView({
                 </div>
               </div>
             ))}
-
-            {userMessages.length > 0 && <div className="chat-log-label">你的参与</div>}
-            {userMessages.map((message) => (
-              <div className="chat-msg user" key={message.message_id}>
-                <span className="chat-msg-avatar" style={{ background: '#047857' }}>你</span>
-                <div className="chat-msg-body">
-                  <b>{message.kind === 'roundtable' ? `${roundtableLabel(message)}${message.target_role ? ` · ${message.target_role}` : ''}` : '你的补充'}</b>
-                  {message.content}
-                  <div className="muted">
-                    {message.consumed_at ? `已应用到 ${message.applied_to || '讨论'}` : '已收到，将在下一阶段边界应用'}
+            {[...messages].reverse().map((message) => (
+              <div key={message.message_id}>
+                <div className="chat-msg">
+                  <span className="chat-msg-avatar chat-user-avatar" aria-hidden="true">用</span>
+                  <div className="chat-msg-body">
+                    <b>用户 · {message.action && (message.action !== 'follow_up' || message.target_role) ? ACTION_LABELS[message.action] : '插话'}</b>
+                    {message.target_role && <div className="muted">{message.target_role}{message.opponent_role ? ` ↔ ${message.opponent_role}` : ''}{message.ref_id ? ` · ${message.ref_id}` : ''}</div>}
+                    <div>{message.content}</div>
+                    <span className={`badge ${message.consumed_at ? 'ready' : 'local'}`}>
+                      {message.consumed_at ? (discussion?.blackboard?.r1 && message.applied_to ? `已应用 · ${message.applied_to}` : '已应用于讨论') : '待应用'}
+                    </span>
                   </div>
                 </div>
+                {replies.get(message.message_id)?.map((reply) => (
+                  <div className="chat-msg" key={reply.role}>
+                    <span className="chat-msg-avatar" style={{ background: SEATS.find((seat) => seat.name === reply.role)?.color }} aria-hidden="true">
+                      {reply.role.slice(0, 1)}
+                    </span>
+                    <div className="chat-msg-body">
+                      <b>{reply.role}{reply.generation_source === 'local-offline-fallback' ? ' · 本地规则' : ''}</b>
+                      <div>{reply.error ? `回复失败：${reply.error}` : reply.reply}</div>
+                    </div>
+                  </div>
+                ))}
               </div>
             ))}
           </div>
 
-          <div className="chat-input">
-            <textarea
-              aria-label="圆桌插话"
-              placeholder="随时补充：追问观点、质疑并要求举证、补充需求……"
-              value={chatDraft}
-              onChange={(event) => onChatDraftChange(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.shiftKey) {
-                  event.preventDefault();
-                  send();
-                }
-              }}
-              rows={2}
-            />
-            <button type="button" className="btn primary" onClick={send} disabled={chatSending || !discussion || !chatDraft.trim()}>
-              {chatSending ? '发送中…' : '发送'}
-            </button>
-          </div>
-          <div className="chat-input-hint">Enter 发送 · Shift+Enter 换行</div>
-
-          <div className="chat-tools">
-            <span className="chat-tools-title">快捷操作</span>
-            <label className="chat-tools-role">
-              目标角色
-              <select value={targetRole} onChange={(event) => setTargetRole(event.target.value)} disabled={chatSending || !discussion}>
-                {SEATS.map((seat) => <option key={seat.id} value={seat.name}>{seat.name}</option>)}
-              </select>
-            </label>
-            {TOOL_ACTIONS.map((tool) => (
-              <button
-                key={tool.action}
-                type="button"
-                className="btn sm"
-                title={tool.hint}
-                disabled={chatSending || !discussion}
-                onClick={() => runTool(tool.action, tool.content)}
-              >
-                {tool.label}
-              </button>
-            ))}
-            <span className="composer-hint">你不响应时，评审们按既定方案继续推进，流程不会卡住。</span>
-          </div>
-          {chatNotice && <div className="chat-notice" role="status">{chatNotice}</div>}
+          <form className="roundtable-composer" onSubmit={(event) => void submit(event)}>
+            <div className="chat-tools" role="group" aria-label="圆桌操作">
+              <button type="button" className={`btn sm${!action ? ' primary' : ''}`} aria-pressed={!action}
+                disabled={!active || sending} onClick={() => setAction(null)}>插话</button>
+              {ACTIONS.map((item) => (
+                <button key={item} type="button" className={`btn sm${action === item ? ' primary' : ''}`}
+                  disabled={!active || sending} aria-pressed={action === item} onClick={() => setAction(item)}>
+                  {ACTION_LABELS[item]}
+                </button>
+              ))}
+            </div>
+            {action && (
+              <div className="roundtable-targets">
+                <label>目标角色
+                  <select value={target} disabled={!active || sending} onChange={(event) => setTarget(event.target.value)}>
+                    <option value="">选择角色</option>
+                    {SEATS.map((seat) => <option key={seat.id}>{seat.name}</option>)}
+                  </select>
+                </label>
+                {action === 'debate' && (
+                  <label>另一位角色
+                    <select value={opponent} disabled={!active || sending} onChange={(event) => setOpponent(event.target.value)}>
+                      <option value="">选择另一位角色</option>
+                      {SEATS.map((seat) => <option key={seat.id} disabled={seat.name === target}>{seat.name}</option>)}
+                    </select>
+                  </label>
+                )}
+                {allowsReference && claims.length > 0 && (
+                  <label>引用观点
+                    <select value={reference?.claim_id ?? ''} disabled={!active || sending} onChange={(event) => {
+                      const id = event.target.value;
+                      setRefId(id);
+                      const claim = claims.find((item) => item.claim_id === id);
+                      if (claim) setTarget(claim.role);
+                    }}>
+                      <option value="">不指定观点</option>
+                      {claims.map((claim) => (
+                        <option key={claim.claim_id} value={claim.claim_id}>{claim.claim_id} · {claim.role}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+            )}
+            <div className="chat-input">
+              <textarea aria-label="圆桌插话" placeholder={action ? ACTION_PROMPTS[action] : '输入问题或补充'} value={chatDraft}
+                onChange={(event) => onChatDraftChange(event.target.value)} disabled={!active || sending} rows={2} />
+              <button type="submit" className="btn primary" disabled={!canSend || sending}>{sending ? '发送中…' : '发送'}</button>
+            </div>
+            {receipt && <p className="roundtable-receipt" role="status">{receipt}</p>}
+            {sendError && <p className="alert error" role="alert">{sendError}</p>}
+            {discussion && !active && <p className="composer-hint">讨论已结束，可查看历史消息。</p>}
+          </form>
         </section>
 
         <aside style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {reviewItems.length > 0 && (
+            <section className="card card-pad" aria-label="异议处理">
+              <div className="card-head">
+                <div>
+                  <h3>异议处理</h3>
+                  <p>架构师拟方案，提出异议的角色负责复核。你可以补充想要的功能和使用范围。</p>
+                </div>
+              </div>
+              <div className="objection-guidance-list">
+                {reviewItems.map((item) => (
+                  <article className="objection-guidance" key={item.objection_id}>
+                    <div className="objection-guidance-heading">
+                      <strong>{item.raised_by}</strong>
+                      <span className={`badge ${item.status === 'open' ? 'local' : 'ready'}`}>
+                        {item.status === 'open' ? (item.severity === 'high' ? '高影响 · 待复核' : '待复核') : '已复核'}
+                      </span>
+                    </div>
+                    {item.guidance ? (
+                      <>
+                        <p>{item.guidance.plain_summary}</p>
+                        <dl>
+                          <dt>{item.guidance.generation_source === 'llm' ? '架构师建议' : '本地参考建议'}</dt><dd>{item.guidance.proposal}</dd>
+                          <dt>上线前要核实</dt><dd>{item.guidance.check}</dd>
+                        </dl>
+                        <details><summary>查看原异议</summary><p>{item.content}</p></details>
+                      </>
+                    ) : <p>{item.content}</p>}
+                    {item.response && <p className="muted">{item.response}</p>}
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
           <section className="card card-pad">
             <div className="card-head" style={{ marginBottom: 8 }}>
               <h3>讨论概况</h3>

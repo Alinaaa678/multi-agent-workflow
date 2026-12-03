@@ -11,6 +11,7 @@
     "test": "vitest run",
     "test:unit": "vitest run",
     "test:ui": "node tests/ui_smoke.mjs http://localhost:4321",
+    "test:perf": "node tests/ui_perf.mjs",
     "ui_layout": "node tests/ui_smoke.mjs http://localhost:4321 --layout-only"
   },
   "dependencies": {

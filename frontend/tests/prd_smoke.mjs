@@ -80,6 +80,11 @@ async function connect() {
 }
 
 async function main() {
+  const initial = await fetch(`${BASE}/api/runs/${encodeURIComponent(RUN_ID)}/prd`);
+  if (!initial.ok) throw new Error(`读取初始需求文档失败 ${initial.status}`);
+  const { prd } = await initial.json();
+  const nextVersion = prd.revision + 1;
+  const filename = `${RUN_ID}_PRD_r${nextVersion}.md`;
   const child = spawn(CHROME, [
     '--headless=new', '--disable-gpu', '--no-sandbox', '--no-first-run',
     '--remote-debugging-port=9334', `--user-data-dir=${join(profile, 'ud')}`, 'about:blank',
@@ -139,9 +144,9 @@ async function main() {
     check(await clickText('.prd-tabs button', '讨论证据'), '切换到讨论证据');
     await sleep(150);
     check(await evaluate(`document.body.innerText.includes('四个角色的独立观点')`), '讨论证据页可见');
-    check(await clickText('.prd-tabs button', '技术说明'), '切换到技术说明');
+    check(await clickText('.prd-tabs button', '设计规格'), '切换到设计规格');
     await sleep(150);
-    check(await evaluate(`document.body.innerText.includes('结构检查与语义评审')`), '技术说明与评审证据可见');
+    check(await evaluate(`document.querySelector('[aria-label="设计规格"]')?.innerText.includes('评审发现与待确认项')`), '设计规格与评审证据可见');
     check(await clickText('.prd-tabs button', '需求文档'), '返回需求文档');
     await sleep(150);
 
@@ -155,17 +160,17 @@ async function main() {
     await sleep(150);
     check(await clickText('.prd-editor-toolbar button', '保存为新版本'), '保存用户修订');
     await sleep(2500);
-    check(await evaluate(`document.body.innerText.includes('修改已保存为 r2')`), '页面确认已生成 r2');
+    check(await evaluate(`document.body.innerText.includes('修改已保存为 r${nextVersion}')`), `页面确认已生成 r${nextVersion}`);
     check(await evaluate(`document.body.innerText.includes('浏览器验收修订。')`), '修订内容重新渲染');
-    check(await evaluate(`document.querySelectorAll('.prd-versions > ol > li').length`) === 2, '版本记录包含编辑前与 r2 快照');
+    check(await evaluate(`document.querySelectorAll('.prd-versions > ol > li').length`) === prd.versions.length + 1, '版本记录保留旧快照并追加新版本');
 
     await evaluate(`window.scrollTo(0, 0); document.querySelector('.stage-panel')?.scrollTo(0, 0)`);
     check(await clickText('.prd-document-actions button', '下载文档'), '点击下载独立需求文档');
     await sleep(1500);
-    const downloads = readdirSync(DOWNLOAD).filter((name) => name.endsWith('.md'));
-    check(downloads.some((name) => name.includes('_PRD_r2')), '浏览器实际下载 r2 Markdown 文件');
-    if (downloads.length) {
-      const markdown = readFileSync(join(DOWNLOAD, downloads[0]), 'utf8');
+    const downloaded = readdirSync(DOWNLOAD).includes(filename);
+    check(downloaded, `浏览器实际下载 r${nextVersion} Markdown 文件`);
+    if (downloaded) {
+      const markdown = readFileSync(join(DOWNLOAD, filename), 'utf8');
       check(markdown.includes('浏览器验收修订。'), '下载文件包含刚才保存的修改');
       check(!markdown.includes('控制伪代码') && !markdown.includes('控制事件回放'), '下载文件不包含流程伪代码或事件日志');
     }
