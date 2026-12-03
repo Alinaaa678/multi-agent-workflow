@@ -68,13 +68,18 @@ def test_exit_policy_preserves_business_failure(runtime_factory,exit_code,status
 def test_deadline_and_stop_evidence(runtime_factory,receipt,expected):
     backend=SimulatedSandbox(never=True,receipt=receipt);r=configured(runtime_factory,backend)
     async def scenario():
-        await admit(r);req=command_request(r,timeout_seconds=.08);result=await r.tools.execute_tool(req,r.issued_controls.tool)
-        assert result['status']==expected and result['result_code']=='TOOL_TIMEOUT',result
-        assert backend.units[0].stopped and result['timing']['cleanup_duration_ms']>0
+        await admit(r)
+        # The deadline covers sandbox startup. Give the unit time to start so
+        # this test reaches the stop receipt rather than the startup timeout.
+        request = command_request(r, timeout_seconds=1.0)
+        result = await asyncio.wait_for(r.tools.execute_tool(request, r.issued_controls.tool), timeout=4)
+        assert result['status'] == expected and result['result_code'] == 'TOOL_TIMEOUT', result
+        assert len(backend.units) == 1 and backend.units[0].stopped, result
+        assert result['timing']['cleanup_duration_ms'] > 0
         ticket=r.tool_store.ticket('budget:tool-parent')
         assert ticket['consumed']['max_tool_calls']==(1 if expected=='timed_out' else 0)
         assert ticket['unsettled']['max_tool_calls']==(0 if expected=='timed_out' else 1)
-        assert await r.tools.execute_tool(req,r.issued_controls.tool)==result
+        assert await r.tools.execute_tool(request, r.issued_controls.tool) == result
     run(scenario())
 
 
