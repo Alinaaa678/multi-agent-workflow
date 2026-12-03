@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityLog } from './components/ActivityLog';
 import { AgentExecutionView } from './components/AgentExecutionView';
+import { ExecutionRoundTable } from './components/ExecutionRoundTable';
 import { BaselineCard } from './components/BaselineCard';
 import { HistoryView } from './components/HistoryView';
 import { ObservationView } from './components/ObservationView';
@@ -179,6 +180,7 @@ function App() {
   });
   const hasCurrentRun = Boolean(submittedRunId && real.meta?.run_id === submittedRunId);
   const taskRunStatus = hasCurrentRun ? real.meta?.status : undefined;
+  const executionMode = hasCurrentRun ? real.meta?.execution_mode : undefined;
   const taskRunActive = taskRunStatus === 'RUNNING' || taskRunStatus === 'READY';
   const taskRunPaused = taskRunStatus === 'PAUSED';
   const canDriveTaskRun = isReal && taskRunActive && !real.loading && !real.controlPending;
@@ -597,8 +599,9 @@ function App() {
       specVersion: meta?.spec_version ?? 'S1',
       contractVersion: meta?.contract_version ?? 'C1',
       exportedAt: new Date().toISOString(),
+      executionMode,
     }),
-    [source, meta],
+    [source, meta, executionMode],
   );
 
   const selectTask = useCallback((taskId: string) => {
@@ -1186,6 +1189,13 @@ function App() {
                 source={source}
                 onSelectTask={openTaskInGraph}
               />
+              {isReal && hasCurrentRun && (
+                <ExecutionRoundTable
+                  key={[apiBase, submittedRunId].join('/')}
+                  baseUrl={apiBase} runId={submittedRunId} tasks={tasks}
+                  open={taskRunActive || taskRunPaused}
+                />
+              )}
             </div>
           )}
 
@@ -1270,7 +1280,10 @@ function App() {
           {stage === 'observation' && (
             <div className="page">
               <ObservationView
+                key={[source, apiBase, submittedRunId, sourceDiscussionId].join('/')}
                 source={source}
+                executionMode={executionMode}
+                onQueryCalls={isReal && hasCurrentRun ? observation.queryCalls : undefined}
                 tasks={tasks}
                 eventCount={activityEvents.length}
                 observations={observation.observations}

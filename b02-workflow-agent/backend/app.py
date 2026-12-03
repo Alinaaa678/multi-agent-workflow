@@ -250,6 +250,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             return True
         if len(parts) == 4:
             suffix = parts[3]
+            if suffix == "roundtable":
+                self._json(api.execution_messages(run_id))
+                return True
             if suffix == "events":
                 self._json(api.events(run_id, query))
                 return True
@@ -418,6 +421,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             return False
         if len(parts) == 4 and parts[:2] == ["api", "task-runs"]:
             run_id, action = unquote(parts[2]), parts[3]
+            if action == "roundtable":
+                self._json(api.queue_execution_message(run_id, payload), 202)
+                return True
             if action in ("pause", "resume", "abort"):
                 self._json(api.control_run(run_id, action))
                 return True

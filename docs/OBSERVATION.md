@@ -64,6 +64,7 @@
   "provider": "deepseek",
   "model": "deepseek-chat",
   "input_hash": "a11c...(64 hex)",
+  "input_snapshot": "d33e...(64 hex)",
   "output_hash": "b22d...(64 hex)",
   "usage": { "input_tokens": 1234, "output_tokens": 567 },
   "latency_ms": 812,
@@ -75,6 +76,7 @@
 
 - `input_hash` / `output_hash` 必须用 [`workflow_runtime/canonical.py`](../workflow_runtime/canonical.py)
   的 `canonical_hash` 计算（键排序、无空白、UTF-8），pattern `^[0-9a-f]{64}$`；两侧共用同一函数。
+- `input_snapshot` 保存派发时的规格快照。讨论调用使用请求摘要标识输入，旧记录可能为空。
 - 异常也要落记录：`status = failed | budget_exhausted`，`error_code` 写明原因，**原样抛异常**，
   绝不吞异常、绝不改变返回值。
 - mock 运行不产生模型调用记录；前端显示"尚无记录"，不伪造行。
@@ -93,12 +95,12 @@
 
 ```text
 GET /api/task-runs/{id}/observations?subject=task&after=<seq>&limit=200
-GET /api/task-runs/{id}/model-calls?after=<seq>&limit=200&output_hash=<hash>
+GET /api/task-runs/{id}/model-calls?after=<seq>&limit=200&output_hash=<hash>&q=<text>
 GET /api/runs/{id}/observations            （讨论侧，按 subject 过滤）
 ```
 
 `after` 为增量游标（对应 observation 的 `seq`）；`subject` 按 `subject_type` 过滤；
-`output_hash` 为因果级回溯的可选过滤。
+`output_hash` 为因果级回溯的可选过滤。可用 `q` 检索角色、节点、模型、状态、错误与哈希。
 
 ## 6. 落库位置
 

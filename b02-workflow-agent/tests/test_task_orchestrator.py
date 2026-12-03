@@ -22,6 +22,7 @@ REPO_ROOT = PROJECT_ROOT.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "b03"))
 
+from b03_implementation.conversation import ConversationStore  # noqa: E402
 from b03_implementation.task_state import TaskStateStore  # noqa: E402
 from backend.task_orchestrator import (  # noqa: E402
     ALLOWED_TRANSITIONS,
@@ -524,6 +525,37 @@ class RunControlTests(OrchestratorTestCase):
             reopened.control_run(run_id, "resume")
         with self.assertRaisesRegex(TaskOrchestrationError, "ABORTED"):
             reopened.dispatch(run_id, "T01")
+
+
+class ExecutionRoundtableTests(OrchestratorTestCase):
+    def test_debate_routes_both_requests_and_passes_the_first_reply_to_the_second_agent(self):
+        requests = []
+
+        def execute(request):
+            requests.append(request)
+            note, = request["roundtable_messages"]
+            return execution_result(request, simulated=False, roundtable_replies=[
+                {"message_id": note["message_id"], "text": f"回复 {request['role_id']}"},
+                {"message_id": "unknown", "text": "不属于本任务"},
+            ])
+
+        conversation = ConversationStore(self.db_path)
+        orchestrator = TaskOrchestrator(self.store, executor=execute, reviewer=accepting_reviewer,
+                                        conversation=conversation)
+        tasks = [make_task("T01", role_id="Agent-A"),
+                 make_task("T02", depends_on=("T01",), role_id="Agent-B")]
+        orchestrator.load_plan(make_plan(tasks))
+        run_id = orchestrator.create_run("PLAN-demo-v1.0")["run_id"]
+        receipt = orchestrator.queue_execution_message(run_id, {
+            "action": "debate", "task_id": "T01", "peer_task_id": "T02", "text": "比较两种状态策略。",
+        })
+        self.assertEqual(2, receipt["pending_count"])
+        self.assertEqual("SUCCEEDED", orchestrator.run(run_id)["run"]["status"])
+        self.assertEqual([], requests[0]["roundtable_messages"][0]["peer_replies"])
+        self.assertEqual([{"role": "Agent-A", "text": "回复 Agent-A"}],
+                         requests[1]["roundtable_messages"][0]["peer_replies"])
+        self.assertEqual(0, conversation.pending_count(run_id))
+        self.assertEqual(4, len(orchestrator.execution_messages(run_id)))
 
 
 class TransitionTableTests(OrchestratorTestCase):

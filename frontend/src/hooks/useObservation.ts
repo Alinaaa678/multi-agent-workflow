@@ -13,6 +13,7 @@ import {
   listModelCalls,
   listObservations,
   type ModelCall,
+  type ModelCallQuery,
   type Observation,
 } from '../api/workbenchApi';
 
@@ -31,6 +32,7 @@ export interface ObservationState {
   error: string | null;
   lastUpdated: string | null;
   reload: () => void;
+  queryCalls: (filters: ModelCallQuery, signal: AbortSignal) => Promise<ModelCall[]>;
 }
 
 export function useObservation(options: UseObservationOptions): ObservationState {
@@ -44,6 +46,12 @@ export function useObservation(options: UseObservationOptions): ObservationState
   const [tick, setTick] = useState(0);
 
   const reload = useCallback(() => setTick((value) => value + 1), []);
+  const queryCalls = useCallback(async (filters: ModelCallQuery, signal: AbortSignal) => {
+    const runIds = [...new Set([discussionRunId, runId].filter((id): id is string => Boolean(id)))];
+    const pages = await Promise.all(runIds.map((id) => listModelCalls(baseUrl, id, filters, signal)));
+    return pages.flatMap((page) => page.model_calls)
+      .sort((a, b) => Date.parse(a.occurred_at) - Date.parse(b.occurred_at));
+  }, [baseUrl, discussionRunId, runId]);
 
   useEffect(() => {
     if (!enabled || !runId) {
@@ -100,5 +108,6 @@ export function useObservation(options: UseObservationOptions): ObservationState
     error: active && failure?.key === key ? failure.message : null,
     lastUpdated: current?.lastUpdated ?? null,
     reload,
+    queryCalls,
   };
 }

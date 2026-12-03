@@ -52,6 +52,7 @@ def default_stack(
     try:
         from b03_implementation.task_state import TaskStateStore  # type: ignore[import-not-found]
         from b03_implementation.observation import ObservationStore  # type: ignore[import-not-found]
+        from b03_implementation.conversation import ConversationStore  # type: ignore[import-not-found]
     except ModuleNotFoundError as error:
         raise WorkflowError(f"B03 任务状态库不可用: {error}", 500) from error
     store = TaskStateStore(db_path)
@@ -89,7 +90,8 @@ def default_stack(
     except ModuleNotFoundError:
         reviewer = None
     orchestrator = TaskOrchestrator(
-        store, executor=executor, reviewer=reviewer, on_observation=observation.record
+        store, executor=executor, reviewer=reviewer, on_observation=observation.record,
+        execution_mode=execution_mode, conversation=ConversationStore(db_path),
     )
     return store, orchestrator, observation
 
@@ -529,6 +531,12 @@ class TaskApi:
     def step(self, run_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         return self.orchestrator.step(run_id)
 
+    def execution_messages(self, run_id: str) -> dict[str, Any]:
+        return {"messages": self.orchestrator.execution_messages(run_id)}
+
+    def queue_execution_message(self, run_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return self.orchestrator.queue_execution_message(run_id, payload)
+
     def control_run(self, run_id: str, action: str) -> dict[str, Any]:
         return {"run": self.orchestrator.control_run(run_id, action)}
 
@@ -602,8 +610,11 @@ class TaskApi:
         after = self._positive_int((query.get("after") or [None])[0], "after", 0)
         limit = self._positive_int((query.get("limit") or [None])[0], "limit", 200)
         output_hash = (query.get("output_hash") or [None])[0]
+        search = (query.get("q") or [""])[0].strip()
+        if len(search) > 160:
+            raise WorkflowError("模型调用检索词不能超过 160 个字符。", 400)
         return {"model_calls": self.observation.list_model_calls(
-            run_id, after=after, limit=limit, output_hash=output_hash
+            run_id, after=after, limit=limit, output_hash=output_hash, search=search
         )}
 
     def describe(self) -> dict[str, Any]:

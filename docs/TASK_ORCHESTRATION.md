@@ -221,6 +221,8 @@ R1 与设计规格分别形成父链。
 | POST | `/api/task-runs/{run_id}/abort` | 终止后续派发，保留已有任务、事件与产物 |
 | GET | `/api/task-runs/{run_id}/events` | 事件列表（`after`/`limit`） |
 | GET | `/api/task-runs/{run_id}/dag` | DAG 视图（节点+边） |
+| GET | `/api/task-runs/{run_id}/roundtable` | 读取执行留言和 Agent 回复 |
+| POST | `/api/task-runs/{run_id}/roundtable` | 向尚未派发的执行任务排队留言，返回 202 |
 | POST | `/api/task-runs/{run_id}/replay` | 事件回放并与快照比对 |
 | POST | `/api/task-runs/{run_id}/recover` | 按 `task_id` 显式恢复已耗尽的模型网络/输出预算故障；普通 JSON 语法、业务/质量失败返回 409 |
 | POST | `/api/runs/{run_id}/messages` | 追加用户插话，返回 202 |
@@ -236,6 +238,11 @@ R1 与设计规格分别形成父链。
 已派发的任务可以提交执行和验收结果。运行级 `PAUSED`、`ABORTED` 持久化并记录观测，
 单任务仍使用九态。暂停和中止期间调用 step/run 不派发新任务。中止后继续返回 HTTP 409，
 断点恢复响应中的 `resumable_tasks` 为空，`run_status` 记录当前运行状态。
+
+执行圆桌请求包含 `task_id`、`text` 和可选的 `action`。辩论命令使用
+`action=debate` 和 `peer_task_id` 向两个不同角色排队；先执行的角色答复可传给后执行的角色。
+留言按派发边界写入 `roundtable_messages`，并记录 `applied_to`。真实 runner 可返回
+`roundtable_replies`。编排持续推进，存储的留言保留到重试。
 
 `POST /api/task-plans/load` 请求：
 

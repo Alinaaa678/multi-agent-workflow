@@ -376,6 +376,23 @@ class TaskApiTests(unittest.TestCase):
                           if item["payload"].get("event_type") in controls],
                          ["RUN_PAUSED", "RUN_RESUMED", "RUN_ABORTED"])
 
+    def test_execution_roundtable_queues_for_a_task_and_preserves_mock_mode(self):
+        _, run = self._start_run("TASK-RUN-EXEC-ROOM")
+        base = "/api/task-runs/TASK-RUN-EXEC-ROOM"
+        self.assertEqual("mock", run["execution_mode"])
+        task_id = next(task["task_id"] for task in run["tasks"] if task["state"] == "READY")
+        status, receipt = self.call("POST", f"{base}/roundtable", {
+            "task_id": task_id, "action": "demand_evidence", "text": "请说明验收证据。",
+        })
+        self.assertEqual(202, status, receipt)
+        self.assertIsNone(receipt["message"]["applied_to"])
+        self.assertEqual(1, receipt["pending_count"])
+        self.assertEqual([task_id], self.call("POST", f"{base}/step")[1]["dispatched"])
+        messages = self.call("GET", f"{base}/roundtable")[1]["messages"]
+        self.assertEqual(1, len(messages))
+        self.assertEqual(f"{task_id}:attempt-1", messages[0]["applied_to"])
+        self.assertEqual(409, self.call("POST", f"{base}/roundtable", {"task_id": task_id, "text": "补充"})[0])
+
     def test_run_lifecycle_and_replay(self):
         _, run = self._start_run("TASK-RUN-T01")
         roots = sum(1 for task in self.plan["tasks"] if not task["depends_on"])

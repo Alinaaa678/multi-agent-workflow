@@ -42,7 +42,7 @@ class ObservationRouteTests(unittest.TestCase):
         store.record_model_call({
             "run_id": "RUN-OBS", "node_id": "T01", "role": "架构师",
             "provider": "deepseek", "model": "deepseek-chat",
-            "input_hash": HASH, "output_hash": "b" * 64,
+            "input_hash": HASH, "input_snapshot": "s1-snapshot", "output_hash": "b" * 64,
             "usage": {"input_tokens": 10, "output_tokens": 20},
             "latency_ms": 50, "status": "success",
             "occurred_at": "2026-11-29T10:00:02.000Z",
@@ -78,8 +78,17 @@ class ObservationRouteTests(unittest.TestCase):
     def test_model_calls_output_hash_filter_for_causality(self):
         _, hit = self.get_json(f"/api/task-runs/RUN-OBS/model-calls?output_hash={'b' * 64}")
         self.assertEqual(1, len(hit["model_calls"]))
+        self.assertEqual("s1-snapshot", hit["model_calls"][0]["input_snapshot"])
         _, miss = self.get_json("/api/task-runs/RUN-OBS/model-calls?output_hash=" + "c" * 64)
         self.assertEqual(0, len(miss["model_calls"]))
+
+    def test_model_calls_search_matches_metadata_and_snapshots(self):
+        for query in ("DEEPSEEK", "s1-snapshot"):
+            with self.subTest(query=query):
+                _, result = self.get_json(f"/api/task-runs/RUN-OBS/model-calls?q={query}")
+                self.assertEqual(["T01"], [item["node_id"] for item in result["model_calls"]])
+        _, result = self.get_json("/api/task-runs/RUN-OBS/model-calls?q=%25")
+        self.assertEqual([], result["model_calls"])
 
     def test_discussion_observations_route(self):
         status, body = self.get_json("/api/runs/RUN-OBS/observations")
