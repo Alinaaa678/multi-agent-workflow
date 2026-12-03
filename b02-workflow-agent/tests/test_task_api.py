@@ -358,6 +358,55 @@ class TaskApiTests(unittest.TestCase):
         self.assertEqual(status, 201)
         return plan_id, body["run"]
 
+    def test_task_run_control_commands_and_observations(self):
+        self._start_run("TASK-RUN-CONTROLS")
+        base = "/api/task-runs/TASK-RUN-CONTROLS"
+        for action, expected in (("pause", "PAUSED"), ("resume", "RUNNING"), ("abort", "ABORTED")):
+            status, response = self.call("POST", f"{base}/{action}")
+            self.assertEqual(status, 200, response)
+            self.assertEqual(response["run"]["status"], expected)
+            self.assertEqual(self.call("GET", base)[1]["run"]["status"], expected)
+            if action in ("pause", "abort"):
+                self.assertEqual(self.call("POST", f"{base}/step")[1]["dispatched"], [])
+        self.assertEqual(self.call("POST", f"{base}/resume")[0], 409)
+        self.assertEqual(self.call("GET", f"{base}/restore")[1]["restore"]["run_status"], "ABORTED")
+        observations = self.call("GET", f"{base}/observations")[1]["observations"]
+        controls = {"RUN_PAUSED", "RUN_RESUMED", "RUN_ABORTED"}
+        self.assertEqual([item["payload"]["event_type"] for item in observations
+                          if item["payload"].get("event_type") in controls],
+                         ["RUN_PAUSED", "RUN_RESUMED", "RUN_ABORTED"])
+
+    def test_execution_roundtable_queues_for_a_task_and_preserves_mock_mode(self):
+        _, run = self._start_run("TASK-RUN-EXEC-ROOM")
+        base = "/api/task-runs/TASK-RUN-EXEC-ROOM"
+        self.assertEqual("mock", run["execution_mode"])
+        task_id = next(task["task_id"] for task in run["tasks"] if task["state"] == "READY")
+        status, receipt = self.call("POST", f"{base}/roundtable", {
+            "task_id": task_id, "action": "demand_evidence", "text": "请说明验收证据。",
+        })
+        self.assertEqual(202, status, receipt)
+        self.assertIsNone(receipt["message"]["applied_to"])
+        self.assertEqual(1, receipt["pending_count"])
+        self.assertEqual([task_id], self.call("POST", f"{base}/step")[1]["dispatched"])
+        messages = self.call("GET", f"{base}/roundtable")[1]["messages"]
+        self.assertEqual(1, len(messages))
+        self.assertEqual(f"{task_id}:attempt-1", messages[0]["applied_to"])
+        self.assertEqual(409, self.call("POST", f"{base}/roundtable", {"task_id": task_id, "text": "补充"})[0])
+
+    def test_campus_extension_spec_reaches_the_team_dag(self):
+        status, result = self.call("POST", "/api/task-runs/from-spec", {
+            "spec_path": "b01-spec-planner/docs/fixtures/campus-lost-found-extension.spec.md",
+            "run_id": "TASK-RUN-FOUND-REVIEW",
+        })
+        self.assertEqual(201, status, result)
+        run = result["run"]
+        self.assertEqual("mock", run["execution_mode"])
+        self.assertTrue({"LR-06", "LR-07"} <= {ref for task in run["tasks"] for ref in task["req_refs"]})
+        base = "/api/task-runs/TASK-RUN-FOUND-REVIEW"
+        dag = self.call("GET", f"{base}/dag")[1]["dag"]
+        self.assertEqual(run["total"], len(dag["nodes"]))
+        self.assertTrue(dag["edges"])
+
     def test_run_lifecycle_and_replay(self):
         _, run = self._start_run("TASK-RUN-T01")
         roots = sum(1 for task in self.plan["tasks"] if not task["depends_on"])

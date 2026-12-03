@@ -157,7 +157,7 @@ export function ProjectOverview({
           id="project-idea"
           value={idea}
           onChange={(event) => setIdea(event.target.value)}
-          placeholder="例如：为社团设计一个活动报名与签到工具"
+          placeholder="例如：做一个实验室设备借用工具"
           rows={2}
           maxLength={500}
           disabled={!isReal || submitting}

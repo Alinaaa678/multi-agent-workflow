@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityLog } from './components/ActivityLog';
 import { AgentExecutionView } from './components/AgentExecutionView';
+import { ExecutionRoundTable } from './components/ExecutionRoundTable';
 import { BaselineCard } from './components/BaselineCard';
 import { HistoryView } from './components/HistoryView';
 import { ObservationView } from './components/ObservationView';
@@ -178,6 +179,12 @@ function App() {
     pollIntervalMs: isReal ? 3000 : 0,
   });
   const hasCurrentRun = Boolean(submittedRunId && real.meta?.run_id === submittedRunId);
+  const taskRunStatus = hasCurrentRun ? real.meta?.status : undefined;
+  const executionMode = hasCurrentRun ? real.meta?.execution_mode : undefined;
+  const taskRunActive = taskRunStatus === 'RUNNING' || taskRunStatus === 'READY';
+  const taskRunPaused = taskRunStatus === 'PAUSED';
+  const canDriveTaskRun = isReal && taskRunActive && !real.loading && !real.controlPending;
+  const canStopTaskRun = isReal && (taskRunActive || taskRunPaused) && !real.controlPending;
   const sourceDiscussionId = hasCurrentRun ? real.meta?.source_discussion_run_id : null;
   const observation = useObservation({
     baseUrl: apiBase,
@@ -592,8 +599,9 @@ function App() {
       specVersion: meta?.spec_version ?? 'S1',
       contractVersion: meta?.contract_version ?? 'C1',
       exportedAt: new Date().toISOString(),
+      executionMode,
     }),
-    [source, meta],
+    [source, meta, executionMode],
   );
 
   const selectTask = useCallback((taskId: string) => {
@@ -1052,8 +1060,13 @@ function App() {
 
               <div className="run-controls">
                 <strong>运行控制</strong>
-                <button onClick={() => void real.step()} disabled={!isReal || !submittedRunId || real.loading}>推进一步</button>
-                <button onClick={() => void real.runToCompletion()} disabled={!isReal || !submittedRunId || real.loading}>运行至完成</button>
+                <button onClick={() => void real.step()} disabled={!canDriveTaskRun}>推进一步</button>
+                <button onClick={() => void real.runToCompletion()} disabled={!canDriveTaskRun}>运行至完成</button>
+                <button onClick={() => void real.changeControl('pause')} disabled={!canStopTaskRun || !taskRunActive}>暂停</button>
+                <button onClick={() => void real.changeControl('resume')} disabled={!canStopTaskRun || !taskRunPaused}>继续</button>
+                <button onClick={() => void real.changeControl('abort')} disabled={!canStopTaskRun}>中止</button>
+                {taskRunPaused && <span role="status">运行已暂停，已派发任务可以收尾。</span>}
+                {taskRunStatus === 'ABORTED' && <span role="status">运行已中止，已派发任务可以收尾。</span>}
                 <button onClick={() => void real.replay()} disabled={!isReal || !submittedRunId || real.loading}>回放校验</button>
                 <button onClick={() => void real.restore()} disabled={!isReal || !submittedRunId || real.loading}>断点恢复</button>
                 <span className="hint">
@@ -1176,6 +1189,13 @@ function App() {
                 source={source}
                 onSelectTask={openTaskInGraph}
               />
+              {isReal && hasCurrentRun && (
+                <ExecutionRoundTable
+                  key={[apiBase, submittedRunId].join('/')}
+                  baseUrl={apiBase} runId={submittedRunId} tasks={tasks}
+                  open={taskRunActive || taskRunPaused}
+                />
+              )}
             </div>
           )}
 
@@ -1260,7 +1280,10 @@ function App() {
           {stage === 'observation' && (
             <div className="page">
               <ObservationView
+                key={[source, apiBase, submittedRunId, sourceDiscussionId].join('/')}
                 source={source}
+                executionMode={executionMode}
+                onQueryCalls={isReal && hasCurrentRun ? observation.queryCalls : undefined}
                 tasks={tasks}
                 eventCount={activityEvents.length}
                 observations={observation.observations}
@@ -1297,7 +1320,7 @@ function App() {
             onSelectTask={selectTask}
             onStep={() => void real.step()}
             onRun={() => void real.runToCompletion()}
-            canControl={isReal && Boolean(submittedRunId)}
+            canControl={canDriveTaskRun}
             busy={real.loading}
           />
         )}

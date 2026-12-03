@@ -1,0 +1,235 @@
+{
+  "schema_version": "b01.spec.v1",
+  "generation_source": "handwritten",
+  "project_id": "calculator",
+  "title": "四则计算器",
+  "spec_version": "S1-CALC-v1.0",
+  "contract_version": "C1-CALC-v1.0",
+  "requirements": [
+    {
+      "req_id": "CALC-01",
+      "title": "求和",
+      "description": "对两个有符号十进制数求和。",
+      "priority": "must",
+      "acceptance": [
+        "2.5 加 -1 得 1.5。"
+      ]
+    },
+    {
+      "req_id": "CALC-02",
+      "title": "求差",
+      "description": "用左操作数减去右操作数。",
+      "priority": "must",
+      "acceptance": [
+        "2 减 7 得 -5。"
+      ]
+    },
+    {
+      "req_id": "CALC-03",
+      "title": "求积",
+      "description": "对两个有符号十进制数求积。",
+      "priority": "must",
+      "acceptance": [
+        "-3 乘 4 得 -12。",
+        "0 乘 7 得 0。"
+      ]
+    },
+    {
+      "req_id": "CALC-04",
+      "title": "求商",
+      "description": "用左操作数除以右操作数。循环小数保留八位并四舍五入。",
+      "priority": "must",
+      "acceptance": [
+        "7 除以 2 得 3.5。",
+        "1 除以 3 得 0.33333333。",
+        "除数为 0 或 -0 返回 DIVIDE_BY_ZERO。"
+      ]
+    },
+    {
+      "req_id": "CALC-05",
+      "title": "校验输入",
+      "description": "两个操作数均为有限十进制数，前后空格忽略。非法输入保留原值并提示。",
+      "priority": "must",
+      "acceptance": [
+        "空白、非数字以及 Infinity 均返回 INVALID_OPERAND。",
+        "非法输入不产生结果。"
+      ]
+    }
+  ],
+  "design_entries": [
+    {
+      "design_id": "DS-CALC-01",
+      "module": "calculator",
+      "req_refs": [
+        "CALC-01"
+      ],
+      "contract_refs": [
+        "OP-CALC-ADD"
+      ],
+      "test_refs": [
+        "TC-CALC-01"
+      ],
+      "rule": "对两个有符号十进制数求和。"
+    },
+    {
+      "design_id": "DS-CALC-02",
+      "module": "calculator",
+      "req_refs": [
+        "CALC-02"
+      ],
+      "contract_refs": [
+        "OP-CALC-SUBTRACT"
+      ],
+      "test_refs": [
+        "TC-CALC-02"
+      ],
+      "rule": "用左操作数减去右操作数。"
+    },
+    {
+      "design_id": "DS-CALC-03",
+      "module": "calculator",
+      "req_refs": [
+        "CALC-03"
+      ],
+      "contract_refs": [
+        "OP-CALC-MULTIPLY"
+      ],
+      "test_refs": [
+        "TC-CALC-03"
+      ],
+      "rule": "对两个有符号十进制数求积。"
+    },
+    {
+      "design_id": "DS-CALC-04",
+      "module": "calculator",
+      "req_refs": [
+        "CALC-04"
+      ],
+      "contract_refs": [
+        "OP-CALC-DIVIDE"
+      ],
+      "test_refs": [
+        "TC-CALC-04"
+      ],
+      "rule": "用左操作数除以右操作数。循环小数保留八位并四舍五入。"
+    },
+    {
+      "design_id": "DS-CALC-05",
+      "module": "calculator",
+      "req_refs": [
+        "CALC-05"
+      ],
+      "contract_refs": [
+        "OP-CALC-ADD",
+        "OP-CALC-SUBTRACT",
+        "OP-CALC-MULTIPLY",
+        "OP-CALC-DIVIDE"
+      ],
+      "test_refs": [
+        "TC-CALC-05"
+      ],
+      "rule": "两个操作数均为有限十进制数，前后空格忽略。非法输入保留原值并提示。"
+    }
+  ],
+  "contract": {
+    "contract_version": "C1-CALC-v1.0",
+    "operations": [
+      {
+        "op_id": "OP-CALC-ADD",
+        "name": "求和",
+        "method": "POST",
+        "path": "/api/calculate/add",
+        "authenticated": false,
+        "req_refs": [
+          "CALC-01",
+          "CALC-05"
+        ],
+        "required": [
+          "left",
+          "right"
+        ],
+        "status": 200,
+        "data": "CalculationResult",
+        "errors": [
+          "INVALID_OPERAND"
+        ]
+      },
+      {
+        "op_id": "OP-CALC-SUBTRACT",
+        "name": "求差",
+        "method": "POST",
+        "path": "/api/calculate/subtract",
+        "authenticated": false,
+        "req_refs": [
+          "CALC-02",
+          "CALC-05"
+        ],
+        "required": [
+          "left",
+          "right"
+        ],
+        "status": 200,
+        "data": "CalculationResult",
+        "errors": [
+          "INVALID_OPERAND"
+        ]
+      },
+      {
+        "op_id": "OP-CALC-MULTIPLY",
+        "name": "求积",
+        "method": "POST",
+        "path": "/api/calculate/multiply",
+        "authenticated": false,
+        "req_refs": [
+          "CALC-03",
+          "CALC-05"
+        ],
+        "required": [
+          "left",
+          "right"
+        ],
+        "status": 200,
+        "data": "CalculationResult",
+        "errors": [
+          "INVALID_OPERAND"
+        ]
+      },
+      {
+        "op_id": "OP-CALC-DIVIDE",
+        "name": "求商",
+        "method": "POST",
+        "path": "/api/calculate/divide",
+        "authenticated": false,
+        "req_refs": [
+          "CALC-04",
+          "CALC-05"
+        ],
+        "required": [
+          "left",
+          "right"
+        ],
+        "status": 200,
+        "data": "CalculationResult",
+        "errors": [
+          "INVALID_OPERAND",
+          "DIVIDE_BY_ZERO"
+        ]
+      }
+    ],
+    "errors": {
+      "INVALID_OPERAND": 400,
+      "DIVIDE_BY_ZERO": 422
+    },
+    "response_envelope": {
+      "data": {
+        "type": "object"
+      },
+      "error": {
+        "type": "object"
+      },
+      "meta": {
+        "type": "object"
+      }
+    }
+  }
+}

@@ -127,6 +127,7 @@ class OpenAICompatibleClient:
             "provider": "OpenAI-compatible",
             "model": self.config.model,
             "input_hash": input_hash,
+            "input_snapshot": context.get("input_snapshot") or input_hash,
             "output_hash": output_hash,
             "usage": usage,
             "latency_ms": max(0, round((time.perf_counter() - started) * 1000)),

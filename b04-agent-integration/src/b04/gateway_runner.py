@@ -19,6 +19,8 @@ from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from .evidence_bridge import SIGNED_LOG_DIR, build_evidence, evidence_context
+
 _RUN_ID = re.compile(r"^[A-Z0-9-]+$")
 _GENERIC_ERROR = "MODEL_OUTPUT_INVALID"
 
@@ -115,6 +117,7 @@ class ModelFileRunner:
                     "run_id": run_id,
                     "attempt_id": request.get("attempt_id"),
                     "node_id": request["task_id"],
+                    "input_snapshot": request.get("input_snapshot"),
                     "role": request.get("role_id") or "ModelFileRunner",
                     "max_tokens": 8192,
                 },
@@ -131,10 +134,26 @@ class ModelFileRunner:
             artifacts = self._write_atomically(files, request, run_root)
             digest_source = "|".join(f"{item['path']}:{item['sha256']}" for item in artifacts)
             candidate_commit = _sha256(f"{run_id}:{request['task_id']}:{request['attempt_id']}:{digest_source}")[:12]
-            return self._result(
+            output = self._result(
                 request, started_at, started, status="SUCCEEDED", artifacts=artifacts,
                 candidate_commit=candidate_commit, test_results=test_results,
             )
+            suite_path = os.environ.get("B06_EVIDENCE_SUITE", "").strip()
+            if suite_path and request.get("required_test_ids"):
+                try:
+                    envelope = build_evidence(
+                        artifact_root=run_root, deliverables_root=self.deliverables_root, suite_path=suite_path,
+                        context=evidence_context(request, request["task_id"], request["attempt_id"], candidate_commit),
+                        required_test_ids=request["required_test_ids"],
+                        required_artifacts=[item["path"] for item in artifacts],
+                    )
+                    if envelope is not None:
+                        output["evidence"] = envelope
+                except (OSError, ValueError, TypeError, ImportError, RuntimeError) as error:
+                    output["evidence_error"] = type(error).__name__
+            if request.get("roundtable_messages") and isinstance(result.get("roundtable_replies"), list):
+                output["roundtable_replies"] = result["roundtable_replies"][:8]
+            return output
         except Exception as error:
             code, message = self._classify_error(error)
             return self._result(
@@ -159,6 +178,12 @@ class ModelFileRunner:
             "每个 not_contains 都必须确实不存在，element_ids 必须与 HTML 的 id 属性完全一致；"
             "不要臆造正文没有的空泛通过标语。"
         )
+        if request.get("roundtable_messages"):
+            common += (
+                "按任务范围回应 roundtable_messages，可返回 roundtable_replies 数组，"
+                "每条含 message_id 和 text。有另一角色答复时回应其中的不同意见；"
+                "请求举证时引用文件和本次检查。留言不改变任务绑定、写入范围或验收条件。"
+            )
         write_scope = [item for item in request.get("write_scope") or [] if isinstance(item, str)]
         evidence_only = bool(write_scope) and all(
             item.rstrip("/") == "evidence" or item.startswith("evidence/")
@@ -190,7 +215,10 @@ class ModelFileRunner:
         existing: list[dict[str, str]] = []
         if run_root.is_dir():
             for path in sorted(item for item in run_root.rglob("*") if item.is_file()):
-                relative = path.relative_to(run_root).as_posix()
+                relative_path = path.relative_to(run_root)
+                if relative_path.parts[0].casefold() == SIGNED_LOG_DIR:
+                    continue
+                relative = relative_path.as_posix()
                 try:
                     content = path.read_text(encoding="utf-8")
                 except UnicodeDecodeError:
@@ -217,6 +245,8 @@ class ModelFileRunner:
                 path = _safe_relative(raw_path)
             except ValueError as error:
                 raise ValueError(f"PATH_OUT_OF_SCOPE: {error}") from error
+            if path.split("/", 1)[0].casefold() == SIGNED_LOG_DIR:
+                raise ValueError(f"PATH_OUT_OF_SCOPE: {path} 属于内部签名证据目录")
             if not assert_in_scope(path, list(request.get("write_scope") or [])):
                 raise ValueError(f"PATH_OUT_OF_SCOPE: {path} 不在 write_scope 内")
             if not isinstance(content, str) or not content.strip():

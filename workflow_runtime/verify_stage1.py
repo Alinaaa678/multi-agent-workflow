@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -16,9 +17,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "b02-workflow-agent"))
 
 from backend.contract_consistency import find_issues, repair  # noqa: E402
+from backend.phase_bridge import apply_semantic_review, r1_to_design_spec  # noqa: E402
 
 DATA = ROOT / "b02-workflow-agent" / "data"
-REQUIRED_ROLES = {"产品经理", "用户研究员", "技术架构师", "质疑者"}
 
 
 def _clean_contract() -> dict:
@@ -40,7 +41,26 @@ def _clean_contract() -> dict:
     }
 
 
-def main() -> int:
+def _verified_run(path: Path) -> str | None:
+    snapshot = json.loads(path.read_text(encoding="utf-8"))
+    run = snapshot.get("run", snapshot) if isinstance(snapshot, dict) else {}
+    if not isinstance(run, dict) or not isinstance(run.get("run_id"), str):
+        return None
+    board = run.get("blackboard") or {}
+    review = board.get("semantic_review")
+    if not isinstance(review, dict) or review.get("semantic_status") != "PASSED":
+        return None
+    spec = r1_to_design_spec(run)
+    updated = apply_semantic_review(spec, review)
+    return run["run_id"] if updated["design_review"]["semantic_status"] == "PASSED" else None
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data-dir", type=Path, default=DATA, help="包含 RUN-*.json 的运行目录")
+    parser.add_argument("--archive", type=Path, action="append", default=[], help="额外核验归档运行 JSON，可重复")
+    parser.add_argument("--structure-only", action="store_true", help="仅运行确定性契约校验自检")
+    args = parser.parse_args(argv)
     failures: list[str] = []
 
     # 1) 确定性校验自检
@@ -55,32 +75,29 @@ def main() -> int:
     if n < 1 or find_issues(fixed):
         failures.append("确定性修复未闭合问题。")
 
-    # 2) 至少一个语义评审真实通过案例
-    passed_runs: list[str] = []
-    for path in sorted(DATA.glob("RUN-*.json")):
-        try:
-            run = json.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            continue
-        review = (run.get("blackboard") or {}).get("semantic_review") or {}
-        signoffs = review.get("signoffs") or []
-        if (
-            review.get("semantic_status") == "PASSED"
-            and review.get("review_source") == "llm"
-            and {s.get("role") for s in signoffs if isinstance(s, dict)} == REQUIRED_ROLES
-            and all(s.get("stance") in ("Agree", "Conditional") for s in signoffs if isinstance(s, dict))
-        ):
-            passed_runs.append(run.get("run_id"))
-    if not passed_runs:
-        failures.append("未找到 semantic_status=PASSED 且四角色签核的真实运行。")
-    else:
-        print(f"语义通过案例：{', '.join(passed_runs)}")
+    if not args.structure_only:
+        passed_runs: set[str] = set()
+        for path in [*sorted(args.data_dir.glob("RUN-*.json")), *args.archive]:
+            try:
+                run_id = _verified_run(path)
+                if run_id:
+                    passed_runs.add(run_id)
+            except (OSError, ValueError, TypeError, AttributeError, KeyError):
+                if path in args.archive:
+                    print(f"归档无法复核：{path}")
+        if not passed_runs:
+            failures.append("缺少绑定当前规格哈希、结构通过且有四角色真实签核的运行记录。")
+        else:
+            print(f"语义通过案例：{', '.join(sorted(passed_runs))}")
 
     if failures:
         for failure in failures:
             print(f"FAIL: {failure}")
         return 1
-    print("OK: 阶段1验收通过（确定性校验自检 + 语义评审通过案例）")
+    if args.structure_only:
+        print("OK: 确定性契约校验自检通过。")
+    else:
+        print("OK: 阶段一确定性自检和真实语义评审验收通过。")
     return 0
 
 

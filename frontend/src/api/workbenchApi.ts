@@ -274,12 +274,30 @@ export interface ModelCall {
   provider: string;
   model: string;
   input_hash: string;
+  input_snapshot?: string | null;
   output_hash?: string | null;
   usage: { input_tokens: number; output_tokens: number } | null;
   latency_ms: number;
   status: 'success' | 'budget_exhausted' | 'needs_input' | 'failed';
   error_code?: string | null;
   occurred_at: string;
+}
+
+export interface ExecutionMessageRequest {
+  task_id: string;
+  peer_task_id?: string;
+  action?: RoundtableAction;
+  text: string;
+}
+
+export function listExecutionMessages(baseUrl: string, runId: string, signal?: AbortSignal):
+Promise<{ messages: ConversationMessage[] }> {
+  return fetchJson(`${baseOf(baseUrl)}/api/task-runs/${encodeURIComponent(runId)}/roundtable`, signal);
+}
+
+export function sendExecutionMessage(baseUrl: string, runId: string, request: ExecutionMessageRequest):
+Promise<{ queued: boolean; message: ConversationMessage; pending_count: number }> {
+  return postJson(`${baseOf(baseUrl)}/api/task-runs/${encodeURIComponent(runId)}/roundtable`, request);
 }
 
 export interface ObservationQuery {
@@ -300,11 +318,12 @@ export interface ConversationMessage {
   run_id: string;
   stage?: string | null;
   role: string;
-  kind?: 'user' | 'roundtable';
+  kind?: 'user' | 'roundtable' | 'agent_reply';
   action?: RoundtableAction | null;
   target_role?: string | null;
   opponent_role?: string | null;
   ref_id?: string | null;
+  group_id?: string | null;
   content: string;
   created_at: string;
   consumed_at?: string | null;
@@ -537,17 +556,25 @@ export function listObservations(
   return fetchJson(`${baseOf(baseUrl)}/api/task-runs/${encodeURIComponent(runId)}/observations${suffix}`, signal);
 }
 
+export interface ModelCallQuery {
+  after?: number;
+  limit?: number;
+  output_hash?: string;
+  q?: string;
+}
+
 /** E-2：模型调用查询；output_hash 用于因果级回溯。 */
 export function listModelCalls(
   baseUrl: string,
   runId: string,
-  options: { after?: number; limit?: number; output_hash?: string } = {},
+  options: ModelCallQuery = {},
   signal?: AbortSignal,
 ): Promise<{ model_calls: ModelCall[] }> {
   const params = new URLSearchParams();
   if (options.after !== undefined) params.set('after', String(options.after));
   if (options.limit !== undefined) params.set('limit', String(options.limit));
   if (options.output_hash) params.set('output_hash', options.output_hash);
+  if (options.q) params.set('q', options.q);
   const suffix = params.toString() ? `?${params.toString()}` : '';
   return fetchJson(`${baseOf(baseUrl)}/api/task-runs/${encodeURIComponent(runId)}/model-calls${suffix}`, signal);
 }

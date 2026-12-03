@@ -13,6 +13,8 @@
 import { normalizeStatus } from '../constants/status';
 import type { DataSource, Task, TaskStatus, TestEvidence } from '../types/task';
 
+export type TaskExecutionMode = 'mock' | 'runner' | 'mixed' | 'unknown';
+
 export interface RunSnapshot {
   run_id: string;
   plan_id: string;
@@ -27,6 +29,7 @@ export interface RunSnapshot {
   total: number;
   events_count: number;
   source_discussion_run_id?: string | null;
+  execution_mode?: TaskExecutionMode;
   tasks: Record<string, unknown>[];
   topological_order: string[];
   deliverable_url?: string;
@@ -117,6 +120,7 @@ export interface TaskApiResult {
     completed: number;
     total: number;
     source_discussion_run_id?: string | null;
+    execution_mode?: TaskExecutionMode;
     deliverable_url?: string;
   };
   dag: DagPayload;
@@ -150,6 +154,7 @@ function taskEvidence(raw: Record<string, unknown>): TestEvidence[] {
 /** 把 B02 快照里的单个任务记录映射成界面 Task。 */
 export function mapSnapshotTask(raw: Record<string, unknown>, source: DataSource = 'real'): Task {
   const artifacts = Array.isArray(raw.artifacts) ? raw.artifacts : [];
+  const nodeType = raw.node_type;
   const knownIssues = Array.isArray(raw.known_issues) ? raw.known_issues : [];
   const review = (raw.review ?? null) as Task['review'];
   const findings = review?.findings ?? [];
@@ -174,6 +179,7 @@ export function mapSnapshotTask(raw: Record<string, unknown>, source: DataSource
         desc: String(artifact.kind ?? ''),
       };
     }),
+    node_type: nodeType === 'decision' || nodeType === 'checkpoint' || nodeType === 'join' ? nodeType : 'task',
     evidence: taskEvidence(raw),
     objections: knownIssues.concat(findings as unknown as Record<string, unknown>[]).map((item, index) => {
       const issue = item as Record<string, unknown>;
@@ -248,9 +254,10 @@ async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   return (await response.json()) as T;
 }
 
-async function postJson<T>(url: string, body: unknown): Promise<T> {
+async function postJson<T>(url: string, body: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch(url, {
     method: 'POST',
+    signal,
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
@@ -397,6 +404,18 @@ export async function controlTaskRun(
   await postJson(`${base}/api/task-runs/${runId}/${action}`, action === 'run' ? { max_steps: maxSteps } : {});
 }
 
+export type TaskRunControlAction = 'pause' | 'resume' | 'abort';
+
+export function changeTaskRunControl(
+  config: TaskApiConfig,
+  action: TaskRunControlAction,
+  signal?: AbortSignal,
+): Promise<{ run: { run_id: string; status: string } }> {
+  const base = config.baseUrl.replace(/\/+$/, '');
+  const runId = encodeURIComponent(config.runId);
+  return postJson(`${base}/api/task-runs/${runId}/${action}`, {}, signal);
+}
+
 export interface RunEventsResult {
   run_id: string;
   events: RunEvent[];
@@ -489,6 +508,7 @@ export async function fetchTaskRun(
       completed: run.completed,
       total: run.total,
       source_discussion_run_id: run.source_discussion_run_id,
+      execution_mode: run.execution_mode,
       deliverable_url: run.deliverable_url && /^https?:\/\//i.test(base)
         ? new URL(run.deliverable_url, base).href
         : run.deliverable_url,

@@ -1,0 +1,141 @@
+import { useEffect, useState } from 'react';
+import {
+  listExecutionMessages, sendExecutionMessage, type ConversationMessage, type RoundtableAction,
+} from '../api/workbenchApi';
+import type { Task } from '../types/task';
+
+interface Props {
+  baseUrl: string;
+  runId: string;
+  tasks: Task[];
+  open: boolean;
+}
+
+const ACTION_LABELS: Record<RoundtableAction | 'note', string> = {
+  note: '补充执行说明',
+  call_on: '点名回应',
+  follow_up: '追问',
+  demand_evidence: '要求举证',
+  debate: '两位 Agent 比较方案',
+};
+
+function roleOf(task: Task): string {
+  return task.role_id || task.task_id;
+}
+
+export function ExecutionRoundTable({ baseUrl, runId, tasks, open }: Props) {
+  const [messages, setMessages] = useState<ConversationMessage[]>([]);
+  const [action, setAction] = useState<RoundtableAction | 'note'>('note');
+  const [taskId, setTaskId] = useState('');
+  const [peerId, setPeerId] = useState('');
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let inFlight = false;
+    async function load() {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const result = await listExecutionMessages(baseUrl, runId, controller.signal);
+        if (!controller.signal.aborted) {
+          setMessages(result.messages);
+          setLoadError(null);
+        }
+      } catch (reason) {
+        if (!controller.signal.aborted) setLoadError(reason instanceof Error ? reason.message : String(reason));
+      } finally {
+        inFlight = false;
+      }
+    }
+    void load();
+    const timer = window.setInterval(() => void load(), 3000);
+    return () => {
+      window.clearInterval(timer);
+      controller.abort();
+    };
+  }, [baseUrl, runId]);
+
+  const candidates = open ? tasks.filter((task) => (task.node_type ?? 'task') === 'task'
+    && ['PENDING', 'READY', 'WAITING_DEPENDENCY', 'RETRYING'].includes(task.status)) : [];
+  const target = candidates.find((task) => task.task_id === taskId) ?? candidates[0];
+  const peers = candidates.filter((task) => target && roleOf(task) !== roleOf(target));
+  const peer = peers.find((task) => task.task_id === peerId) ?? peers[0];
+  const canSend = !sending && Boolean(target && text.trim() && (action !== 'debate' || peer));
+
+  async function submit() {
+    if (!target || !canSend) return;
+    const submittedText = text;
+    setSending(true);
+    setSendError(null);
+    try {
+      const receipt = await sendExecutionMessage(baseUrl, runId, {
+        task_id: target.task_id,
+        action: action === 'note' ? undefined : action,
+        peer_task_id: action === 'debate' ? peer?.task_id : undefined,
+        text: submittedText.trim(),
+      });
+      setMessages((current) => [receipt.message, ...current.filter((item) => item.message_id !== receipt.message.message_id)]);
+      setText((current) => current === submittedText ? '' : current);
+    } catch (reason) {
+      setSendError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <section className="stage-card" aria-label="执行圆桌">
+      <h3>执行圆桌</h3>
+      <p>留言会随下一次任务派发交给对应 Agent。</p>
+      {target && (
+        <form className="btn-row" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+          <label>
+            指令
+            <select value={action} onChange={(event) => setAction(event.target.value as RoundtableAction | 'note')}>
+              {Object.entries(ACTION_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <label>
+            任务
+            <select value={target.task_id} onChange={(event) => setTaskId(event.target.value)}>
+              {candidates.map((task) => <option key={task.task_id} value={task.task_id}>{task.task_id} · {roleOf(task)}</option>)}
+            </select>
+          </label>
+          {action === 'debate' && (
+            <label>
+              另一位 Agent 的任务
+              <select value={peer?.task_id ?? ''} onChange={(event) => setPeerId(event.target.value)}>
+                {!peer && <option value="">没有其他可用角色</option>}
+                {peers.map((task) => <option key={task.task_id} value={task.task_id}>{task.task_id} · {roleOf(task)}</option>)}
+              </select>
+            </label>
+          )}
+          <label>
+            执行留言
+            <textarea maxLength={1000} value={text} onChange={(event) => setText(event.target.value)} rows={2} />
+          </label>
+          <button className="btn" type="submit" disabled={!canSend}>发送执行留言</button>
+        </form>
+      )}
+      {!target && <p>当前没有可留言的待派发任务。</p>}
+      {(sendError || loadError) && <p role="alert">{sendError || loadError}</p>}
+      {messages.length > 0 && (
+        <ul className="agent-log">
+          {[...messages].reverse().map((message) => (
+            <li key={message.message_id}>
+              <b>{message.kind === 'agent_reply' ? message.target_role : '用户'}：</b>
+              <span>{message.content}</span>
+              {message.kind !== 'agent_reply' && <small>
+                {message.applied_to ? '已随 ' + message.applied_to + ' 派发' : message.ref_id + (open ? ' 等待派发' : ' 未派发')}
+              </small>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
