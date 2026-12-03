@@ -209,13 +209,20 @@ R1 与设计规格分别形成父链。
 | POST | `/api/task-runs/from-discussion` | 已确认 R1 → 设计规格 → 创建任务运行 |
 | GET | `/api/task-plans` | 已载入计划列表 |
 | GET | `/api/task-plans/{plan_id}` | 计划详情（含 DAG） |
+| PATCH | `/api/task-plans/{plan_id}` | 校验完整任务列表并保存为新计划版本 |
+| POST | `/api/task-plans/{plan_id}/rederive` | 按新规格重算受影响任务，保留未变化的任务编号 |
 | POST | `/api/task-runs` | 由计划创建任务运行 |
 | GET | `/api/task-runs` | 运行列表 |
 | GET | `/api/task-runs/{run_id}` | 运行快照 |
 | POST | `/api/task-runs/{run_id}/step` | 推进一个调度步 |
-| POST | `/api/task-runs/{run_id}/run` | 推进直到收敛或步数上限 |
+| POST | `/api/task-runs/{run_id}/run` | 推进直到收敛、暂停、中止或步数上限 |
+| POST | `/api/task-runs/{run_id}/pause` | 暂停新派发 |
+| POST | `/api/task-runs/{run_id}/resume` | 恢复派发资格，可继续调用 step 或 run |
+| POST | `/api/task-runs/{run_id}/abort` | 终止后续派发，保留已有任务、事件与产物 |
 | GET | `/api/task-runs/{run_id}/events` | 事件列表（`after`/`limit`） |
 | GET | `/api/task-runs/{run_id}/dag` | DAG 视图（节点+边） |
+| GET | `/api/task-runs/{run_id}/roundtable` | 读取执行留言和 Agent 回复 |
+| POST | `/api/task-runs/{run_id}/roundtable` | 向尚未派发的执行任务排队留言，返回 202 |
 | POST | `/api/task-runs/{run_id}/replay` | 事件回放并与快照比对 |
 | POST | `/api/task-runs/{run_id}/recover` | 按 `task_id` 显式恢复已耗尽的模型网络/输出预算故障；普通 JSON 语法、业务/质量失败返回 409 |
 | POST | `/api/runs/{run_id}/messages` | 追加用户插话，返回 202 |
@@ -227,11 +234,27 @@ R1 与设计规格分别形成父链。
 | POST | `/api/runs/{run_id}/semantic-review` | 执行真实 agent 语义设计评审 |
 | GET | `/api/runs/{run_id}/visualization` | 读取观点/异议 diff、评分维度和澄清历史 |
 
+暂停、继续与中止返回 `{"run":{"run_id":"...","status":"..."}}`。控制命令在短暂的派发边界生效，
+已派发的任务可以提交执行和验收结果。运行级 `PAUSED`、`ABORTED` 持久化并记录观测，
+单任务仍使用九态。暂停和中止期间调用 step/run 不派发新任务。中止后继续返回 HTTP 409，
+断点恢复响应中的 `resumable_tasks` 为空，`run_status` 记录当前运行状态。
+
+执行圆桌请求包含 `task_id`、`text` 和可选的 `action`。辩论命令使用
+`action=debate` 和 `peer_task_id` 向两个不同角色排队；先执行的角色答复可传给后执行的角色。
+留言按派发边界写入 `roundtable_messages`，并记录 `applied_to`。真实 runner 可返回
+`roundtable_replies`。编排持续推进，存储的留言保留到重试。
+
 `POST /api/task-plans/load` 请求：
 
 ```json
 {"plan": { ... }}            // 或 {"plan_path": "b01-spec-planner/docs/plan.json"}
 ```
+
+`PATCH /api/task-plans/{plan_id}` 接收 `expected_revision` 和完整的 `tasks` 列表。
+`POST /api/task-plans/{plan_id}/rederive` 接收 `spec` 对象和可选的 `expected_revision`。
+两者成功时返回新 `plan`、`previous_plan_id` 和 `revision`，已有运行继续使用原计划。
+版本过期时返回 HTTP 409。 `error.code` 为 `REVISION_CONFLICT`，`error.current_revision` 为当前修订号。`GET /api/task-plans/{plan_id}?latest=true` 读取同一谱系的最新计划，供保留草稿并重新编辑。
+计划校验失败时返回 HTTP 422，`error.code` 为 `VALIDATION_FAILED`，校验细节位于 `error.details.findings`。
 
 `POST /api/task-runs/from-spec` 支持 `spec_path`、`spec_text` 或内嵌 `spec` 对象。
 `POST /api/task-runs/from-discussion` 接收 `discussion_run_id`，只允许状态为 `COMPLETED`
@@ -348,9 +371,9 @@ POST /api/runs/{run_id}/messages
 
 ```json
 POST /api/runs/{run_id}/roundtable
-{"action": "call_on", "target_role": "技术架构师", "content": "请说明失败路径边界。", "role": "产品经理"}
+{"action": "call_on", "target_role": "技术架构师", "text": "请说明失败路径边界。", "role": "user"}
 
-202 {"message": {"message_id": "MSG-...", "kind": "roundtable", "action": "call_on", "target_role": "技术架构师"}}
+202 {"queued": true, "message_id": "MSG-...", "pending_count": 1, "message": {"message_id": "MSG-...", "kind": "roundtable", "action": "call_on", "target_role": "技术架构师"}}
 ```
 
 `action` 仅允许四种：
@@ -358,9 +381,12 @@ POST /api/runs/{run_id}/roundtable
 | action | 目标 | 阶段边界行为 |
 | --- | --- | --- |
 | `call_on` | `target_role` | 指定角色以 `Conditional` 立场发言，写入 `stances` |
-| `follow_up` | `target_role` | 追问写入 `open_questions`，标记 `[圆桌追问->角色]` |
-| `demand_evidence` | `target_role` | 写入 `category=fact, severity=high` 的开放异议 |
-| `debate` | `target_role` | 写入 `Disagree` 立场；若有开放异议则关联 `objection_ref` |
+| `follow_up` | `target_role`、可选 `ref_id` | 追问写入 `open_questions`，标记 `[圆桌追问->角色]` |
+| `demand_evidence` | `target_role`、可选 `ref_id` | 对引用观点写入 `category=fact, severity=high` 的开放异议 |
+| `debate` | `target_role`、可选 `opponent_role` | 两个角色分别回应。旧请求省略 `opponent_role` 时由目标角色回应 |
+
+`ref_id` 引用当前黑板的 `claim_id`。`opponent_role` 必须与目标角色不同。
+消费后，`ROUNDTABLE_*` 事件按 `payload.message_id` 关联请求与 `payload.responses`，每条回复记录角色与来源，调用失败会保留错误。
 
 正文也支持前缀 `[圆桌:action]`，后端会解析前缀并去掉它，避免前端必须显式传 `action`。
 

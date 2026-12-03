@@ -17,7 +17,7 @@ from typing import Iterator
 
 from .config import CONVERSATION_DB
 
-VALID_KINDS = ("user", "roundtable")
+VALID_KINDS = ("user", "roundtable", "agent_reply")
 VALID_ACTIONS = ("call_on", "follow_up", "demand_evidence", "debate")
 
 
@@ -53,6 +53,9 @@ class ConversationStore:
                     kind TEXT NOT NULL,
                     action TEXT,
                     target_role TEXT,
+                    opponent_role TEXT,
+                    ref_id TEXT,
+                    group_id TEXT,
                     content TEXT NOT NULL,
                     created_at TEXT NOT NULL,
                     consumed_at TEXT,
@@ -62,6 +65,11 @@ class ConversationStore:
                     ON conversation_messages(run_id, consumed_at);
                 """
             )
+            conn.execute("BEGIN IMMEDIATE")
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(conversation_messages)")}
+            for column in ("opponent_role", "ref_id", "group_id"):
+                if column not in columns:
+                    conn.execute(f"ALTER TABLE conversation_messages ADD COLUMN {column} TEXT")
             conn.commit()
 
     def append(
@@ -73,7 +81,11 @@ class ConversationStore:
         kind: str = "user",
         action: str | None = None,
         target_role: str | None = None,
+        opponent_role: str | None = None,
+        ref_id: str | None = None,
         message_id: str | None = None,
+        group_id: str | None = None,
+        peer_ref_id: str | None = None,
     ) -> dict:
         if not isinstance(content, str) or not content.strip():
             raise ValueError("content must be a non-empty string")
@@ -88,19 +100,34 @@ class ConversationStore:
             "kind": kind,
             "action": action,
             "target_role": target_role,
+            "opponent_role": opponent_role,
+            "ref_id": ref_id,
+            "group_id": group_id,
             "content": content.strip(),
             "created_at": _now(),
             "consumed_at": None,
             "applied_to": None,
         }
+        records = [message]
+        if peer_ref_id is not None:
+            message["group_id"] = message["message_id"]
+            records.append({
+                **message,
+                "message_id": "MSG-" + uuid.uuid4().hex[:12].upper(),
+                "target_role": opponent_role,
+                "opponent_role": target_role,
+                "ref_id": peer_ref_id,
+            })
         with self._connect() as conn:
-            conn.execute(
+            conn.executemany(
                 """
                 INSERT INTO conversation_messages
-                    (message_id, run_id, role, kind, action, target_role, content, created_at, consumed_at, applied_to)
-                VALUES (:message_id, :run_id, :role, :kind, :action, :target_role, :content, :created_at, :consumed_at, :applied_to)
+                    (message_id, run_id, role, kind, action, target_role, opponent_role, ref_id, group_id,
+                     content, created_at, consumed_at, applied_to)
+                VALUES (:message_id, :run_id, :role, :kind, :action, :target_role, :opponent_role, :ref_id, :group_id,
+                        :content, :created_at, :consumed_at, :applied_to)
                 """,
-                message,
+                records,
             )
             conn.commit()
         return message
@@ -110,12 +137,20 @@ class ConversationStore:
             rows = conn.execute(
                 """
                 SELECT * FROM conversation_messages
-                WHERE run_id=? AND consumed_at IS NULL
+                WHERE run_id=? AND consumed_at IS NULL AND kind!='agent_reply'
                 ORDER BY created_at, rowid
                 """,
                 (run_id,),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def pending_count(self, run_id: str) -> int:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) FROM conversation_messages WHERE run_id=? AND consumed_at IS NULL AND kind!='agent_reply'",
+                (run_id,),
+            ).fetchone()
+        return int(row[0])
 
     def mark_consumed(self, message_id: str, applied_to: str) -> dict | None:
         with self._connect() as conn:
@@ -134,6 +169,22 @@ class ConversationStore:
         updated["consumed_at"] = consumed_at
         updated["applied_to"] = applied_to
         return updated
+
+    def for_task(self, run_id: str, task_id: str) -> list[dict]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM conversation_messages WHERE run_id=? AND ref_id=? AND kind!='agent_reply' "
+                "ORDER BY created_at, rowid", (run_id, task_id)
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def replies_in_group(self, run_id: str, group_id: str) -> list[dict]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM conversation_messages WHERE run_id=? AND group_id=? AND kind='agent_reply' "
+                "ORDER BY created_at, rowid", (run_id, group_id)
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def list(self, run_id: str, limit: int = 100) -> list[dict]:
         with self._connect() as conn:

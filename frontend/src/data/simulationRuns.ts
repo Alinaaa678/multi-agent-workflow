@@ -1,12 +1,11 @@
 /**
  * B05：本地快照样例（模拟数据源）
  *
- * 数据来源是 `workflow_runtime/make_frontend_fixture.py` 用**真实编排器**
- *（B02 + B03 + B04 + B06）跑出来的运行结果，不是手工编造。
- * 因此「模拟数据」与「真实接口」只在**传输方式**上不同，字段结构完全一致。
+ * 成功与失败快照来自真实编排器。大图基准复制同一任务拓扑，所有任务均未执行。
  */
 
-import raw from '../data/taskRunFixture.json';
+import raw from './taskRunFixture.json';
+import rawLarge from './taskRunFixtureLarge.json';
 import { normalizeStatus } from '../constants/status';
 import type { Task, TaskStatus } from '../types/task';
 
@@ -20,25 +19,23 @@ interface FixtureTask {
   depends_on: string[];
   req_refs: string[];
   design_refs: string[];
-  inputs: string[];
-  outputs: string[];
-  acceptance: string[];
-  required_test_ids: string[];
-  write_scope: string[];
+  inputs?: string[];
+  acceptance?: string[];
+  required_test_ids?: string[];
+  write_scope?: string[];
   state: string;
-  attempt_id: number;
-  retry_count: number;
-  candidate_commit: string | null;
-  evidence_refs: string[];
-  known_issues: { code?: string; message?: string; severity?: string }[];
-  blocked_reason: string | null;
-  error: string | null;
-  started_at: string | null;
-  finished_at: string | null;
-  duration_seconds: number | null;
-  artifacts: { path: string; kind: string; sha256: string }[];
-  review: { decision?: string; findings?: { code: string; severity: string; message: string }[] } | null;
-  attempts: {
+  attempt_id?: number;
+  retry_count?: number;
+  candidate_commit?: string | null;
+  evidence_refs?: string[];
+  blocked_reason?: string | null;
+  error?: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
+  duration_seconds?: number | null;
+  artifacts?: { path: string; kind: string; sha256: string }[];
+  review?: { decision?: string; findings?: { code: string; severity: string; message: string }[] } | null;
+  attempts?: {
     attempt_id: number;
     retry_count: number;
     state: string;
@@ -91,6 +88,7 @@ interface FixtureFile {
 }
 
 const fixture = raw as unknown as FixtureFile;
+const fixtures: Record<string, FixtureRun> = { ...fixture.runs, ...rawLarge.runs };
 
 export interface SimulationRun {
   key: string;
@@ -125,15 +123,15 @@ function toTask(item: FixtureTask, inputSnapshot: string): Task {
     spec_version: '',
     contract_version: '',
     input_snapshot: inputSnapshot,
-    attempt_id: item.attempt_id,
-    retry_count: item.retry_count,
-    write_scope: item.write_scope,
-    outputs: item.artifacts.map((artifact) => ({
+    attempt_id: item.attempt_id ?? 0,
+    retry_count: item.retry_count ?? 0,
+    write_scope: item.write_scope ?? [],
+    outputs: (item.artifacts ?? []).map((artifact) => ({
       path: artifact.path,
       version: artifact.sha256.slice(0, 8),
       desc: artifact.kind,
     })),
-    evidence: item.evidence_refs.map((ref) => ({ case_id: ref, passed: true, detail: '' })),
+    evidence: (item.evidence_refs ?? []).map((ref) => ({ case_id: ref, passed: true, detail: '' })),
     objections: (item.review?.findings ?? [])
       .filter((finding) => finding.severity === 'blocking')
       .map((finding, index) => ({
@@ -143,7 +141,7 @@ function toTask(item: FixtureTask, inputSnapshot: string): Task {
         status: 'open' as const,
         created_at: item.finished_at ?? '',
       })),
-    attempts: item.attempts.map((attempt) => ({
+    attempts: (item.attempts ?? []).map((attempt) => ({
       attempt_id: attempt.attempt_id,
       retry_count: attempt.retry_count,
       started_at: attempt.started_at ?? '',
@@ -180,11 +178,11 @@ function toTask(item: FixtureTask, inputSnapshot: string): Task {
 }
 
 export function listSimulationRuns(): { key: string; label: string }[] {
-  return Object.entries(fixture.runs).map(([key, value]) => ({ key, label: value.label }));
+  return Object.entries(fixtures).map(([key, value]) => ({ key, label: value.label }));
 }
 
 export function loadSimulationRun(key: string): SimulationRun | null {
-  const run = fixture.runs[key];
+  const run = fixtures[key];
   if (!run) return null;
   return {
     key,

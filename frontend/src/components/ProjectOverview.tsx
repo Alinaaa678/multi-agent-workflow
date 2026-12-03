@@ -46,7 +46,7 @@ interface Props {
 }
 
 const SCENARIOS = [
-  { value: 'normal', label: '正常收敛（agent 共识）' },
+  { value: 'normal', label: '正常收敛（评审达成一致）' },
   { value: 'value_conflict', label: '价值分歧（自动辩论后判定）' },
   { value: 'budget_exhaustion', label: '预算耗尽（诚实停止）' },
   { value: 'agent_failure', label: 'Agent 失败（阻断）' },
@@ -157,7 +157,7 @@ export function ProjectOverview({
           id="project-idea"
           value={idea}
           onChange={(event) => setIdea(event.target.value)}
-          placeholder="例如：为社团设计一个活动报名与签到工具"
+          placeholder="例如：做一个实验室设备借用工具"
           rows={2}
           maxLength={500}
           disabled={!isReal || submitting}

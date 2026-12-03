@@ -1,0 +1,7263 @@
+{
+  "generated_at": "2026-11-18T00:00:00Z",
+  "note": "大图基准按拓扑复制任务和依赖，各组使用独立任务编号，任务均未执行。",
+  "runs": {
+    "large": {
+      "label": "大图基准（120 个任务）",
+      "run": {
+        "run_id": "TASK-RUN-FX-LARGE",
+        "plan_id": "PLAN-FX-LARGE-v1.0",
+        "plan_version": "PLAN-FX-LARGE-v1.0",
+        "project_id": "campus-lost-found",
+        "input_snapshot": "e86bfb16982a6138f70fe17b1d364a5cf25affbe3f9450afacc813aec484bcc5",
+        "spec_version": "S1-v1.0",
+        "contract_version": "C1-v1.0",
+        "status": "READY",
+        "counts": {
+          "PENDING": 120
+        },
+        "completed": 0,
+        "total": 120,
+        "events_count": 0,
+        "tasks": [
+          {
+            "goal": "实现 DS-AUTH-01（用户与身份）：凭据以 Argon2id 哈希存储，任何公开响应不含 password_hash。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-AUTH-01"
+            ],
+            "task_id": "G01_T01",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-USER-01（用户与身份）：本人资料与本人记录只能由会话身份访问，越权返回 FORBIDDEN。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-USER-01"
+            ],
+            "task_id": "G01_T02",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-LOST-01（失物发布与搜索）：lost_at 必填且带时区；缺失、空值或非法格式拒绝且不写入。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-02"
+            ],
+            "design_refs": [
+              "DS-LOST-01"
+            ],
+            "task_id": "G01_T03",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-LOST-02（失物发布与搜索）：搜索与详情使用公开视图，page_size 限制在 1—100。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-03"
+            ],
+            "design_refs": [
+              "DS-LOST-02"
+            ],
+            "task_id": "G01_T04",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-CLAIM-01（认领申请）：禁止认领本人发布信息；(lost_item_id, applicant_id) 唯一约束防重复申请。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-04"
+            ],
+            "design_refs": [
+              "DS-CLAIM-01"
+            ],
+            "task_id": "G01_T05",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-COMMON-01（公共约束）：统一响应信封：成功 {ok:true,data}，失败 {ok:false,error:{code,field,message}}。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-COMMON-01"
+            ],
+            "task_id": "G01_T06",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 register（POST /api/v1/auth/register，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G01_T07",
+            "depends_on": [
+              "G01_T01",
+              "G01_T02",
+              "G01_T03",
+              "G01_T04",
+              "G01_T05",
+              "G01_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 login（POST /api/v1/auth/login，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G01_T08",
+            "depends_on": [
+              "G01_T01",
+              "G01_T02",
+              "G01_T03",
+              "G01_T04",
+              "G01_T05",
+              "G01_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 logout（POST /api/v1/auth/logout，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G01_T09",
+            "depends_on": [
+              "G01_T01",
+              "G01_T02",
+              "G01_T03",
+              "G01_T04",
+              "G01_T05",
+              "G01_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 get_me（GET /api/v1/me，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G01_T10",
+            "depends_on": [
+              "G01_T01",
+              "G01_T02",
+              "G01_T03",
+              "G01_T04",
+              "G01_T05",
+              "G01_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 update_me（PATCH /api/v1/me，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G01_T11",
+            "depends_on": [
+              "G01_T01",
+              "G01_T02",
+              "G01_T03",
+              "G01_T04",
+              "G01_T05",
+              "G01_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 list_my_posts（GET /api/v1/me/lost-items，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G01_T12",
+            "depends_on": [
+              "G01_T01",
+              "G01_T02",
+              "G01_T03",
+              "G01_T04",
+              "G01_T05",
+              "G01_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 list_my_claims（GET /api/v1/me/claims，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G01_T13",
+            "depends_on": [
+              "G01_T01",
+              "G01_T02",
+              "G01_T03",
+              "G01_T04",
+              "G01_T05",
+              "G01_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 publish_lost（POST /api/v1/lost-items，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G01_T14",
+            "depends_on": [
+              "G01_T01",
+              "G01_T02",
+              "G01_T03",
+              "G01_T04",
+              "G01_T05",
+              "G01_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 search_lost（GET /api/v1/lost-items，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G01_T15",
+            "depends_on": [
+              "G01_T01",
+              "G01_T02",
+              "G01_T03",
+              "G01_T04",
+              "G01_T05",
+              "G01_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 get_lost（GET /api/v1/lost-items/{id}，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G01_T16",
+            "depends_on": [
+              "G01_T01",
+              "G01_T02",
+              "G01_T03",
+              "G01_T04",
+              "G01_T05",
+              "G01_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 create_claim（POST /api/v1/lost-items/{id}/claims，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G01_T17",
+            "depends_on": [
+              "G01_T01",
+              "G01_T02",
+              "G01_T03",
+              "G01_T04",
+              "G01_T05",
+              "G01_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "验收需求 LR-01：注册登录",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01"
+            ],
+            "design_refs": [
+              "DS-AUTH-01",
+              "DS-COMMON-01"
+            ],
+            "task_id": "G01_T18",
+            "depends_on": [
+              "G01_T01",
+              "G01_T06",
+              "G01_T07",
+              "G01_T08",
+              "G01_T09",
+              "G01_T10",
+              "G01_T11",
+              "G01_T12",
+              "G01_T13",
+              "G01_T14",
+              "G01_T15",
+              "G01_T16",
+              "G01_T17"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "验收需求 LR-02：发布失物",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-02"
+            ],
+            "design_refs": [
+              "DS-COMMON-01",
+              "DS-LOST-01"
+            ],
+            "task_id": "G01_T19",
+            "depends_on": [
+              "G01_T03",
+              "G01_T06",
+              "G01_T07",
+              "G01_T08",
+              "G01_T09",
+              "G01_T10",
+              "G01_T11",
+              "G01_T12",
+              "G01_T13",
+              "G01_T14",
+              "G01_T15",
+              "G01_T16",
+              "G01_T17"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "验收需求 LR-03：关键词及地点搜索",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-03"
+            ],
+            "design_refs": [
+              "DS-COMMON-01",
+              "DS-LOST-02"
+            ],
+            "task_id": "G01_T20",
+            "depends_on": [
+              "G01_T04",
+              "G01_T06",
+              "G01_T07",
+              "G01_T08",
+              "G01_T09",
+              "G01_T10",
+              "G01_T11",
+              "G01_T12",
+              "G01_T13",
+              "G01_T14",
+              "G01_T15",
+              "G01_T16",
+              "G01_T17"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "验收需求 LR-04：认领申请",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-04"
+            ],
+            "design_refs": [
+              "DS-CLAIM-01",
+              "DS-COMMON-01"
+            ],
+            "task_id": "G01_T21",
+            "depends_on": [
+              "G01_T05",
+              "G01_T06",
+              "G01_T07",
+              "G01_T08",
+              "G01_T09",
+              "G01_T10",
+              "G01_T11",
+              "G01_T12",
+              "G01_T13",
+              "G01_T14",
+              "G01_T15",
+              "G01_T16",
+              "G01_T17"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "验收需求 LR-05：本人资料及本人记录",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-AUTH-01",
+              "DS-COMMON-01",
+              "DS-USER-01"
+            ],
+            "task_id": "G01_T22",
+            "depends_on": [
+              "G01_T01",
+              "G01_T02",
+              "G01_T06",
+              "G01_T07",
+              "G01_T08",
+              "G01_T09",
+              "G01_T10",
+              "G01_T11",
+              "G01_T12",
+              "G01_T13",
+              "G01_T14",
+              "G01_T15",
+              "G01_T16",
+              "G01_T17"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "执行联调回归并登记缺陷",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-AUTH-01",
+              "DS-USER-01",
+              "DS-LOST-01",
+              "DS-LOST-02",
+              "DS-CLAIM-01",
+              "DS-COMMON-01"
+            ],
+            "task_id": "G01_T23",
+            "depends_on": [
+              "G01_T01",
+              "G01_T02",
+              "G01_T03",
+              "G01_T04",
+              "G01_T05",
+              "G01_T06",
+              "G01_T07",
+              "G01_T08",
+              "G01_T09",
+              "G01_T10",
+              "G01_T11",
+              "G01_T12",
+              "G01_T13",
+              "G01_T14",
+              "G01_T15",
+              "G01_T16",
+              "G01_T17",
+              "G01_T18",
+              "G01_T19",
+              "G01_T20",
+              "G01_T21",
+              "G01_T22"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "汇总交付包、运行说明与需求追溯表",
+            "block_id": "B01",
+            "role_id": "SpecPlannerAgent",
+            "capability": "orchestrator",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-AUTH-01",
+              "DS-USER-01",
+              "DS-LOST-01",
+              "DS-LOST-02",
+              "DS-CLAIM-01",
+              "DS-COMMON-01"
+            ],
+            "task_id": "G01_T24",
+            "depends_on": [
+              "G01_T23"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-AUTH-01（用户与身份）：凭据以 Argon2id 哈希存储，任何公开响应不含 password_hash。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-AUTH-01"
+            ],
+            "task_id": "G02_T01",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-USER-01（用户与身份）：本人资料与本人记录只能由会话身份访问，越权返回 FORBIDDEN。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-USER-01"
+            ],
+            "task_id": "G02_T02",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-LOST-01（失物发布与搜索）：lost_at 必填且带时区；缺失、空值或非法格式拒绝且不写入。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-02"
+            ],
+            "design_refs": [
+              "DS-LOST-01"
+            ],
+            "task_id": "G02_T03",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-LOST-02（失物发布与搜索）：搜索与详情使用公开视图，page_size 限制在 1—100。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-03"
+            ],
+            "design_refs": [
+              "DS-LOST-02"
+            ],
+            "task_id": "G02_T04",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-CLAIM-01（认领申请）：禁止认领本人发布信息；(lost_item_id, applicant_id) 唯一约束防重复申请。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-04"
+            ],
+            "design_refs": [
+              "DS-CLAIM-01"
+            ],
+            "task_id": "G02_T05",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-COMMON-01（公共约束）：统一响应信封：成功 {ok:true,data}，失败 {ok:false,error:{code,field,message}}。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-COMMON-01"
+            ],
+            "task_id": "G02_T06",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 register（POST /api/v1/auth/register，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G02_T07",
+            "depends_on": [
+              "G02_T01",
+              "G02_T02",
+              "G02_T03",
+              "G02_T04",
+              "G02_T05",
+              "G02_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 login（POST /api/v1/auth/login，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G02_T08",
+            "depends_on": [
+              "G02_T01",
+              "G02_T02",
+              "G02_T03",
+              "G02_T04",
+              "G02_T05",
+              "G02_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 logout（POST /api/v1/auth/logout，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G02_T09",
+            "depends_on": [
+              "G02_T01",
+              "G02_T02",
+              "G02_T03",
+              "G02_T04",
+              "G02_T05",
+              "G02_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 get_me（GET /api/v1/me，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G02_T10",
+            "depends_on": [
+              "G02_T01",
+              "G02_T02",
+              "G02_T03",
+              "G02_T04",
+              "G02_T05",
+              "G02_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 update_me（PATCH /api/v1/me，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G02_T11",
+            "depends_on": [
+              "G02_T01",
+              "G02_T02",
+              "G02_T03",
+              "G02_T04",
+              "G02_T05",
+              "G02_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 list_my_posts（GET /api/v1/me/lost-items，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G02_T12",
+            "depends_on": [
+              "G02_T01",
+              "G02_T02",
+              "G02_T03",
+              "G02_T04",
+              "G02_T05",
+              "G02_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 list_my_claims（GET /api/v1/me/claims，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G02_T13",
+            "depends_on": [
+              "G02_T01",
+              "G02_T02",
+              "G02_T03",
+              "G02_T04",
+              "G02_T05",
+              "G02_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 publish_lost（POST /api/v1/lost-items，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G02_T14",
+            "depends_on": [
+              "G02_T01",
+              "G02_T02",
+              "G02_T03",
+              "G02_T04",
+              "G02_T05",
+              "G02_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 search_lost（GET /api/v1/lost-items，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G02_T15",
+            "depends_on": [
+              "G02_T01",
+              "G02_T02",
+              "G02_T03",
+              "G02_T04",
+              "G02_T05",
+              "G02_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 get_lost（GET /api/v1/lost-items/{id}，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G02_T16",
+            "depends_on": [
+              "G02_T01",
+              "G02_T02",
+              "G02_T03",
+              "G02_T04",
+              "G02_T05",
+              "G02_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 create_claim（POST /api/v1/lost-items/{id}/claims，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G02_T17",
+            "depends_on": [
+              "G02_T01",
+              "G02_T02",
+              "G02_T03",
+              "G02_T04",
+              "G02_T05",
+              "G02_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "验收需求 LR-01：注册登录",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01"
+            ],
+            "design_refs": [
+              "DS-AUTH-01",
+              "DS-COMMON-01"
+            ],
+            "task_id": "G02_T18",
+            "depends_on": [
+              "G02_T01",
+              "G02_T06",
+              "G02_T07",
+              "G02_T08",
+              "G02_T09",
+              "G02_T10",
+              "G02_T11",
+              "G02_T12",
+              "G02_T13",
+              "G02_T14",
+              "G02_T15",
+              "G02_T16",
+              "G02_T17"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "验收需求 LR-02：发布失物",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-02"
+            ],
+            "design_refs": [
+              "DS-COMMON-01",
+              "DS-LOST-01"
+            ],
+            "task_id": "G02_T19",
+            "depends_on": [
+              "G02_T03",
+              "G02_T06",
+              "G02_T07",
+              "G02_T08",
+              "G02_T09",
+              "G02_T10",
+              "G02_T11",
+              "G02_T12",
+              "G02_T13",
+              "G02_T14",
+              "G02_T15",
+              "G02_T16",
+              "G02_T17"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "验收需求 LR-03：关键词及地点搜索",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-03"
+            ],
+            "design_refs": [
+              "DS-COMMON-01",
+              "DS-LOST-02"
+            ],
+            "task_id": "G02_T20",
+            "depends_on": [
+              "G02_T04",
+              "G02_T06",
+              "G02_T07",
+              "G02_T08",
+              "G02_T09",
+              "G02_T10",
+              "G02_T11",
+              "G02_T12",
+              "G02_T13",
+              "G02_T14",
+              "G02_T15",
+              "G02_T16",
+              "G02_T17"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "验收需求 LR-04：认领申请",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-04"
+            ],
+            "design_refs": [
+              "DS-CLAIM-01",
+              "DS-COMMON-01"
+            ],
+            "task_id": "G02_T21",
+            "depends_on": [
+              "G02_T05",
+              "G02_T06",
+              "G02_T07",
+              "G02_T08",
+              "G02_T09",
+              "G02_T10",
+              "G02_T11",
+              "G02_T12",
+              "G02_T13",
+              "G02_T14",
+              "G02_T15",
+              "G02_T16",
+              "G02_T17"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "验收需求 LR-05：本人资料及本人记录",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-AUTH-01",
+              "DS-COMMON-01",
+              "DS-USER-01"
+            ],
+            "task_id": "G02_T22",
+            "depends_on": [
+              "G02_T01",
+              "G02_T02",
+              "G02_T06",
+              "G02_T07",
+              "G02_T08",
+              "G02_T09",
+              "G02_T10",
+              "G02_T11",
+              "G02_T12",
+              "G02_T13",
+              "G02_T14",
+              "G02_T15",
+              "G02_T16",
+              "G02_T17"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "执行联调回归并登记缺陷",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-AUTH-01",
+              "DS-USER-01",
+              "DS-LOST-01",
+              "DS-LOST-02",
+              "DS-CLAIM-01",
+              "DS-COMMON-01"
+            ],
+            "task_id": "G02_T23",
+            "depends_on": [
+              "G02_T01",
+              "G02_T02",
+              "G02_T03",
+              "G02_T04",
+              "G02_T05",
+              "G02_T06",
+              "G02_T07",
+              "G02_T08",
+              "G02_T09",
+              "G02_T10",
+              "G02_T11",
+              "G02_T12",
+              "G02_T13",
+              "G02_T14",
+              "G02_T15",
+              "G02_T16",
+              "G02_T17",
+              "G02_T18",
+              "G02_T19",
+              "G02_T20",
+              "G02_T21",
+              "G02_T22"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "汇总交付包、运行说明与需求追溯表",
+            "block_id": "B01",
+            "role_id": "SpecPlannerAgent",
+            "capability": "orchestrator",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-AUTH-01",
+              "DS-USER-01",
+              "DS-LOST-01",
+              "DS-LOST-02",
+              "DS-CLAIM-01",
+              "DS-COMMON-01"
+            ],
+            "task_id": "G02_T24",
+            "depends_on": [
+              "G02_T23"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-AUTH-01（用户与身份）：凭据以 Argon2id 哈希存储，任何公开响应不含 password_hash。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-AUTH-01"
+            ],
+            "task_id": "G03_T01",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-USER-01（用户与身份）：本人资料与本人记录只能由会话身份访问，越权返回 FORBIDDEN。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-USER-01"
+            ],
+            "task_id": "G03_T02",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-LOST-01（失物发布与搜索）：lost_at 必填且带时区；缺失、空值或非法格式拒绝且不写入。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-02"
+            ],
+            "design_refs": [
+              "DS-LOST-01"
+            ],
+            "task_id": "G03_T03",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-LOST-02（失物发布与搜索）：搜索与详情使用公开视图，page_size 限制在 1—100。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-03"
+            ],
+            "design_refs": [
+              "DS-LOST-02"
+            ],
+            "task_id": "G03_T04",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-CLAIM-01（认领申请）：禁止认领本人发布信息；(lost_item_id, applicant_id) 唯一约束防重复申请。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-04"
+            ],
+            "design_refs": [
+              "DS-CLAIM-01"
+            ],
+            "task_id": "G03_T05",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-COMMON-01（公共约束）：统一响应信封：成功 {ok:true,data}，失败 {ok:false,error:{code,field,message}}。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-COMMON-01"
+            ],
+            "task_id": "G03_T06",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 register（POST /api/v1/auth/register，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G03_T07",
+            "depends_on": [
+              "G03_T01",
+              "G03_T02",
+              "G03_T03",
+              "G03_T04",
+              "G03_T05",
+              "G03_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 login（POST /api/v1/auth/login，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G03_T08",
+            "depends_on": [
+              "G03_T01",
+              "G03_T02",
+              "G03_T03",
+              "G03_T04",
+              "G03_T05",
+              "G03_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 logout（POST /api/v1/auth/logout，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G03_T09",
+            "depends_on": [
+              "G03_T01",
+              "G03_T02",
+              "G03_T03",
+              "G03_T04",
+              "G03_T05",
+              "G03_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 get_me（GET /api/v1/me，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G03_T10",
+            "depends_on": [
+              "G03_T01",
+              "G03_T02",
+              "G03_T03",
+              "G03_T04",
+              "G03_T05",
+              "G03_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 update_me（PATCH /api/v1/me，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G03_T11",
+            "depends_on": [
+              "G03_T01",
+              "G03_T02",
+              "G03_T03",
+              "G03_T04",
+              "G03_T05",
+              "G03_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 list_my_posts（GET /api/v1/me/lost-items，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G03_T12",
+            "depends_on": [
+              "G03_T01",
+              "G03_T02",
+              "G03_T03",
+              "G03_T04",
+              "G03_T05",
+              "G03_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 list_my_claims（GET /api/v1/me/claims，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G03_T13",
+            "depends_on": [
+              "G03_T01",
+              "G03_T02",
+              "G03_T03",
+              "G03_T04",
+              "G03_T05",
+              "G03_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 publish_lost（POST /api/v1/lost-items，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G03_T14",
+            "depends_on": [
+              "G03_T01",
+              "G03_T02",
+              "G03_T03",
+              "G03_T04",
+              "G03_T05",
+              "G03_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 search_lost（GET /api/v1/lost-items，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G03_T15",
+            "depends_on": [
+              "G03_T01",
+              "G03_T02",
+              "G03_T03",
+              "G03_T04",
+              "G03_T05",
+              "G03_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 get_lost（GET /api/v1/lost-items/{id}，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G03_T16",
+            "depends_on": [
+              "G03_T01",
+              "G03_T02",
+              "G03_T03",
+              "G03_T04",
+              "G03_T05",
+              "G03_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 create_claim（POST /api/v1/lost-items/{id}/claims，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G03_T17",
+            "depends_on": [
+              "G03_T01",
+              "G03_T02",
+              "G03_T03",
+              "G03_T04",
+              "G03_T05",
+              "G03_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "验收需求 LR-01：注册登录",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01"
+            ],
+            "design_refs": [
+              "DS-AUTH-01",
+              "DS-COMMON-01"
+            ],
+            "task_id": "G03_T18",
+            "depends_on": [
+              "G03_T01",
+              "G03_T06",
+              "G03_T07",
+              "G03_T08",
+              "G03_T09",
+              "G03_T10",
+              "G03_T11",
+              "G03_T12",
+              "G03_T13",
+              "G03_T14",
+              "G03_T15",
+              "G03_T16",
+              "G03_T17"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "验收需求 LR-02：发布失物",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-02"
+            ],
+            "design_refs": [
+              "DS-COMMON-01",
+              "DS-LOST-01"
+            ],
+            "task_id": "G03_T19",
+            "depends_on": [
+              "G03_T03",
+              "G03_T06",
+              "G03_T07",
+              "G03_T08",
+              "G03_T09",
+              "G03_T10",
+              "G03_T11",
+              "G03_T12",
+              "G03_T13",
+              "G03_T14",
+              "G03_T15",
+              "G03_T16",
+              "G03_T17"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "验收需求 LR-03：关键词及地点搜索",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-03"
+            ],
+            "design_refs": [
+              "DS-COMMON-01",
+              "DS-LOST-02"
+            ],
+            "task_id": "G03_T20",
+            "depends_on": [
+              "G03_T04",
+              "G03_T06",
+              "G03_T07",
+              "G03_T08",
+              "G03_T09",
+              "G03_T10",
+              "G03_T11",
+              "G03_T12",
+              "G03_T13",
+              "G03_T14",
+              "G03_T15",
+              "G03_T16",
+              "G03_T17"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "验收需求 LR-04：认领申请",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-04"
+            ],
+            "design_refs": [
+              "DS-CLAIM-01",
+              "DS-COMMON-01"
+            ],
+            "task_id": "G03_T21",
+            "depends_on": [
+              "G03_T05",
+              "G03_T06",
+              "G03_T07",
+              "G03_T08",
+              "G03_T09",
+              "G03_T10",
+              "G03_T11",
+              "G03_T12",
+              "G03_T13",
+              "G03_T14",
+              "G03_T15",
+              "G03_T16",
+              "G03_T17"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "验收需求 LR-05：本人资料及本人记录",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-AUTH-01",
+              "DS-COMMON-01",
+              "DS-USER-01"
+            ],
+            "task_id": "G03_T22",
+            "depends_on": [
+              "G03_T01",
+              "G03_T02",
+              "G03_T06",
+              "G03_T07",
+              "G03_T08",
+              "G03_T09",
+              "G03_T10",
+              "G03_T11",
+              "G03_T12",
+              "G03_T13",
+              "G03_T14",
+              "G03_T15",
+              "G03_T16",
+              "G03_T17"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "执行联调回归并登记缺陷",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-AUTH-01",
+              "DS-USER-01",
+              "DS-LOST-01",
+              "DS-LOST-02",
+              "DS-CLAIM-01",
+              "DS-COMMON-01"
+            ],
+            "task_id": "G03_T23",
+            "depends_on": [
+              "G03_T01",
+              "G03_T02",
+              "G03_T03",
+              "G03_T04",
+              "G03_T05",
+              "G03_T06",
+              "G03_T07",
+              "G03_T08",
+              "G03_T09",
+              "G03_T10",
+              "G03_T11",
+              "G03_T12",
+              "G03_T13",
+              "G03_T14",
+              "G03_T15",
+              "G03_T16",
+              "G03_T17",
+              "G03_T18",
+              "G03_T19",
+              "G03_T20",
+              "G03_T21",
+              "G03_T22"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "汇总交付包、运行说明与需求追溯表",
+            "block_id": "B01",
+            "role_id": "SpecPlannerAgent",
+            "capability": "orchestrator",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-AUTH-01",
+              "DS-USER-01",
+              "DS-LOST-01",
+              "DS-LOST-02",
+              "DS-CLAIM-01",
+              "DS-COMMON-01"
+            ],
+            "task_id": "G03_T24",
+            "depends_on": [
+              "G03_T23"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-AUTH-01（用户与身份）：凭据以 Argon2id 哈希存储，任何公开响应不含 password_hash。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-AUTH-01"
+            ],
+            "task_id": "G04_T01",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-USER-01（用户与身份）：本人资料与本人记录只能由会话身份访问，越权返回 FORBIDDEN。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-USER-01"
+            ],
+            "task_id": "G04_T02",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-LOST-01（失物发布与搜索）：lost_at 必填且带时区；缺失、空值或非法格式拒绝且不写入。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-02"
+            ],
+            "design_refs": [
+              "DS-LOST-01"
+            ],
+            "task_id": "G04_T03",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-LOST-02（失物发布与搜索）：搜索与详情使用公开视图，page_size 限制在 1—100。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-03"
+            ],
+            "design_refs": [
+              "DS-LOST-02"
+            ],
+            "task_id": "G04_T04",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-CLAIM-01（认领申请）：禁止认领本人发布信息；(lost_item_id, applicant_id) 唯一约束防重复申请。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-04"
+            ],
+            "design_refs": [
+              "DS-CLAIM-01"
+            ],
+            "task_id": "G04_T05",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-COMMON-01（公共约束）：统一响应信封：成功 {ok:true,data}，失败 {ok:false,error:{code,field,message}}。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-COMMON-01"
+            ],
+            "task_id": "G04_T06",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 register（POST /api/v1/auth/register，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G04_T07",
+            "depends_on": [
+              "G04_T01",
+              "G04_T02",
+              "G04_T03",
+              "G04_T04",
+              "G04_T05",
+              "G04_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 login（POST /api/v1/auth/login，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G04_T08",
+            "depends_on": [
+              "G04_T01",
+              "G04_T02",
+              "G04_T03",
+              "G04_T04",
+              "G04_T05",
+              "G04_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 logout（POST /api/v1/auth/logout，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G04_T09",
+            "depends_on": [
+              "G04_T01",
+              "G04_T02",
+              "G04_T03",
+              "G04_T04",
+              "G04_T05",
+              "G04_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 get_me（GET /api/v1/me，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G04_T10",
+            "depends_on": [
+              "G04_T01",
+              "G04_T02",
+              "G04_T03",
+              "G04_T04",
+              "G04_T05",
+              "G04_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 update_me（PATCH /api/v1/me，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G04_T11",
+            "depends_on": [
+              "G04_T01",
+              "G04_T02",
+              "G04_T03",
+              "G04_T04",
+              "G04_T05",
+              "G04_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 list_my_posts（GET /api/v1/me/lost-items，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G04_T12",
+            "depends_on": [
+              "G04_T01",
+              "G04_T02",
+              "G04_T03",
+              "G04_T04",
+              "G04_T05",
+              "G04_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 list_my_claims（GET /api/v1/me/claims，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G04_T13",
+            "depends_on": [
+              "G04_T01",
+              "G04_T02",
+              "G04_T03",
+              "G04_T04",
+              "G04_T05",
+              "G04_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 publish_lost（POST /api/v1/lost-items，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G04_T14",
+            "depends_on": [
+              "G04_T01",
+              "G04_T02",
+              "G04_T03",
+              "G04_T04",
+              "G04_T05",
+              "G04_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 search_lost（GET /api/v1/lost-items，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G04_T15",
+            "depends_on": [
+              "G04_T01",
+              "G04_T02",
+              "G04_T03",
+              "G04_T04",
+              "G04_T05",
+              "G04_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 get_lost（GET /api/v1/lost-items/{id}，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G04_T16",
+            "depends_on": [
+              "G04_T01",
+              "G04_T02",
+              "G04_T03",
+              "G04_T04",
+              "G04_T05",
+              "G04_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 create_claim（POST /api/v1/lost-items/{id}/claims，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G04_T17",
+            "depends_on": [
+              "G04_T01",
+              "G04_T02",
+              "G04_T03",
+              "G04_T04",
+              "G04_T05",
+              "G04_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "验收需求 LR-01：注册登录",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01"
+            ],
+            "design_refs": [
+              "DS-AUTH-01",
+              "DS-COMMON-01"
+            ],
+            "task_id": "G04_T18",
+            "depends_on": [
+              "G04_T01",
+              "G04_T06",
+              "G04_T07",
+              "G04_T08",
+              "G04_T09",
+              "G04_T10",
+              "G04_T11",
+              "G04_T12",
+              "G04_T13",
+              "G04_T14",
+              "G04_T15",
+              "G04_T16",
+              "G04_T17"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "验收需求 LR-02：发布失物",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-02"
+            ],
+            "design_refs": [
+              "DS-COMMON-01",
+              "DS-LOST-01"
+            ],
+            "task_id": "G04_T19",
+            "depends_on": [
+              "G04_T03",
+              "G04_T06",
+              "G04_T07",
+              "G04_T08",
+              "G04_T09",
+              "G04_T10",
+              "G04_T11",
+              "G04_T12",
+              "G04_T13",
+              "G04_T14",
+              "G04_T15",
+              "G04_T16",
+              "G04_T17"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "验收需求 LR-03：关键词及地点搜索",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-03"
+            ],
+            "design_refs": [
+              "DS-COMMON-01",
+              "DS-LOST-02"
+            ],
+            "task_id": "G04_T20",
+            "depends_on": [
+              "G04_T04",
+              "G04_T06",
+              "G04_T07",
+              "G04_T08",
+              "G04_T09",
+              "G04_T10",
+              "G04_T11",
+              "G04_T12",
+              "G04_T13",
+              "G04_T14",
+              "G04_T15",
+              "G04_T16",
+              "G04_T17"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "验收需求 LR-04：认领申请",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-04"
+            ],
+            "design_refs": [
+              "DS-CLAIM-01",
+              "DS-COMMON-01"
+            ],
+            "task_id": "G04_T21",
+            "depends_on": [
+              "G04_T05",
+              "G04_T06",
+              "G04_T07",
+              "G04_T08",
+              "G04_T09",
+              "G04_T10",
+              "G04_T11",
+              "G04_T12",
+              "G04_T13",
+              "G04_T14",
+              "G04_T15",
+              "G04_T16",
+              "G04_T17"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "验收需求 LR-05：本人资料及本人记录",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-AUTH-01",
+              "DS-COMMON-01",
+              "DS-USER-01"
+            ],
+            "task_id": "G04_T22",
+            "depends_on": [
+              "G04_T01",
+              "G04_T02",
+              "G04_T06",
+              "G04_T07",
+              "G04_T08",
+              "G04_T09",
+              "G04_T10",
+              "G04_T11",
+              "G04_T12",
+              "G04_T13",
+              "G04_T14",
+              "G04_T15",
+              "G04_T16",
+              "G04_T17"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "执行联调回归并登记缺陷",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-AUTH-01",
+              "DS-USER-01",
+              "DS-LOST-01",
+              "DS-LOST-02",
+              "DS-CLAIM-01",
+              "DS-COMMON-01"
+            ],
+            "task_id": "G04_T23",
+            "depends_on": [
+              "G04_T01",
+              "G04_T02",
+              "G04_T03",
+              "G04_T04",
+              "G04_T05",
+              "G04_T06",
+              "G04_T07",
+              "G04_T08",
+              "G04_T09",
+              "G04_T10",
+              "G04_T11",
+              "G04_T12",
+              "G04_T13",
+              "G04_T14",
+              "G04_T15",
+              "G04_T16",
+              "G04_T17",
+              "G04_T18",
+              "G04_T19",
+              "G04_T20",
+              "G04_T21",
+              "G04_T22"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "汇总交付包、运行说明与需求追溯表",
+            "block_id": "B01",
+            "role_id": "SpecPlannerAgent",
+            "capability": "orchestrator",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-AUTH-01",
+              "DS-USER-01",
+              "DS-LOST-01",
+              "DS-LOST-02",
+              "DS-CLAIM-01",
+              "DS-COMMON-01"
+            ],
+            "task_id": "G04_T24",
+            "depends_on": [
+              "G04_T23"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-AUTH-01（用户与身份）：凭据以 Argon2id 哈希存储，任何公开响应不含 password_hash。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-AUTH-01"
+            ],
+            "task_id": "G05_T01",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-USER-01（用户与身份）：本人资料与本人记录只能由会话身份访问，越权返回 FORBIDDEN。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-USER-01"
+            ],
+            "task_id": "G05_T02",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-LOST-01（失物发布与搜索）：lost_at 必填且带时区；缺失、空值或非法格式拒绝且不写入。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-02"
+            ],
+            "design_refs": [
+              "DS-LOST-01"
+            ],
+            "task_id": "G05_T03",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-LOST-02（失物发布与搜索）：搜索与详情使用公开视图，page_size 限制在 1—100。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-03"
+            ],
+            "design_refs": [
+              "DS-LOST-02"
+            ],
+            "task_id": "G05_T04",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-CLAIM-01（认领申请）：禁止认领本人发布信息；(lost_item_id, applicant_id) 唯一约束防重复申请。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-04"
+            ],
+            "design_refs": [
+              "DS-CLAIM-01"
+            ],
+            "task_id": "G05_T05",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现 DS-COMMON-01（公共约束）：统一响应信封：成功 {ok:true,data}，失败 {ok:false,error:{code,field,message}}。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-COMMON-01"
+            ],
+            "task_id": "G05_T06",
+            "depends_on": [],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 register（POST /api/v1/auth/register，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G05_T07",
+            "depends_on": [
+              "G05_T01",
+              "G05_T02",
+              "G05_T03",
+              "G05_T04",
+              "G05_T05",
+              "G05_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 login（POST /api/v1/auth/login，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G05_T08",
+            "depends_on": [
+              "G05_T01",
+              "G05_T02",
+              "G05_T03",
+              "G05_T04",
+              "G05_T05",
+              "G05_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 logout（POST /api/v1/auth/logout，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G05_T09",
+            "depends_on": [
+              "G05_T01",
+              "G05_T02",
+              "G05_T03",
+              "G05_T04",
+              "G05_T05",
+              "G05_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 get_me（GET /api/v1/me，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G05_T10",
+            "depends_on": [
+              "G05_T01",
+              "G05_T02",
+              "G05_T03",
+              "G05_T04",
+              "G05_T05",
+              "G05_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 update_me（PATCH /api/v1/me，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G05_T11",
+            "depends_on": [
+              "G05_T01",
+              "G05_T02",
+              "G05_T03",
+              "G05_T04",
+              "G05_T05",
+              "G05_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 list_my_posts（GET /api/v1/me/lost-items，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G05_T12",
+            "depends_on": [
+              "G05_T01",
+              "G05_T02",
+              "G05_T03",
+              "G05_T04",
+              "G05_T05",
+              "G05_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 list_my_claims（GET /api/v1/me/claims，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G05_T13",
+            "depends_on": [
+              "G05_T01",
+              "G05_T02",
+              "G05_T03",
+              "G05_T04",
+              "G05_T05",
+              "G05_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 publish_lost（POST /api/v1/lost-items，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G05_T14",
+            "depends_on": [
+              "G05_T01",
+              "G05_T02",
+              "G05_T03",
+              "G05_T04",
+              "G05_T05",
+              "G05_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 search_lost（GET /api/v1/lost-items，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G05_T15",
+            "depends_on": [
+              "G05_T01",
+              "G05_T02",
+              "G05_T03",
+              "G05_T04",
+              "G05_T05",
+              "G05_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 get_lost（GET /api/v1/lost-items/{id}，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G05_T16",
+            "depends_on": [
+              "G05_T01",
+              "G05_T02",
+              "G05_T03",
+              "G05_T04",
+              "G05_T05",
+              "G05_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "实现契约操作 create_claim（POST /api/v1/lost-items/{id}/claims，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "capability": "BE-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [],
+            "task_id": "G05_T17",
+            "depends_on": [
+              "G05_T01",
+              "G05_T02",
+              "G05_T03",
+              "G05_T04",
+              "G05_T05",
+              "G05_T06"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "验收需求 LR-01：注册登录",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01"
+            ],
+            "design_refs": [
+              "DS-AUTH-01",
+              "DS-COMMON-01"
+            ],
+            "task_id": "G05_T18",
+            "depends_on": [
+              "G05_T01",
+              "G05_T06",
+              "G05_T07",
+              "G05_T08",
+              "G05_T09",
+              "G05_T10",
+              "G05_T11",
+              "G05_T12",
+              "G05_T13",
+              "G05_T14",
+              "G05_T15",
+              "G05_T16",
+              "G05_T17"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "验收需求 LR-02：发布失物",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-02"
+            ],
+            "design_refs": [
+              "DS-COMMON-01",
+              "DS-LOST-01"
+            ],
+            "task_id": "G05_T19",
+            "depends_on": [
+              "G05_T03",
+              "G05_T06",
+              "G05_T07",
+              "G05_T08",
+              "G05_T09",
+              "G05_T10",
+              "G05_T11",
+              "G05_T12",
+              "G05_T13",
+              "G05_T14",
+              "G05_T15",
+              "G05_T16",
+              "G05_T17"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "验收需求 LR-03：关键词及地点搜索",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-03"
+            ],
+            "design_refs": [
+              "DS-COMMON-01",
+              "DS-LOST-02"
+            ],
+            "task_id": "G05_T20",
+            "depends_on": [
+              "G05_T04",
+              "G05_T06",
+              "G05_T07",
+              "G05_T08",
+              "G05_T09",
+              "G05_T10",
+              "G05_T11",
+              "G05_T12",
+              "G05_T13",
+              "G05_T14",
+              "G05_T15",
+              "G05_T16",
+              "G05_T17"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "验收需求 LR-04：认领申请",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-04"
+            ],
+            "design_refs": [
+              "DS-CLAIM-01",
+              "DS-COMMON-01"
+            ],
+            "task_id": "G05_T21",
+            "depends_on": [
+              "G05_T05",
+              "G05_T06",
+              "G05_T07",
+              "G05_T08",
+              "G05_T09",
+              "G05_T10",
+              "G05_T11",
+              "G05_T12",
+              "G05_T13",
+              "G05_T14",
+              "G05_T15",
+              "G05_T16",
+              "G05_T17"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "验收需求 LR-05：本人资料及本人记录",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-AUTH-01",
+              "DS-COMMON-01",
+              "DS-USER-01"
+            ],
+            "task_id": "G05_T22",
+            "depends_on": [
+              "G05_T01",
+              "G05_T02",
+              "G05_T06",
+              "G05_T07",
+              "G05_T08",
+              "G05_T09",
+              "G05_T10",
+              "G05_T11",
+              "G05_T12",
+              "G05_T13",
+              "G05_T14",
+              "G05_T15",
+              "G05_T16",
+              "G05_T17"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "执行联调回归并登记缺陷",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "capability": "QA-01",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-AUTH-01",
+              "DS-USER-01",
+              "DS-LOST-01",
+              "DS-LOST-02",
+              "DS-CLAIM-01",
+              "DS-COMMON-01"
+            ],
+            "task_id": "G05_T23",
+            "depends_on": [
+              "G05_T01",
+              "G05_T02",
+              "G05_T03",
+              "G05_T04",
+              "G05_T05",
+              "G05_T06",
+              "G05_T07",
+              "G05_T08",
+              "G05_T09",
+              "G05_T10",
+              "G05_T11",
+              "G05_T12",
+              "G05_T13",
+              "G05_T14",
+              "G05_T15",
+              "G05_T16",
+              "G05_T17",
+              "G05_T18",
+              "G05_T19",
+              "G05_T20",
+              "G05_T21",
+              "G05_T22"
+            ],
+            "state": "PENDING"
+          },
+          {
+            "goal": "汇总交付包、运行说明与需求追溯表",
+            "block_id": "B01",
+            "role_id": "SpecPlannerAgent",
+            "capability": "orchestrator",
+            "priority": "P0",
+            "req_refs": [
+              "LR-01",
+              "LR-02",
+              "LR-03",
+              "LR-04",
+              "LR-05"
+            ],
+            "design_refs": [
+              "DS-AUTH-01",
+              "DS-USER-01",
+              "DS-LOST-01",
+              "DS-LOST-02",
+              "DS-CLAIM-01",
+              "DS-COMMON-01"
+            ],
+            "task_id": "G05_T24",
+            "depends_on": [
+              "G05_T23"
+            ],
+            "state": "PENDING"
+          }
+        ],
+        "topological_order": [
+          "G01_T01",
+          "G01_T02",
+          "G01_T03",
+          "G01_T04",
+          "G01_T05",
+          "G01_T06",
+          "G01_T07",
+          "G01_T08",
+          "G01_T09",
+          "G01_T10",
+          "G01_T11",
+          "G01_T12",
+          "G01_T13",
+          "G01_T14",
+          "G01_T15",
+          "G01_T16",
+          "G01_T17",
+          "G01_T18",
+          "G01_T19",
+          "G01_T20",
+          "G01_T21",
+          "G01_T22",
+          "G01_T23",
+          "G01_T24",
+          "G02_T01",
+          "G02_T02",
+          "G02_T03",
+          "G02_T04",
+          "G02_T05",
+          "G02_T06",
+          "G02_T07",
+          "G02_T08",
+          "G02_T09",
+          "G02_T10",
+          "G02_T11",
+          "G02_T12",
+          "G02_T13",
+          "G02_T14",
+          "G02_T15",
+          "G02_T16",
+          "G02_T17",
+          "G02_T18",
+          "G02_T19",
+          "G02_T20",
+          "G02_T21",
+          "G02_T22",
+          "G02_T23",
+          "G02_T24",
+          "G03_T01",
+          "G03_T02",
+          "G03_T03",
+          "G03_T04",
+          "G03_T05",
+          "G03_T06",
+          "G03_T07",
+          "G03_T08",
+          "G03_T09",
+          "G03_T10",
+          "G03_T11",
+          "G03_T12",
+          "G03_T13",
+          "G03_T14",
+          "G03_T15",
+          "G03_T16",
+          "G03_T17",
+          "G03_T18",
+          "G03_T19",
+          "G03_T20",
+          "G03_T21",
+          "G03_T22",
+          "G03_T23",
+          "G03_T24",
+          "G04_T01",
+          "G04_T02",
+          "G04_T03",
+          "G04_T04",
+          "G04_T05",
+          "G04_T06",
+          "G04_T07",
+          "G04_T08",
+          "G04_T09",
+          "G04_T10",
+          "G04_T11",
+          "G04_T12",
+          "G04_T13",
+          "G04_T14",
+          "G04_T15",
+          "G04_T16",
+          "G04_T17",
+          "G04_T18",
+          "G04_T19",
+          "G04_T20",
+          "G04_T21",
+          "G04_T22",
+          "G04_T23",
+          "G04_T24",
+          "G05_T01",
+          "G05_T02",
+          "G05_T03",
+          "G05_T04",
+          "G05_T05",
+          "G05_T06",
+          "G05_T07",
+          "G05_T08",
+          "G05_T09",
+          "G05_T10",
+          "G05_T11",
+          "G05_T12",
+          "G05_T13",
+          "G05_T14",
+          "G05_T15",
+          "G05_T16",
+          "G05_T17",
+          "G05_T18",
+          "G05_T19",
+          "G05_T20",
+          "G05_T21",
+          "G05_T22",
+          "G05_T23",
+          "G05_T24"
+        ]
+      },
+      "dag": {
+        "run_id": "TASK-RUN-FX-LARGE",
+        "plan_version": "PLAN-FX-LARGE-v1.0",
+        "counts": {
+          "PENDING": 120
+        },
+        "topological_order": [
+          "G01_T01",
+          "G01_T02",
+          "G01_T03",
+          "G01_T04",
+          "G01_T05",
+          "G01_T06",
+          "G01_T07",
+          "G01_T08",
+          "G01_T09",
+          "G01_T10",
+          "G01_T11",
+          "G01_T12",
+          "G01_T13",
+          "G01_T14",
+          "G01_T15",
+          "G01_T16",
+          "G01_T17",
+          "G01_T18",
+          "G01_T19",
+          "G01_T20",
+          "G01_T21",
+          "G01_T22",
+          "G01_T23",
+          "G01_T24",
+          "G02_T01",
+          "G02_T02",
+          "G02_T03",
+          "G02_T04",
+          "G02_T05",
+          "G02_T06",
+          "G02_T07",
+          "G02_T08",
+          "G02_T09",
+          "G02_T10",
+          "G02_T11",
+          "G02_T12",
+          "G02_T13",
+          "G02_T14",
+          "G02_T15",
+          "G02_T16",
+          "G02_T17",
+          "G02_T18",
+          "G02_T19",
+          "G02_T20",
+          "G02_T21",
+          "G02_T22",
+          "G02_T23",
+          "G02_T24",
+          "G03_T01",
+          "G03_T02",
+          "G03_T03",
+          "G03_T04",
+          "G03_T05",
+          "G03_T06",
+          "G03_T07",
+          "G03_T08",
+          "G03_T09",
+          "G03_T10",
+          "G03_T11",
+          "G03_T12",
+          "G03_T13",
+          "G03_T14",
+          "G03_T15",
+          "G03_T16",
+          "G03_T17",
+          "G03_T18",
+          "G03_T19",
+          "G03_T20",
+          "G03_T21",
+          "G03_T22",
+          "G03_T23",
+          "G03_T24",
+          "G04_T01",
+          "G04_T02",
+          "G04_T03",
+          "G04_T04",
+          "G04_T05",
+          "G04_T06",
+          "G04_T07",
+          "G04_T08",
+          "G04_T09",
+          "G04_T10",
+          "G04_T11",
+          "G04_T12",
+          "G04_T13",
+          "G04_T14",
+          "G04_T15",
+          "G04_T16",
+          "G04_T17",
+          "G04_T18",
+          "G04_T19",
+          "G04_T20",
+          "G04_T21",
+          "G04_T22",
+          "G04_T23",
+          "G04_T24",
+          "G05_T01",
+          "G05_T02",
+          "G05_T03",
+          "G05_T04",
+          "G05_T05",
+          "G05_T06",
+          "G05_T07",
+          "G05_T08",
+          "G05_T09",
+          "G05_T10",
+          "G05_T11",
+          "G05_T12",
+          "G05_T13",
+          "G05_T14",
+          "G05_T15",
+          "G05_T16",
+          "G05_T17",
+          "G05_T18",
+          "G05_T19",
+          "G05_T20",
+          "G05_T21",
+          "G05_T22",
+          "G05_T23",
+          "G05_T24"
+        ],
+        "nodes": [
+          {
+            "id": "G01_T01",
+            "label": "实现 DS-AUTH-01（用户与身份）：凭据以 Argon2id 哈希存储，任何公开响应不含 password_hash。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G01_T02",
+            "label": "实现 DS-USER-01（用户与身份）：本人资料与本人记录只能由会话身份访问，越权返回 FORBIDDEN。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G01_T03",
+            "label": "实现 DS-LOST-01（失物发布与搜索）：lost_at 必填且带时区；缺失、空值或非法格式拒绝且不写入。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G01_T04",
+            "label": "实现 DS-LOST-02（失物发布与搜索）：搜索与详情使用公开视图，page_size 限制在 1—100。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G01_T05",
+            "label": "实现 DS-CLAIM-01（认领申请）：禁止认领本人发布信息；(lost_item_id, applicant_id) 唯一约束防重复申请。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G01_T06",
+            "label": "实现 DS-COMMON-01（公共约束）：统一响应信封：成功 {ok:true,data}，失败 {ok:false,error:{code,field,message}}。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G01_T07",
+            "label": "实现契约操作 register（POST /api/v1/auth/register，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G01_T08",
+            "label": "实现契约操作 login（POST /api/v1/auth/login，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G01_T09",
+            "label": "实现契约操作 logout（POST /api/v1/auth/logout，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G01_T10",
+            "label": "实现契约操作 get_me（GET /api/v1/me，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G01_T11",
+            "label": "实现契约操作 update_me（PATCH /api/v1/me，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G01_T12",
+            "label": "实现契约操作 list_my_posts（GET /api/v1/me/lost-items，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G01_T13",
+            "label": "实现契约操作 list_my_claims（GET /api/v1/me/claims，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G01_T14",
+            "label": "实现契约操作 publish_lost（POST /api/v1/lost-items，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G01_T15",
+            "label": "实现契约操作 search_lost（GET /api/v1/lost-items，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G01_T16",
+            "label": "实现契约操作 get_lost（GET /api/v1/lost-items/{id}，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G01_T17",
+            "label": "实现契约操作 create_claim（POST /api/v1/lost-items/{id}/claims，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G01_T18",
+            "label": "验收需求 LR-01：注册登录",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G01_T19",
+            "label": "验收需求 LR-02：发布失物",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G01_T20",
+            "label": "验收需求 LR-03：关键词及地点搜索",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G01_T21",
+            "label": "验收需求 LR-04：认领申请",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G01_T22",
+            "label": "验收需求 LR-05：本人资料及本人记录",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G01_T23",
+            "label": "执行联调回归并登记缺陷",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G01_T24",
+            "label": "汇总交付包、运行说明与需求追溯表",
+            "block_id": "B01",
+            "role_id": "SpecPlannerAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G02_T01",
+            "label": "实现 DS-AUTH-01（用户与身份）：凭据以 Argon2id 哈希存储，任何公开响应不含 password_hash。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G02_T02",
+            "label": "实现 DS-USER-01（用户与身份）：本人资料与本人记录只能由会话身份访问，越权返回 FORBIDDEN。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G02_T03",
+            "label": "实现 DS-LOST-01（失物发布与搜索）：lost_at 必填且带时区；缺失、空值或非法格式拒绝且不写入。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G02_T04",
+            "label": "实现 DS-LOST-02（失物发布与搜索）：搜索与详情使用公开视图，page_size 限制在 1—100。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G02_T05",
+            "label": "实现 DS-CLAIM-01（认领申请）：禁止认领本人发布信息；(lost_item_id, applicant_id) 唯一约束防重复申请。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G02_T06",
+            "label": "实现 DS-COMMON-01（公共约束）：统一响应信封：成功 {ok:true,data}，失败 {ok:false,error:{code,field,message}}。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G02_T07",
+            "label": "实现契约操作 register（POST /api/v1/auth/register，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G02_T08",
+            "label": "实现契约操作 login（POST /api/v1/auth/login，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G02_T09",
+            "label": "实现契约操作 logout（POST /api/v1/auth/logout，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G02_T10",
+            "label": "实现契约操作 get_me（GET /api/v1/me，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G02_T11",
+            "label": "实现契约操作 update_me（PATCH /api/v1/me，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G02_T12",
+            "label": "实现契约操作 list_my_posts（GET /api/v1/me/lost-items，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G02_T13",
+            "label": "实现契约操作 list_my_claims（GET /api/v1/me/claims，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G02_T14",
+            "label": "实现契约操作 publish_lost（POST /api/v1/lost-items，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G02_T15",
+            "label": "实现契约操作 search_lost（GET /api/v1/lost-items，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G02_T16",
+            "label": "实现契约操作 get_lost（GET /api/v1/lost-items/{id}，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G02_T17",
+            "label": "实现契约操作 create_claim（POST /api/v1/lost-items/{id}/claims，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G02_T18",
+            "label": "验收需求 LR-01：注册登录",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G02_T19",
+            "label": "验收需求 LR-02：发布失物",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G02_T20",
+            "label": "验收需求 LR-03：关键词及地点搜索",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G02_T21",
+            "label": "验收需求 LR-04：认领申请",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G02_T22",
+            "label": "验收需求 LR-05：本人资料及本人记录",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G02_T23",
+            "label": "执行联调回归并登记缺陷",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G02_T24",
+            "label": "汇总交付包、运行说明与需求追溯表",
+            "block_id": "B01",
+            "role_id": "SpecPlannerAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G03_T01",
+            "label": "实现 DS-AUTH-01（用户与身份）：凭据以 Argon2id 哈希存储，任何公开响应不含 password_hash。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G03_T02",
+            "label": "实现 DS-USER-01（用户与身份）：本人资料与本人记录只能由会话身份访问，越权返回 FORBIDDEN。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G03_T03",
+            "label": "实现 DS-LOST-01（失物发布与搜索）：lost_at 必填且带时区；缺失、空值或非法格式拒绝且不写入。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G03_T04",
+            "label": "实现 DS-LOST-02（失物发布与搜索）：搜索与详情使用公开视图，page_size 限制在 1—100。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G03_T05",
+            "label": "实现 DS-CLAIM-01（认领申请）：禁止认领本人发布信息；(lost_item_id, applicant_id) 唯一约束防重复申请。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G03_T06",
+            "label": "实现 DS-COMMON-01（公共约束）：统一响应信封：成功 {ok:true,data}，失败 {ok:false,error:{code,field,message}}。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G03_T07",
+            "label": "实现契约操作 register（POST /api/v1/auth/register，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G03_T08",
+            "label": "实现契约操作 login（POST /api/v1/auth/login，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G03_T09",
+            "label": "实现契约操作 logout（POST /api/v1/auth/logout，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G03_T10",
+            "label": "实现契约操作 get_me（GET /api/v1/me，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G03_T11",
+            "label": "实现契约操作 update_me（PATCH /api/v1/me，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G03_T12",
+            "label": "实现契约操作 list_my_posts（GET /api/v1/me/lost-items，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G03_T13",
+            "label": "实现契约操作 list_my_claims（GET /api/v1/me/claims，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G03_T14",
+            "label": "实现契约操作 publish_lost（POST /api/v1/lost-items，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G03_T15",
+            "label": "实现契约操作 search_lost（GET /api/v1/lost-items，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G03_T16",
+            "label": "实现契约操作 get_lost（GET /api/v1/lost-items/{id}，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G03_T17",
+            "label": "实现契约操作 create_claim（POST /api/v1/lost-items/{id}/claims，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G03_T18",
+            "label": "验收需求 LR-01：注册登录",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G03_T19",
+            "label": "验收需求 LR-02：发布失物",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G03_T20",
+            "label": "验收需求 LR-03：关键词及地点搜索",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G03_T21",
+            "label": "验收需求 LR-04：认领申请",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G03_T22",
+            "label": "验收需求 LR-05：本人资料及本人记录",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G03_T23",
+            "label": "执行联调回归并登记缺陷",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G03_T24",
+            "label": "汇总交付包、运行说明与需求追溯表",
+            "block_id": "B01",
+            "role_id": "SpecPlannerAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G04_T01",
+            "label": "实现 DS-AUTH-01（用户与身份）：凭据以 Argon2id 哈希存储，任何公开响应不含 password_hash。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G04_T02",
+            "label": "实现 DS-USER-01（用户与身份）：本人资料与本人记录只能由会话身份访问，越权返回 FORBIDDEN。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G04_T03",
+            "label": "实现 DS-LOST-01（失物发布与搜索）：lost_at 必填且带时区；缺失、空值或非法格式拒绝且不写入。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G04_T04",
+            "label": "实现 DS-LOST-02（失物发布与搜索）：搜索与详情使用公开视图，page_size 限制在 1—100。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G04_T05",
+            "label": "实现 DS-CLAIM-01（认领申请）：禁止认领本人发布信息；(lost_item_id, applicant_id) 唯一约束防重复申请。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G04_T06",
+            "label": "实现 DS-COMMON-01（公共约束）：统一响应信封：成功 {ok:true,data}，失败 {ok:false,error:{code,field,message}}。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G04_T07",
+            "label": "实现契约操作 register（POST /api/v1/auth/register，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G04_T08",
+            "label": "实现契约操作 login（POST /api/v1/auth/login，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G04_T09",
+            "label": "实现契约操作 logout（POST /api/v1/auth/logout，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G04_T10",
+            "label": "实现契约操作 get_me（GET /api/v1/me，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G04_T11",
+            "label": "实现契约操作 update_me（PATCH /api/v1/me，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G04_T12",
+            "label": "实现契约操作 list_my_posts（GET /api/v1/me/lost-items，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G04_T13",
+            "label": "实现契约操作 list_my_claims（GET /api/v1/me/claims，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G04_T14",
+            "label": "实现契约操作 publish_lost（POST /api/v1/lost-items，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G04_T15",
+            "label": "实现契约操作 search_lost（GET /api/v1/lost-items，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G04_T16",
+            "label": "实现契约操作 get_lost（GET /api/v1/lost-items/{id}，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G04_T17",
+            "label": "实现契约操作 create_claim（POST /api/v1/lost-items/{id}/claims，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G04_T18",
+            "label": "验收需求 LR-01：注册登录",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G04_T19",
+            "label": "验收需求 LR-02：发布失物",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G04_T20",
+            "label": "验收需求 LR-03：关键词及地点搜索",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G04_T21",
+            "label": "验收需求 LR-04：认领申请",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G04_T22",
+            "label": "验收需求 LR-05：本人资料及本人记录",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G04_T23",
+            "label": "执行联调回归并登记缺陷",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G04_T24",
+            "label": "汇总交付包、运行说明与需求追溯表",
+            "block_id": "B01",
+            "role_id": "SpecPlannerAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G05_T01",
+            "label": "实现 DS-AUTH-01（用户与身份）：凭据以 Argon2id 哈希存储，任何公开响应不含 password_hash。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G05_T02",
+            "label": "实现 DS-USER-01（用户与身份）：本人资料与本人记录只能由会话身份访问，越权返回 FORBIDDEN。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G05_T03",
+            "label": "实现 DS-LOST-01（失物发布与搜索）：lost_at 必填且带时区；缺失、空值或非法格式拒绝且不写入。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G05_T04",
+            "label": "实现 DS-LOST-02（失物发布与搜索）：搜索与详情使用公开视图，page_size 限制在 1—100。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G05_T05",
+            "label": "实现 DS-CLAIM-01（认领申请）：禁止认领本人发布信息；(lost_item_id, applicant_id) 唯一约束防重复申请。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G05_T06",
+            "label": "实现 DS-COMMON-01（公共约束）：统一响应信封：成功 {ok:true,data}，失败 {ok:false,error:{code,field,message}}。",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G05_T07",
+            "label": "实现契约操作 register（POST /api/v1/auth/register，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G05_T08",
+            "label": "实现契约操作 login（POST /api/v1/auth/login，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G05_T09",
+            "label": "实现契约操作 logout（POST /api/v1/auth/logout，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G05_T10",
+            "label": "实现契约操作 get_me（GET /api/v1/me，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G05_T11",
+            "label": "实现契约操作 update_me（PATCH /api/v1/me，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G05_T12",
+            "label": "实现契约操作 list_my_posts（GET /api/v1/me/lost-items，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G05_T13",
+            "label": "实现契约操作 list_my_claims（GET /api/v1/me/claims，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G05_T14",
+            "label": "实现契约操作 publish_lost（POST /api/v1/lost-items，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G05_T15",
+            "label": "实现契约操作 search_lost（GET /api/v1/lost-items，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G05_T16",
+            "label": "实现契约操作 get_lost（GET /api/v1/lost-items/{id}，认证=False）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G05_T17",
+            "label": "实现契约操作 create_claim（POST /api/v1/lost-items/{id}/claims，认证=True）",
+            "block_id": "B04",
+            "role_id": "AgentIntegrationAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G05_T18",
+            "label": "验收需求 LR-01：注册登录",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G05_T19",
+            "label": "验收需求 LR-02：发布失物",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G05_T20",
+            "label": "验收需求 LR-03：关键词及地点搜索",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G05_T21",
+            "label": "验收需求 LR-04：认领申请",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G05_T22",
+            "label": "验收需求 LR-05：本人资料及本人记录",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G05_T23",
+            "label": "执行联调回归并登记缺陷",
+            "block_id": "B06",
+            "role_id": "QualityConsensusAgent",
+            "state": "PENDING"
+          },
+          {
+            "id": "G05_T24",
+            "label": "汇总交付包、运行说明与需求追溯表",
+            "block_id": "B01",
+            "role_id": "SpecPlannerAgent",
+            "state": "PENDING"
+          }
+        ],
+        "edges": [
+          {
+            "from": "G01_T01",
+            "to": "G01_T07"
+          },
+          {
+            "from": "G01_T02",
+            "to": "G01_T07"
+          },
+          {
+            "from": "G01_T03",
+            "to": "G01_T07"
+          },
+          {
+            "from": "G01_T04",
+            "to": "G01_T07"
+          },
+          {
+            "from": "G01_T05",
+            "to": "G01_T07"
+          },
+          {
+            "from": "G01_T06",
+            "to": "G01_T07"
+          },
+          {
+            "from": "G01_T01",
+            "to": "G01_T08"
+          },
+          {
+            "from": "G01_T02",
+            "to": "G01_T08"
+          },
+          {
+            "from": "G01_T03",
+            "to": "G01_T08"
+          },
+          {
+            "from": "G01_T04",
+            "to": "G01_T08"
+          },
+          {
+            "from": "G01_T05",
+            "to": "G01_T08"
+          },
+          {
+            "from": "G01_T06",
+            "to": "G01_T08"
+          },
+          {
+            "from": "G01_T01",
+            "to": "G01_T09"
+          },
+          {
+            "from": "G01_T02",
+            "to": "G01_T09"
+          },
+          {
+            "from": "G01_T03",
+            "to": "G01_T09"
+          },
+          {
+            "from": "G01_T04",
+            "to": "G01_T09"
+          },
+          {
+            "from": "G01_T05",
+            "to": "G01_T09"
+          },
+          {
+            "from": "G01_T06",
+            "to": "G01_T09"
+          },
+          {
+            "from": "G01_T01",
+            "to": "G01_T10"
+          },
+          {
+            "from": "G01_T02",
+            "to": "G01_T10"
+          },
+          {
+            "from": "G01_T03",
+            "to": "G01_T10"
+          },
+          {
+            "from": "G01_T04",
+            "to": "G01_T10"
+          },
+          {
+            "from": "G01_T05",
+            "to": "G01_T10"
+          },
+          {
+            "from": "G01_T06",
+            "to": "G01_T10"
+          },
+          {
+            "from": "G01_T01",
+            "to": "G01_T11"
+          },
+          {
+            "from": "G01_T02",
+            "to": "G01_T11"
+          },
+          {
+            "from": "G01_T03",
+            "to": "G01_T11"
+          },
+          {
+            "from": "G01_T04",
+            "to": "G01_T11"
+          },
+          {
+            "from": "G01_T05",
+            "to": "G01_T11"
+          },
+          {
+            "from": "G01_T06",
+            "to": "G01_T11"
+          },
+          {
+            "from": "G01_T01",
+            "to": "G01_T12"
+          },
+          {
+            "from": "G01_T02",
+            "to": "G01_T12"
+          },
+          {
+            "from": "G01_T03",
+            "to": "G01_T12"
+          },
+          {
+            "from": "G01_T04",
+            "to": "G01_T12"
+          },
+          {
+            "from": "G01_T05",
+            "to": "G01_T12"
+          },
+          {
+            "from": "G01_T06",
+            "to": "G01_T12"
+          },
+          {
+            "from": "G01_T01",
+            "to": "G01_T13"
+          },
+          {
+            "from": "G01_T02",
+            "to": "G01_T13"
+          },
+          {
+            "from": "G01_T03",
+            "to": "G01_T13"
+          },
+          {
+            "from": "G01_T04",
+            "to": "G01_T13"
+          },
+          {
+            "from": "G01_T05",
+            "to": "G01_T13"
+          },
+          {
+            "from": "G01_T06",
+            "to": "G01_T13"
+          },
+          {
+            "from": "G01_T01",
+            "to": "G01_T14"
+          },
+          {
+            "from": "G01_T02",
+            "to": "G01_T14"
+          },
+          {
+            "from": "G01_T03",
+            "to": "G01_T14"
+          },
+          {
+            "from": "G01_T04",
+            "to": "G01_T14"
+          },
+          {
+            "from": "G01_T05",
+            "to": "G01_T14"
+          },
+          {
+            "from": "G01_T06",
+            "to": "G01_T14"
+          },
+          {
+            "from": "G01_T01",
+            "to": "G01_T15"
+          },
+          {
+            "from": "G01_T02",
+            "to": "G01_T15"
+          },
+          {
+            "from": "G01_T03",
+            "to": "G01_T15"
+          },
+          {
+            "from": "G01_T04",
+            "to": "G01_T15"
+          },
+          {
+            "from": "G01_T05",
+            "to": "G01_T15"
+          },
+          {
+            "from": "G01_T06",
+            "to": "G01_T15"
+          },
+          {
+            "from": "G01_T01",
+            "to": "G01_T16"
+          },
+          {
+            "from": "G01_T02",
+            "to": "G01_T16"
+          },
+          {
+            "from": "G01_T03",
+            "to": "G01_T16"
+          },
+          {
+            "from": "G01_T04",
+            "to": "G01_T16"
+          },
+          {
+            "from": "G01_T05",
+            "to": "G01_T16"
+          },
+          {
+            "from": "G01_T06",
+            "to": "G01_T16"
+          },
+          {
+            "from": "G01_T01",
+            "to": "G01_T17"
+          },
+          {
+            "from": "G01_T02",
+            "to": "G01_T17"
+          },
+          {
+            "from": "G01_T03",
+            "to": "G01_T17"
+          },
+          {
+            "from": "G01_T04",
+            "to": "G01_T17"
+          },
+          {
+            "from": "G01_T05",
+            "to": "G01_T17"
+          },
+          {
+            "from": "G01_T06",
+            "to": "G01_T17"
+          },
+          {
+            "from": "G01_T01",
+            "to": "G01_T18"
+          },
+          {
+            "from": "G01_T06",
+            "to": "G01_T18"
+          },
+          {
+            "from": "G01_T07",
+            "to": "G01_T18"
+          },
+          {
+            "from": "G01_T08",
+            "to": "G01_T18"
+          },
+          {
+            "from": "G01_T09",
+            "to": "G01_T18"
+          },
+          {
+            "from": "G01_T10",
+            "to": "G01_T18"
+          },
+          {
+            "from": "G01_T11",
+            "to": "G01_T18"
+          },
+          {
+            "from": "G01_T12",
+            "to": "G01_T18"
+          },
+          {
+            "from": "G01_T13",
+            "to": "G01_T18"
+          },
+          {
+            "from": "G01_T14",
+            "to": "G01_T18"
+          },
+          {
+            "from": "G01_T15",
+            "to": "G01_T18"
+          },
+          {
+            "from": "G01_T16",
+            "to": "G01_T18"
+          },
+          {
+            "from": "G01_T17",
+            "to": "G01_T18"
+          },
+          {
+            "from": "G01_T03",
+            "to": "G01_T19"
+          },
+          {
+            "from": "G01_T06",
+            "to": "G01_T19"
+          },
+          {
+            "from": "G01_T07",
+            "to": "G01_T19"
+          },
+          {
+            "from": "G01_T08",
+            "to": "G01_T19"
+          },
+          {
+            "from": "G01_T09",
+            "to": "G01_T19"
+          },
+          {
+            "from": "G01_T10",
+            "to": "G01_T19"
+          },
+          {
+            "from": "G01_T11",
+            "to": "G01_T19"
+          },
+          {
+            "from": "G01_T12",
+            "to": "G01_T19"
+          },
+          {
+            "from": "G01_T13",
+            "to": "G01_T19"
+          },
+          {
+            "from": "G01_T14",
+            "to": "G01_T19"
+          },
+          {
+            "from": "G01_T15",
+            "to": "G01_T19"
+          },
+          {
+            "from": "G01_T16",
+            "to": "G01_T19"
+          },
+          {
+            "from": "G01_T17",
+            "to": "G01_T19"
+          },
+          {
+            "from": "G01_T04",
+            "to": "G01_T20"
+          },
+          {
+            "from": "G01_T06",
+            "to": "G01_T20"
+          },
+          {
+            "from": "G01_T07",
+            "to": "G01_T20"
+          },
+          {
+            "from": "G01_T08",
+            "to": "G01_T20"
+          },
+          {
+            "from": "G01_T09",
+            "to": "G01_T20"
+          },
+          {
+            "from": "G01_T10",
+            "to": "G01_T20"
+          },
+          {
+            "from": "G01_T11",
+            "to": "G01_T20"
+          },
+          {
+            "from": "G01_T12",
+            "to": "G01_T20"
+          },
+          {
+            "from": "G01_T13",
+            "to": "G01_T20"
+          },
+          {
+            "from": "G01_T14",
+            "to": "G01_T20"
+          },
+          {
+            "from": "G01_T15",
+            "to": "G01_T20"
+          },
+          {
+            "from": "G01_T16",
+            "to": "G01_T20"
+          },
+          {
+            "from": "G01_T17",
+            "to": "G01_T20"
+          },
+          {
+            "from": "G01_T05",
+            "to": "G01_T21"
+          },
+          {
+            "from": "G01_T06",
+            "to": "G01_T21"
+          },
+          {
+            "from": "G01_T07",
+            "to": "G01_T21"
+          },
+          {
+            "from": "G01_T08",
+            "to": "G01_T21"
+          },
+          {
+            "from": "G01_T09",
+            "to": "G01_T21"
+          },
+          {
+            "from": "G01_T10",
+            "to": "G01_T21"
+          },
+          {
+            "from": "G01_T11",
+            "to": "G01_T21"
+          },
+          {
+            "from": "G01_T12",
+            "to": "G01_T21"
+          },
+          {
+            "from": "G01_T13",
+            "to": "G01_T21"
+          },
+          {
+            "from": "G01_T14",
+            "to": "G01_T21"
+          },
+          {
+            "from": "G01_T15",
+            "to": "G01_T21"
+          },
+          {
+            "from": "G01_T16",
+            "to": "G01_T21"
+          },
+          {
+            "from": "G01_T17",
+            "to": "G01_T21"
+          },
+          {
+            "from": "G01_T01",
+            "to": "G01_T22"
+          },
+          {
+            "from": "G01_T02",
+            "to": "G01_T22"
+          },
+          {
+            "from": "G01_T06",
+            "to": "G01_T22"
+          },
+          {
+            "from": "G01_T07",
+            "to": "G01_T22"
+          },
+          {
+            "from": "G01_T08",
+            "to": "G01_T22"
+          },
+          {
+            "from": "G01_T09",
+            "to": "G01_T22"
+          },
+          {
+            "from": "G01_T10",
+            "to": "G01_T22"
+          },
+          {
+            "from": "G01_T11",
+            "to": "G01_T22"
+          },
+          {
+            "from": "G01_T12",
+            "to": "G01_T22"
+          },
+          {
+            "from": "G01_T13",
+            "to": "G01_T22"
+          },
+          {
+            "from": "G01_T14",
+            "to": "G01_T22"
+          },
+          {
+            "from": "G01_T15",
+            "to": "G01_T22"
+          },
+          {
+            "from": "G01_T16",
+            "to": "G01_T22"
+          },
+          {
+            "from": "G01_T17",
+            "to": "G01_T22"
+          },
+          {
+            "from": "G01_T01",
+            "to": "G01_T23"
+          },
+          {
+            "from": "G01_T02",
+            "to": "G01_T23"
+          },
+          {
+            "from": "G01_T03",
+            "to": "G01_T23"
+          },
+          {
+            "from": "G01_T04",
+            "to": "G01_T23"
+          },
+          {
+            "from": "G01_T05",
+            "to": "G01_T23"
+          },
+          {
+            "from": "G01_T06",
+            "to": "G01_T23"
+          },
+          {
+            "from": "G01_T07",
+            "to": "G01_T23"
+          },
+          {
+            "from": "G01_T08",
+            "to": "G01_T23"
+          },
+          {
+            "from": "G01_T09",
+            "to": "G01_T23"
+          },
+          {
+            "from": "G01_T10",
+            "to": "G01_T23"
+          },
+          {
+            "from": "G01_T11",
+            "to": "G01_T23"
+          },
+          {
+            "from": "G01_T12",
+            "to": "G01_T23"
+          },
+          {
+            "from": "G01_T13",
+            "to": "G01_T23"
+          },
+          {
+            "from": "G01_T14",
+            "to": "G01_T23"
+          },
+          {
+            "from": "G01_T15",
+            "to": "G01_T23"
+          },
+          {
+            "from": "G01_T16",
+            "to": "G01_T23"
+          },
+          {
+            "from": "G01_T17",
+            "to": "G01_T23"
+          },
+          {
+            "from": "G01_T18",
+            "to": "G01_T23"
+          },
+          {
+            "from": "G01_T19",
+            "to": "G01_T23"
+          },
+          {
+            "from": "G01_T20",
+            "to": "G01_T23"
+          },
+          {
+            "from": "G01_T21",
+            "to": "G01_T23"
+          },
+          {
+            "from": "G01_T22",
+            "to": "G01_T23"
+          },
+          {
+            "from": "G01_T23",
+            "to": "G01_T24"
+          },
+          {
+            "from": "G02_T01",
+            "to": "G02_T07"
+          },
+          {
+            "from": "G02_T02",
+            "to": "G02_T07"
+          },
+          {
+            "from": "G02_T03",
+            "to": "G02_T07"
+          },
+          {
+            "from": "G02_T04",
+            "to": "G02_T07"
+          },
+          {
+            "from": "G02_T05",
+            "to": "G02_T07"
+          },
+          {
+            "from": "G02_T06",
+            "to": "G02_T07"
+          },
+          {
+            "from": "G02_T01",
+            "to": "G02_T08"
+          },
+          {
+            "from": "G02_T02",
+            "to": "G02_T08"
+          },
+          {
+            "from": "G02_T03",
+            "to": "G02_T08"
+          },
+          {
+            "from": "G02_T04",
+            "to": "G02_T08"
+          },
+          {
+            "from": "G02_T05",
+            "to": "G02_T08"
+          },
+          {
+            "from": "G02_T06",
+            "to": "G02_T08"
+          },
+          {
+            "from": "G02_T01",
+            "to": "G02_T09"
+          },
+          {
+            "from": "G02_T02",
+            "to": "G02_T09"
+          },
+          {
+            "from": "G02_T03",
+            "to": "G02_T09"
+          },
+          {
+            "from": "G02_T04",
+            "to": "G02_T09"
+          },
+          {
+            "from": "G02_T05",
+            "to": "G02_T09"
+          },
+          {
+            "from": "G02_T06",
+            "to": "G02_T09"
+          },
+          {
+            "from": "G02_T01",
+            "to": "G02_T10"
+          },
+          {
+            "from": "G02_T02",
+            "to": "G02_T10"
+          },
+          {
+            "from": "G02_T03",
+            "to": "G02_T10"
+          },
+          {
+            "from": "G02_T04",
+            "to": "G02_T10"
+          },
+          {
+            "from": "G02_T05",
+            "to": "G02_T10"
+          },
+          {
+            "from": "G02_T06",
+            "to": "G02_T10"
+          },
+          {
+            "from": "G02_T01",
+            "to": "G02_T11"
+          },
+          {
+            "from": "G02_T02",
+            "to": "G02_T11"
+          },
+          {
+            "from": "G02_T03",
+            "to": "G02_T11"
+          },
+          {
+            "from": "G02_T04",
+            "to": "G02_T11"
+          },
+          {
+            "from": "G02_T05",
+            "to": "G02_T11"
+          },
+          {
+            "from": "G02_T06",
+            "to": "G02_T11"
+          },
+          {
+            "from": "G02_T01",
+            "to": "G02_T12"
+          },
+          {
+            "from": "G02_T02",
+            "to": "G02_T12"
+          },
+          {
+            "from": "G02_T03",
+            "to": "G02_T12"
+          },
+          {
+            "from": "G02_T04",
+            "to": "G02_T12"
+          },
+          {
+            "from": "G02_T05",
+            "to": "G02_T12"
+          },
+          {
+            "from": "G02_T06",
+            "to": "G02_T12"
+          },
+          {
+            "from": "G02_T01",
+            "to": "G02_T13"
+          },
+          {
+            "from": "G02_T02",
+            "to": "G02_T13"
+          },
+          {
+            "from": "G02_T03",
+            "to": "G02_T13"
+          },
+          {
+            "from": "G02_T04",
+            "to": "G02_T13"
+          },
+          {
+            "from": "G02_T05",
+            "to": "G02_T13"
+          },
+          {
+            "from": "G02_T06",
+            "to": "G02_T13"
+          },
+          {
+            "from": "G02_T01",
+            "to": "G02_T14"
+          },
+          {
+            "from": "G02_T02",
+            "to": "G02_T14"
+          },
+          {
+            "from": "G02_T03",
+            "to": "G02_T14"
+          },
+          {
+            "from": "G02_T04",
+            "to": "G02_T14"
+          },
+          {
+            "from": "G02_T05",
+            "to": "G02_T14"
+          },
+          {
+            "from": "G02_T06",
+            "to": "G02_T14"
+          },
+          {
+            "from": "G02_T01",
+            "to": "G02_T15"
+          },
+          {
+            "from": "G02_T02",
+            "to": "G02_T15"
+          },
+          {
+            "from": "G02_T03",
+            "to": "G02_T15"
+          },
+          {
+            "from": "G02_T04",
+            "to": "G02_T15"
+          },
+          {
+            "from": "G02_T05",
+            "to": "G02_T15"
+          },
+          {
+            "from": "G02_T06",
+            "to": "G02_T15"
+          },
+          {
+            "from": "G02_T01",
+            "to": "G02_T16"
+          },
+          {
+            "from": "G02_T02",
+            "to": "G02_T16"
+          },
+          {
+            "from": "G02_T03",
+            "to": "G02_T16"
+          },
+          {
+            "from": "G02_T04",
+            "to": "G02_T16"
+          },
+          {
+            "from": "G02_T05",
+            "to": "G02_T16"
+          },
+          {
+            "from": "G02_T06",
+            "to": "G02_T16"
+          },
+          {
+            "from": "G02_T01",
+            "to": "G02_T17"
+          },
+          {
+            "from": "G02_T02",
+            "to": "G02_T17"
+          },
+          {
+            "from": "G02_T03",
+            "to": "G02_T17"
+          },
+          {
+            "from": "G02_T04",
+            "to": "G02_T17"
+          },
+          {
+            "from": "G02_T05",
+            "to": "G02_T17"
+          },
+          {
+            "from": "G02_T06",
+            "to": "G02_T17"
+          },
+          {
+            "from": "G02_T01",
+            "to": "G02_T18"
+          },
+          {
+            "from": "G02_T06",
+            "to": "G02_T18"
+          },
+          {
+            "from": "G02_T07",
+            "to": "G02_T18"
+          },
+          {
+            "from": "G02_T08",
+            "to": "G02_T18"
+          },
+          {
+            "from": "G02_T09",
+            "to": "G02_T18"
+          },
+          {
+            "from": "G02_T10",
+            "to": "G02_T18"
+          },
+          {
+            "from": "G02_T11",
+            "to": "G02_T18"
+          },
+          {
+            "from": "G02_T12",
+            "to": "G02_T18"
+          },
+          {
+            "from": "G02_T13",
+            "to": "G02_T18"
+          },
+          {
+            "from": "G02_T14",
+            "to": "G02_T18"
+          },
+          {
+            "from": "G02_T15",
+            "to": "G02_T18"
+          },
+          {
+            "from": "G02_T16",
+            "to": "G02_T18"
+          },
+          {
+            "from": "G02_T17",
+            "to": "G02_T18"
+          },
+          {
+            "from": "G02_T03",
+            "to": "G02_T19"
+          },
+          {
+            "from": "G02_T06",
+            "to": "G02_T19"
+          },
+          {
+            "from": "G02_T07",
+            "to": "G02_T19"
+          },
+          {
+            "from": "G02_T08",
+            "to": "G02_T19"
+          },
+          {
+            "from": "G02_T09",
+            "to": "G02_T19"
+          },
+          {
+            "from": "G02_T10",
+            "to": "G02_T19"
+          },
+          {
+            "from": "G02_T11",
+            "to": "G02_T19"
+          },
+          {
+            "from": "G02_T12",
+            "to": "G02_T19"
+          },
+          {
+            "from": "G02_T13",
+            "to": "G02_T19"
+          },
+          {
+            "from": "G02_T14",
+            "to": "G02_T19"
+          },
+          {
+            "from": "G02_T15",
+            "to": "G02_T19"
+          },
+          {
+            "from": "G02_T16",
+            "to": "G02_T19"
+          },
+          {
+            "from": "G02_T17",
+            "to": "G02_T19"
+          },
+          {
+            "from": "G02_T04",
+            "to": "G02_T20"
+          },
+          {
+            "from": "G02_T06",
+            "to": "G02_T20"
+          },
+          {
+            "from": "G02_T07",
+            "to": "G02_T20"
+          },
+          {
+            "from": "G02_T08",
+            "to": "G02_T20"
+          },
+          {
+            "from": "G02_T09",
+            "to": "G02_T20"
+          },
+          {
+            "from": "G02_T10",
+            "to": "G02_T20"
+          },
+          {
+            "from": "G02_T11",
+            "to": "G02_T20"
+          },
+          {
+            "from": "G02_T12",
+            "to": "G02_T20"
+          },
+          {
+            "from": "G02_T13",
+            "to": "G02_T20"
+          },
+          {
+            "from": "G02_T14",
+            "to": "G02_T20"
+          },
+          {
+            "from": "G02_T15",
+            "to": "G02_T20"
+          },
+          {
+            "from": "G02_T16",
+            "to": "G02_T20"
+          },
+          {
+            "from": "G02_T17",
+            "to": "G02_T20"
+          },
+          {
+            "from": "G02_T05",
+            "to": "G02_T21"
+          },
+          {
+            "from": "G02_T06",
+            "to": "G02_T21"
+          },
+          {
+            "from": "G02_T07",
+            "to": "G02_T21"
+          },
+          {
+            "from": "G02_T08",
+            "to": "G02_T21"
+          },
+          {
+            "from": "G02_T09",
+            "to": "G02_T21"
+          },
+          {
+            "from": "G02_T10",
+            "to": "G02_T21"
+          },
+          {
+            "from": "G02_T11",
+            "to": "G02_T21"
+          },
+          {
+            "from": "G02_T12",
+            "to": "G02_T21"
+          },
+          {
+            "from": "G02_T13",
+            "to": "G02_T21"
+          },
+          {
+            "from": "G02_T14",
+            "to": "G02_T21"
+          },
+          {
+            "from": "G02_T15",
+            "to": "G02_T21"
+          },
+          {
+            "from": "G02_T16",
+            "to": "G02_T21"
+          },
+          {
+            "from": "G02_T17",
+            "to": "G02_T21"
+          },
+          {
+            "from": "G02_T01",
+            "to": "G02_T22"
+          },
+          {
+            "from": "G02_T02",
+            "to": "G02_T22"
+          },
+          {
+            "from": "G02_T06",
+            "to": "G02_T22"
+          },
+          {
+            "from": "G02_T07",
+            "to": "G02_T22"
+          },
+          {
+            "from": "G02_T08",
+            "to": "G02_T22"
+          },
+          {
+            "from": "G02_T09",
+            "to": "G02_T22"
+          },
+          {
+            "from": "G02_T10",
+            "to": "G02_T22"
+          },
+          {
+            "from": "G02_T11",
+            "to": "G02_T22"
+          },
+          {
+            "from": "G02_T12",
+            "to": "G02_T22"
+          },
+          {
+            "from": "G02_T13",
+            "to": "G02_T22"
+          },
+          {
+            "from": "G02_T14",
+            "to": "G02_T22"
+          },
+          {
+            "from": "G02_T15",
+            "to": "G02_T22"
+          },
+          {
+            "from": "G02_T16",
+            "to": "G02_T22"
+          },
+          {
+            "from": "G02_T17",
+            "to": "G02_T22"
+          },
+          {
+            "from": "G02_T01",
+            "to": "G02_T23"
+          },
+          {
+            "from": "G02_T02",
+            "to": "G02_T23"
+          },
+          {
+            "from": "G02_T03",
+            "to": "G02_T23"
+          },
+          {
+            "from": "G02_T04",
+            "to": "G02_T23"
+          },
+          {
+            "from": "G02_T05",
+            "to": "G02_T23"
+          },
+          {
+            "from": "G02_T06",
+            "to": "G02_T23"
+          },
+          {
+            "from": "G02_T07",
+            "to": "G02_T23"
+          },
+          {
+            "from": "G02_T08",
+            "to": "G02_T23"
+          },
+          {
+            "from": "G02_T09",
+            "to": "G02_T23"
+          },
+          {
+            "from": "G02_T10",
+            "to": "G02_T23"
+          },
+          {
+            "from": "G02_T11",
+            "to": "G02_T23"
+          },
+          {
+            "from": "G02_T12",
+            "to": "G02_T23"
+          },
+          {
+            "from": "G02_T13",
+            "to": "G02_T23"
+          },
+          {
+            "from": "G02_T14",
+            "to": "G02_T23"
+          },
+          {
+            "from": "G02_T15",
+            "to": "G02_T23"
+          },
+          {
+            "from": "G02_T16",
+            "to": "G02_T23"
+          },
+          {
+            "from": "G02_T17",
+            "to": "G02_T23"
+          },
+          {
+            "from": "G02_T18",
+            "to": "G02_T23"
+          },
+          {
+            "from": "G02_T19",
+            "to": "G02_T23"
+          },
+          {
+            "from": "G02_T20",
+            "to": "G02_T23"
+          },
+          {
+            "from": "G02_T21",
+            "to": "G02_T23"
+          },
+          {
+            "from": "G02_T22",
+            "to": "G02_T23"
+          },
+          {
+            "from": "G02_T23",
+            "to": "G02_T24"
+          },
+          {
+            "from": "G03_T01",
+            "to": "G03_T07"
+          },
+          {
+            "from": "G03_T02",
+            "to": "G03_T07"
+          },
+          {
+            "from": "G03_T03",
+            "to": "G03_T07"
+          },
+          {
+            "from": "G03_T04",
+            "to": "G03_T07"
+          },
+          {
+            "from": "G03_T05",
+            "to": "G03_T07"
+          },
+          {
+            "from": "G03_T06",
+            "to": "G03_T07"
+          },
+          {
+            "from": "G03_T01",
+            "to": "G03_T08"
+          },
+          {
+            "from": "G03_T02",
+            "to": "G03_T08"
+          },
+          {
+            "from": "G03_T03",
+            "to": "G03_T08"
+          },
+          {
+            "from": "G03_T04",
+            "to": "G03_T08"
+          },
+          {
+            "from": "G03_T05",
+            "to": "G03_T08"
+          },
+          {
+            "from": "G03_T06",
+            "to": "G03_T08"
+          },
+          {
+            "from": "G03_T01",
+            "to": "G03_T09"
+          },
+          {
+            "from": "G03_T02",
+            "to": "G03_T09"
+          },
+          {
+            "from": "G03_T03",
+            "to": "G03_T09"
+          },
+          {
+            "from": "G03_T04",
+            "to": "G03_T09"
+          },
+          {
+            "from": "G03_T05",
+            "to": "G03_T09"
+          },
+          {
+            "from": "G03_T06",
+            "to": "G03_T09"
+          },
+          {
+            "from": "G03_T01",
+            "to": "G03_T10"
+          },
+          {
+            "from": "G03_T02",
+            "to": "G03_T10"
+          },
+          {
+            "from": "G03_T03",
+            "to": "G03_T10"
+          },
+          {
+            "from": "G03_T04",
+            "to": "G03_T10"
+          },
+          {
+            "from": "G03_T05",
+            "to": "G03_T10"
+          },
+          {
+            "from": "G03_T06",
+            "to": "G03_T10"
+          },
+          {
+            "from": "G03_T01",
+            "to": "G03_T11"
+          },
+          {
+            "from": "G03_T02",
+            "to": "G03_T11"
+          },
+          {
+            "from": "G03_T03",
+            "to": "G03_T11"
+          },
+          {
+            "from": "G03_T04",
+            "to": "G03_T11"
+          },
+          {
+            "from": "G03_T05",
+            "to": "G03_T11"
+          },
+          {
+            "from": "G03_T06",
+            "to": "G03_T11"
+          },
+          {
+            "from": "G03_T01",
+            "to": "G03_T12"
+          },
+          {
+            "from": "G03_T02",
+            "to": "G03_T12"
+          },
+          {
+            "from": "G03_T03",
+            "to": "G03_T12"
+          },
+          {
+            "from": "G03_T04",
+            "to": "G03_T12"
+          },
+          {
+            "from": "G03_T05",
+            "to": "G03_T12"
+          },
+          {
+            "from": "G03_T06",
+            "to": "G03_T12"
+          },
+          {
+            "from": "G03_T01",
+            "to": "G03_T13"
+          },
+          {
+            "from": "G03_T02",
+            "to": "G03_T13"
+          },
+          {
+            "from": "G03_T03",
+            "to": "G03_T13"
+          },
+          {
+            "from": "G03_T04",
+            "to": "G03_T13"
+          },
+          {
+            "from": "G03_T05",
+            "to": "G03_T13"
+          },
+          {
+            "from": "G03_T06",
+            "to": "G03_T13"
+          },
+          {
+            "from": "G03_T01",
+            "to": "G03_T14"
+          },
+          {
+            "from": "G03_T02",
+            "to": "G03_T14"
+          },
+          {
+            "from": "G03_T03",
+            "to": "G03_T14"
+          },
+          {
+            "from": "G03_T04",
+            "to": "G03_T14"
+          },
+          {
+            "from": "G03_T05",
+            "to": "G03_T14"
+          },
+          {
+            "from": "G03_T06",
+            "to": "G03_T14"
+          },
+          {
+            "from": "G03_T01",
+            "to": "G03_T15"
+          },
+          {
+            "from": "G03_T02",
+            "to": "G03_T15"
+          },
+          {
+            "from": "G03_T03",
+            "to": "G03_T15"
+          },
+          {
+            "from": "G03_T04",
+            "to": "G03_T15"
+          },
+          {
+            "from": "G03_T05",
+            "to": "G03_T15"
+          },
+          {
+            "from": "G03_T06",
+            "to": "G03_T15"
+          },
+          {
+            "from": "G03_T01",
+            "to": "G03_T16"
+          },
+          {
+            "from": "G03_T02",
+            "to": "G03_T16"
+          },
+          {
+            "from": "G03_T03",
+            "to": "G03_T16"
+          },
+          {
+            "from": "G03_T04",
+            "to": "G03_T16"
+          },
+          {
+            "from": "G03_T05",
+            "to": "G03_T16"
+          },
+          {
+            "from": "G03_T06",
+            "to": "G03_T16"
+          },
+          {
+            "from": "G03_T01",
+            "to": "G03_T17"
+          },
+          {
+            "from": "G03_T02",
+            "to": "G03_T17"
+          },
+          {
+            "from": "G03_T03",
+            "to": "G03_T17"
+          },
+          {
+            "from": "G03_T04",
+            "to": "G03_T17"
+          },
+          {
+            "from": "G03_T05",
+            "to": "G03_T17"
+          },
+          {
+            "from": "G03_T06",
+            "to": "G03_T17"
+          },
+          {
+            "from": "G03_T01",
+            "to": "G03_T18"
+          },
+          {
+            "from": "G03_T06",
+            "to": "G03_T18"
+          },
+          {
+            "from": "G03_T07",
+            "to": "G03_T18"
+          },
+          {
+            "from": "G03_T08",
+            "to": "G03_T18"
+          },
+          {
+            "from": "G03_T09",
+            "to": "G03_T18"
+          },
+          {
+            "from": "G03_T10",
+            "to": "G03_T18"
+          },
+          {
+            "from": "G03_T11",
+            "to": "G03_T18"
+          },
+          {
+            "from": "G03_T12",
+            "to": "G03_T18"
+          },
+          {
+            "from": "G03_T13",
+            "to": "G03_T18"
+          },
+          {
+            "from": "G03_T14",
+            "to": "G03_T18"
+          },
+          {
+            "from": "G03_T15",
+            "to": "G03_T18"
+          },
+          {
+            "from": "G03_T16",
+            "to": "G03_T18"
+          },
+          {
+            "from": "G03_T17",
+            "to": "G03_T18"
+          },
+          {
+            "from": "G03_T03",
+            "to": "G03_T19"
+          },
+          {
+            "from": "G03_T06",
+            "to": "G03_T19"
+          },
+          {
+            "from": "G03_T07",
+            "to": "G03_T19"
+          },
+          {
+            "from": "G03_T08",
+            "to": "G03_T19"
+          },
+          {
+            "from": "G03_T09",
+            "to": "G03_T19"
+          },
+          {
+            "from": "G03_T10",
+            "to": "G03_T19"
+          },
+          {
+            "from": "G03_T11",
+            "to": "G03_T19"
+          },
+          {
+            "from": "G03_T12",
+            "to": "G03_T19"
+          },
+          {
+            "from": "G03_T13",
+            "to": "G03_T19"
+          },
+          {
+            "from": "G03_T14",
+            "to": "G03_T19"
+          },
+          {
+            "from": "G03_T15",
+            "to": "G03_T19"
+          },
+          {
+            "from": "G03_T16",
+            "to": "G03_T19"
+          },
+          {
+            "from": "G03_T17",
+            "to": "G03_T19"
+          },
+          {
+            "from": "G03_T04",
+            "to": "G03_T20"
+          },
+          {
+            "from": "G03_T06",
+            "to": "G03_T20"
+          },
+          {
+            "from": "G03_T07",
+            "to": "G03_T20"
+          },
+          {
+            "from": "G03_T08",
+            "to": "G03_T20"
+          },
+          {
+            "from": "G03_T09",
+            "to": "G03_T20"
+          },
+          {
+            "from": "G03_T10",
+            "to": "G03_T20"
+          },
+          {
+            "from": "G03_T11",
+            "to": "G03_T20"
+          },
+          {
+            "from": "G03_T12",
+            "to": "G03_T20"
+          },
+          {
+            "from": "G03_T13",
+            "to": "G03_T20"
+          },
+          {
+            "from": "G03_T14",
+            "to": "G03_T20"
+          },
+          {
+            "from": "G03_T15",
+            "to": "G03_T20"
+          },
+          {
+            "from": "G03_T16",
+            "to": "G03_T20"
+          },
+          {
+            "from": "G03_T17",
+            "to": "G03_T20"
+          },
+          {
+            "from": "G03_T05",
+            "to": "G03_T21"
+          },
+          {
+            "from": "G03_T06",
+            "to": "G03_T21"
+          },
+          {
+            "from": "G03_T07",
+            "to": "G03_T21"
+          },
+          {
+            "from": "G03_T08",
+            "to": "G03_T21"
+          },
+          {
+            "from": "G03_T09",
+            "to": "G03_T21"
+          },
+          {
+            "from": "G03_T10",
+            "to": "G03_T21"
+          },
+          {
+            "from": "G03_T11",
+            "to": "G03_T21"
+          },
+          {
+            "from": "G03_T12",
+            "to": "G03_T21"
+          },
+          {
+            "from": "G03_T13",
+            "to": "G03_T21"
+          },
+          {
+            "from": "G03_T14",
+            "to": "G03_T21"
+          },
+          {
+            "from": "G03_T15",
+            "to": "G03_T21"
+          },
+          {
+            "from": "G03_T16",
+            "to": "G03_T21"
+          },
+          {
+            "from": "G03_T17",
+            "to": "G03_T21"
+          },
+          {
+            "from": "G03_T01",
+            "to": "G03_T22"
+          },
+          {
+            "from": "G03_T02",
+            "to": "G03_T22"
+          },
+          {
+            "from": "G03_T06",
+            "to": "G03_T22"
+          },
+          {
+            "from": "G03_T07",
+            "to": "G03_T22"
+          },
+          {
+            "from": "G03_T08",
+            "to": "G03_T22"
+          },
+          {
+            "from": "G03_T09",
+            "to": "G03_T22"
+          },
+          {
+            "from": "G03_T10",
+            "to": "G03_T22"
+          },
+          {
+            "from": "G03_T11",
+            "to": "G03_T22"
+          },
+          {
+            "from": "G03_T12",
+            "to": "G03_T22"
+          },
+          {
+            "from": "G03_T13",
+            "to": "G03_T22"
+          },
+          {
+            "from": "G03_T14",
+            "to": "G03_T22"
+          },
+          {
+            "from": "G03_T15",
+            "to": "G03_T22"
+          },
+          {
+            "from": "G03_T16",
+            "to": "G03_T22"
+          },
+          {
+            "from": "G03_T17",
+            "to": "G03_T22"
+          },
+          {
+            "from": "G03_T01",
+            "to": "G03_T23"
+          },
+          {
+            "from": "G03_T02",
+            "to": "G03_T23"
+          },
+          {
+            "from": "G03_T03",
+            "to": "G03_T23"
+          },
+          {
+            "from": "G03_T04",
+            "to": "G03_T23"
+          },
+          {
+            "from": "G03_T05",
+            "to": "G03_T23"
+          },
+          {
+            "from": "G03_T06",
+            "to": "G03_T23"
+          },
+          {
+            "from": "G03_T07",
+            "to": "G03_T23"
+          },
+          {
+            "from": "G03_T08",
+            "to": "G03_T23"
+          },
+          {
+            "from": "G03_T09",
+            "to": "G03_T23"
+          },
+          {
+            "from": "G03_T10",
+            "to": "G03_T23"
+          },
+          {
+            "from": "G03_T11",
+            "to": "G03_T23"
+          },
+          {
+            "from": "G03_T12",
+            "to": "G03_T23"
+          },
+          {
+            "from": "G03_T13",
+            "to": "G03_T23"
+          },
+          {
+            "from": "G03_T14",
+            "to": "G03_T23"
+          },
+          {
+            "from": "G03_T15",
+            "to": "G03_T23"
+          },
+          {
+            "from": "G03_T16",
+            "to": "G03_T23"
+          },
+          {
+            "from": "G03_T17",
+            "to": "G03_T23"
+          },
+          {
+            "from": "G03_T18",
+            "to": "G03_T23"
+          },
+          {
+            "from": "G03_T19",
+            "to": "G03_T23"
+          },
+          {
+            "from": "G03_T20",
+            "to": "G03_T23"
+          },
+          {
+            "from": "G03_T21",
+            "to": "G03_T23"
+          },
+          {
+            "from": "G03_T22",
+            "to": "G03_T23"
+          },
+          {
+            "from": "G03_T23",
+            "to": "G03_T24"
+          },
+          {
+            "from": "G04_T01",
+            "to": "G04_T07"
+          },
+          {
+            "from": "G04_T02",
+            "to": "G04_T07"
+          },
+          {
+            "from": "G04_T03",
+            "to": "G04_T07"
+          },
+          {
+            "from": "G04_T04",
+            "to": "G04_T07"
+          },
+          {
+            "from": "G04_T05",
+            "to": "G04_T07"
+          },
+          {
+            "from": "G04_T06",
+            "to": "G04_T07"
+          },
+          {
+            "from": "G04_T01",
+            "to": "G04_T08"
+          },
+          {
+            "from": "G04_T02",
+            "to": "G04_T08"
+          },
+          {
+            "from": "G04_T03",
+            "to": "G04_T08"
+          },
+          {
+            "from": "G04_T04",
+            "to": "G04_T08"
+          },
+          {
+            "from": "G04_T05",
+            "to": "G04_T08"
+          },
+          {
+            "from": "G04_T06",
+            "to": "G04_T08"
+          },
+          {
+            "from": "G04_T01",
+            "to": "G04_T09"
+          },
+          {
+            "from": "G04_T02",
+            "to": "G04_T09"
+          },
+          {
+            "from": "G04_T03",
+            "to": "G04_T09"
+          },
+          {
+            "from": "G04_T04",
+            "to": "G04_T09"
+          },
+          {
+            "from": "G04_T05",
+            "to": "G04_T09"
+          },
+          {
+            "from": "G04_T06",
+            "to": "G04_T09"
+          },
+          {
+            "from": "G04_T01",
+            "to": "G04_T10"
+          },
+          {
+            "from": "G04_T02",
+            "to": "G04_T10"
+          },
+          {
+            "from": "G04_T03",
+            "to": "G04_T10"
+          },
+          {
+            "from": "G04_T04",
+            "to": "G04_T10"
+          },
+          {
+            "from": "G04_T05",
+            "to": "G04_T10"
+          },
+          {
+            "from": "G04_T06",
+            "to": "G04_T10"
+          },
+          {
+            "from": "G04_T01",
+            "to": "G04_T11"
+          },
+          {
+            "from": "G04_T02",
+            "to": "G04_T11"
+          },
+          {
+            "from": "G04_T03",
+            "to": "G04_T11"
+          },
+          {
+            "from": "G04_T04",
+            "to": "G04_T11"
+          },
+          {
+            "from": "G04_T05",
+            "to": "G04_T11"
+          },
+          {
+            "from": "G04_T06",
+            "to": "G04_T11"
+          },
+          {
+            "from": "G04_T01",
+            "to": "G04_T12"
+          },
+          {
+            "from": "G04_T02",
+            "to": "G04_T12"
+          },
+          {
+            "from": "G04_T03",
+            "to": "G04_T12"
+          },
+          {
+            "from": "G04_T04",
+            "to": "G04_T12"
+          },
+          {
+            "from": "G04_T05",
+            "to": "G04_T12"
+          },
+          {
+            "from": "G04_T06",
+            "to": "G04_T12"
+          },
+          {
+            "from": "G04_T01",
+            "to": "G04_T13"
+          },
+          {
+            "from": "G04_T02",
+            "to": "G04_T13"
+          },
+          {
+            "from": "G04_T03",
+            "to": "G04_T13"
+          },
+          {
+            "from": "G04_T04",
+            "to": "G04_T13"
+          },
+          {
+            "from": "G04_T05",
+            "to": "G04_T13"
+          },
+          {
+            "from": "G04_T06",
+            "to": "G04_T13"
+          },
+          {
+            "from": "G04_T01",
+            "to": "G04_T14"
+          },
+          {
+            "from": "G04_T02",
+            "to": "G04_T14"
+          },
+          {
+            "from": "G04_T03",
+            "to": "G04_T14"
+          },
+          {
+            "from": "G04_T04",
+            "to": "G04_T14"
+          },
+          {
+            "from": "G04_T05",
+            "to": "G04_T14"
+          },
+          {
+            "from": "G04_T06",
+            "to": "G04_T14"
+          },
+          {
+            "from": "G04_T01",
+            "to": "G04_T15"
+          },
+          {
+            "from": "G04_T02",
+            "to": "G04_T15"
+          },
+          {
+            "from": "G04_T03",
+            "to": "G04_T15"
+          },
+          {
+            "from": "G04_T04",
+            "to": "G04_T15"
+          },
+          {
+            "from": "G04_T05",
+            "to": "G04_T15"
+          },
+          {
+            "from": "G04_T06",
+            "to": "G04_T15"
+          },
+          {
+            "from": "G04_T01",
+            "to": "G04_T16"
+          },
+          {
+            "from": "G04_T02",
+            "to": "G04_T16"
+          },
+          {
+            "from": "G04_T03",
+            "to": "G04_T16"
+          },
+          {
+            "from": "G04_T04",
+            "to": "G04_T16"
+          },
+          {
+            "from": "G04_T05",
+            "to": "G04_T16"
+          },
+          {
+            "from": "G04_T06",
+            "to": "G04_T16"
+          },
+          {
+            "from": "G04_T01",
+            "to": "G04_T17"
+          },
+          {
+            "from": "G04_T02",
+            "to": "G04_T17"
+          },
+          {
+            "from": "G04_T03",
+            "to": "G04_T17"
+          },
+          {
+            "from": "G04_T04",
+            "to": "G04_T17"
+          },
+          {
+            "from": "G04_T05",
+            "to": "G04_T17"
+          },
+          {
+            "from": "G04_T06",
+            "to": "G04_T17"
+          },
+          {
+            "from": "G04_T01",
+            "to": "G04_T18"
+          },
+          {
+            "from": "G04_T06",
+            "to": "G04_T18"
+          },
+          {
+            "from": "G04_T07",
+            "to": "G04_T18"
+          },
+          {
+            "from": "G04_T08",
+            "to": "G04_T18"
+          },
+          {
+            "from": "G04_T09",
+            "to": "G04_T18"
+          },
+          {
+            "from": "G04_T10",
+            "to": "G04_T18"
+          },
+          {
+            "from": "G04_T11",
+            "to": "G04_T18"
+          },
+          {
+            "from": "G04_T12",
+            "to": "G04_T18"
+          },
+          {
+            "from": "G04_T13",
+            "to": "G04_T18"
+          },
+          {
+            "from": "G04_T14",
+            "to": "G04_T18"
+          },
+          {
+            "from": "G04_T15",
+            "to": "G04_T18"
+          },
+          {
+            "from": "G04_T16",
+            "to": "G04_T18"
+          },
+          {
+            "from": "G04_T17",
+            "to": "G04_T18"
+          },
+          {
+            "from": "G04_T03",
+            "to": "G04_T19"
+          },
+          {
+            "from": "G04_T06",
+            "to": "G04_T19"
+          },
+          {
+            "from": "G04_T07",
+            "to": "G04_T19"
+          },
+          {
+            "from": "G04_T08",
+            "to": "G04_T19"
+          },
+          {
+            "from": "G04_T09",
+            "to": "G04_T19"
+          },
+          {
+            "from": "G04_T10",
+            "to": "G04_T19"
+          },
+          {
+            "from": "G04_T11",
+            "to": "G04_T19"
+          },
+          {
+            "from": "G04_T12",
+            "to": "G04_T19"
+          },
+          {
+            "from": "G04_T13",
+            "to": "G04_T19"
+          },
+          {
+            "from": "G04_T14",
+            "to": "G04_T19"
+          },
+          {
+            "from": "G04_T15",
+            "to": "G04_T19"
+          },
+          {
+            "from": "G04_T16",
+            "to": "G04_T19"
+          },
+          {
+            "from": "G04_T17",
+            "to": "G04_T19"
+          },
+          {
+            "from": "G04_T04",
+            "to": "G04_T20"
+          },
+          {
+            "from": "G04_T06",
+            "to": "G04_T20"
+          },
+          {
+            "from": "G04_T07",
+            "to": "G04_T20"
+          },
+          {
+            "from": "G04_T08",
+            "to": "G04_T20"
+          },
+          {
+            "from": "G04_T09",
+            "to": "G04_T20"
+          },
+          {
+            "from": "G04_T10",
+            "to": "G04_T20"
+          },
+          {
+            "from": "G04_T11",
+            "to": "G04_T20"
+          },
+          {
+            "from": "G04_T12",
+            "to": "G04_T20"
+          },
+          {
+            "from": "G04_T13",
+            "to": "G04_T20"
+          },
+          {
+            "from": "G04_T14",
+            "to": "G04_T20"
+          },
+          {
+            "from": "G04_T15",
+            "to": "G04_T20"
+          },
+          {
+            "from": "G04_T16",
+            "to": "G04_T20"
+          },
+          {
+            "from": "G04_T17",
+            "to": "G04_T20"
+          },
+          {
+            "from": "G04_T05",
+            "to": "G04_T21"
+          },
+          {
+            "from": "G04_T06",
+            "to": "G04_T21"
+          },
+          {
+            "from": "G04_T07",
+            "to": "G04_T21"
+          },
+          {
+            "from": "G04_T08",
+            "to": "G04_T21"
+          },
+          {
+            "from": "G04_T09",
+            "to": "G04_T21"
+          },
+          {
+            "from": "G04_T10",
+            "to": "G04_T21"
+          },
+          {
+            "from": "G04_T11",
+            "to": "G04_T21"
+          },
+          {
+            "from": "G04_T12",
+            "to": "G04_T21"
+          },
+          {
+            "from": "G04_T13",
+            "to": "G04_T21"
+          },
+          {
+            "from": "G04_T14",
+            "to": "G04_T21"
+          },
+          {
+            "from": "G04_T15",
+            "to": "G04_T21"
+          },
+          {
+            "from": "G04_T16",
+            "to": "G04_T21"
+          },
+          {
+            "from": "G04_T17",
+            "to": "G04_T21"
+          },
+          {
+            "from": "G04_T01",
+            "to": "G04_T22"
+          },
+          {
+            "from": "G04_T02",
+            "to": "G04_T22"
+          },
+          {
+            "from": "G04_T06",
+            "to": "G04_T22"
+          },
+          {
+            "from": "G04_T07",
+            "to": "G04_T22"
+          },
+          {
+            "from": "G04_T08",
+            "to": "G04_T22"
+          },
+          {
+            "from": "G04_T09",
+            "to": "G04_T22"
+          },
+          {
+            "from": "G04_T10",
+            "to": "G04_T22"
+          },
+          {
+            "from": "G04_T11",
+            "to": "G04_T22"
+          },
+          {
+            "from": "G04_T12",
+            "to": "G04_T22"
+          },
+          {
+            "from": "G04_T13",
+            "to": "G04_T22"
+          },
+          {
+            "from": "G04_T14",
+            "to": "G04_T22"
+          },
+          {
+            "from": "G04_T15",
+            "to": "G04_T22"
+          },
+          {
+            "from": "G04_T16",
+            "to": "G04_T22"
+          },
+          {
+            "from": "G04_T17",
+            "to": "G04_T22"
+          },
+          {
+            "from": "G04_T01",
+            "to": "G04_T23"
+          },
+          {
+            "from": "G04_T02",
+            "to": "G04_T23"
+          },
+          {
+            "from": "G04_T03",
+            "to": "G04_T23"
+          },
+          {
+            "from": "G04_T04",
+            "to": "G04_T23"
+          },
+          {
+            "from": "G04_T05",
+            "to": "G04_T23"
+          },
+          {
+            "from": "G04_T06",
+            "to": "G04_T23"
+          },
+          {
+            "from": "G04_T07",
+            "to": "G04_T23"
+          },
+          {
+            "from": "G04_T08",
+            "to": "G04_T23"
+          },
+          {
+            "from": "G04_T09",
+            "to": "G04_T23"
+          },
+          {
+            "from": "G04_T10",
+            "to": "G04_T23"
+          },
+          {
+            "from": "G04_T11",
+            "to": "G04_T23"
+          },
+          {
+            "from": "G04_T12",
+            "to": "G04_T23"
+          },
+          {
+            "from": "G04_T13",
+            "to": "G04_T23"
+          },
+          {
+            "from": "G04_T14",
+            "to": "G04_T23"
+          },
+          {
+            "from": "G04_T15",
+            "to": "G04_T23"
+          },
+          {
+            "from": "G04_T16",
+            "to": "G04_T23"
+          },
+          {
+            "from": "G04_T17",
+            "to": "G04_T23"
+          },
+          {
+            "from": "G04_T18",
+            "to": "G04_T23"
+          },
+          {
+            "from": "G04_T19",
+            "to": "G04_T23"
+          },
+          {
+            "from": "G04_T20",
+            "to": "G04_T23"
+          },
+          {
+            "from": "G04_T21",
+            "to": "G04_T23"
+          },
+          {
+            "from": "G04_T22",
+            "to": "G04_T23"
+          },
+          {
+            "from": "G04_T23",
+            "to": "G04_T24"
+          },
+          {
+            "from": "G05_T01",
+            "to": "G05_T07"
+          },
+          {
+            "from": "G05_T02",
+            "to": "G05_T07"
+          },
+          {
+            "from": "G05_T03",
+            "to": "G05_T07"
+          },
+          {
+            "from": "G05_T04",
+            "to": "G05_T07"
+          },
+          {
+            "from": "G05_T05",
+            "to": "G05_T07"
+          },
+          {
+            "from": "G05_T06",
+            "to": "G05_T07"
+          },
+          {
+            "from": "G05_T01",
+            "to": "G05_T08"
+          },
+          {
+            "from": "G05_T02",
+            "to": "G05_T08"
+          },
+          {
+            "from": "G05_T03",
+            "to": "G05_T08"
+          },
+          {
+            "from": "G05_T04",
+            "to": "G05_T08"
+          },
+          {
+            "from": "G05_T05",
+            "to": "G05_T08"
+          },
+          {
+            "from": "G05_T06",
+            "to": "G05_T08"
+          },
+          {
+            "from": "G05_T01",
+            "to": "G05_T09"
+          },
+          {
+            "from": "G05_T02",
+            "to": "G05_T09"
+          },
+          {
+            "from": "G05_T03",
+            "to": "G05_T09"
+          },
+          {
+            "from": "G05_T04",
+            "to": "G05_T09"
+          },
+          {
+            "from": "G05_T05",
+            "to": "G05_T09"
+          },
+          {
+            "from": "G05_T06",
+            "to": "G05_T09"
+          },
+          {
+            "from": "G05_T01",
+            "to": "G05_T10"
+          },
+          {
+            "from": "G05_T02",
+            "to": "G05_T10"
+          },
+          {
+            "from": "G05_T03",
+            "to": "G05_T10"
+          },
+          {
+            "from": "G05_T04",
+            "to": "G05_T10"
+          },
+          {
+            "from": "G05_T05",
+            "to": "G05_T10"
+          },
+          {
+            "from": "G05_T06",
+            "to": "G05_T10"
+          },
+          {
+            "from": "G05_T01",
+            "to": "G05_T11"
+          },
+          {
+            "from": "G05_T02",
+            "to": "G05_T11"
+          },
+          {
+            "from": "G05_T03",
+            "to": "G05_T11"
+          },
+          {
+            "from": "G05_T04",
+            "to": "G05_T11"
+          },
+          {
+            "from": "G05_T05",
+            "to": "G05_T11"
+          },
+          {
+            "from": "G05_T06",
+            "to": "G05_T11"
+          },
+          {
+            "from": "G05_T01",
+            "to": "G05_T12"
+          },
+          {
+            "from": "G05_T02",
+            "to": "G05_T12"
+          },
+          {
+            "from": "G05_T03",
+            "to": "G05_T12"
+          },
+          {
+            "from": "G05_T04",
+            "to": "G05_T12"
+          },
+          {
+            "from": "G05_T05",
+            "to": "G05_T12"
+          },
+          {
+            "from": "G05_T06",
+            "to": "G05_T12"
+          },
+          {
+            "from": "G05_T01",
+            "to": "G05_T13"
+          },
+          {
+            "from": "G05_T02",
+            "to": "G05_T13"
+          },
+          {
+            "from": "G05_T03",
+            "to": "G05_T13"
+          },
+          {
+            "from": "G05_T04",
+            "to": "G05_T13"
+          },
+          {
+            "from": "G05_T05",
+            "to": "G05_T13"
+          },
+          {
+            "from": "G05_T06",
+            "to": "G05_T13"
+          },
+          {
+            "from": "G05_T01",
+            "to": "G05_T14"
+          },
+          {
+            "from": "G05_T02",
+            "to": "G05_T14"
+          },
+          {
+            "from": "G05_T03",
+            "to": "G05_T14"
+          },
+          {
+            "from": "G05_T04",
+            "to": "G05_T14"
+          },
+          {
+            "from": "G05_T05",
+            "to": "G05_T14"
+          },
+          {
+            "from": "G05_T06",
+            "to": "G05_T14"
+          },
+          {
+            "from": "G05_T01",
+            "to": "G05_T15"
+          },
+          {
+            "from": "G05_T02",
+            "to": "G05_T15"
+          },
+          {
+            "from": "G05_T03",
+            "to": "G05_T15"
+          },
+          {
+            "from": "G05_T04",
+            "to": "G05_T15"
+          },
+          {
+            "from": "G05_T05",
+            "to": "G05_T15"
+          },
+          {
+            "from": "G05_T06",
+            "to": "G05_T15"
+          },
+          {
+            "from": "G05_T01",
+            "to": "G05_T16"
+          },
+          {
+            "from": "G05_T02",
+            "to": "G05_T16"
+          },
+          {
+            "from": "G05_T03",
+            "to": "G05_T16"
+          },
+          {
+            "from": "G05_T04",
+            "to": "G05_T16"
+          },
+          {
+            "from": "G05_T05",
+            "to": "G05_T16"
+          },
+          {
+            "from": "G05_T06",
+            "to": "G05_T16"
+          },
+          {
+            "from": "G05_T01",
+            "to": "G05_T17"
+          },
+          {
+            "from": "G05_T02",
+            "to": "G05_T17"
+          },
+          {
+            "from": "G05_T03",
+            "to": "G05_T17"
+          },
+          {
+            "from": "G05_T04",
+            "to": "G05_T17"
+          },
+          {
+            "from": "G05_T05",
+            "to": "G05_T17"
+          },
+          {
+            "from": "G05_T06",
+            "to": "G05_T17"
+          },
+          {
+            "from": "G05_T01",
+            "to": "G05_T18"
+          },
+          {
+            "from": "G05_T06",
+            "to": "G05_T18"
+          },
+          {
+            "from": "G05_T07",
+            "to": "G05_T18"
+          },
+          {
+            "from": "G05_T08",
+            "to": "G05_T18"
+          },
+          {
+            "from": "G05_T09",
+            "to": "G05_T18"
+          },
+          {
+            "from": "G05_T10",
+            "to": "G05_T18"
+          },
+          {
+            "from": "G05_T11",
+            "to": "G05_T18"
+          },
+          {
+            "from": "G05_T12",
+            "to": "G05_T18"
+          },
+          {
+            "from": "G05_T13",
+            "to": "G05_T18"
+          },
+          {
+            "from": "G05_T14",
+            "to": "G05_T18"
+          },
+          {
+            "from": "G05_T15",
+            "to": "G05_T18"
+          },
+          {
+            "from": "G05_T16",
+            "to": "G05_T18"
+          },
+          {
+            "from": "G05_T17",
+            "to": "G05_T18"
+          },
+          {
+            "from": "G05_T03",
+            "to": "G05_T19"
+          },
+          {
+            "from": "G05_T06",
+            "to": "G05_T19"
+          },
+          {
+            "from": "G05_T07",
+            "to": "G05_T19"
+          },
+          {
+            "from": "G05_T08",
+            "to": "G05_T19"
+          },
+          {
+            "from": "G05_T09",
+            "to": "G05_T19"
+          },
+          {
+            "from": "G05_T10",
+            "to": "G05_T19"
+          },
+          {
+            "from": "G05_T11",
+            "to": "G05_T19"
+          },
+          {
+            "from": "G05_T12",
+            "to": "G05_T19"
+          },
+          {
+            "from": "G05_T13",
+            "to": "G05_T19"
+          },
+          {
+            "from": "G05_T14",
+            "to": "G05_T19"
+          },
+          {
+            "from": "G05_T15",
+            "to": "G05_T19"
+          },
+          {
+            "from": "G05_T16",
+            "to": "G05_T19"
+          },
+          {
+            "from": "G05_T17",
+            "to": "G05_T19"
+          },
+          {
+            "from": "G05_T04",
+            "to": "G05_T20"
+          },
+          {
+            "from": "G05_T06",
+            "to": "G05_T20"
+          },
+          {
+            "from": "G05_T07",
+            "to": "G05_T20"
+          },
+          {
+            "from": "G05_T08",
+            "to": "G05_T20"
+          },
+          {
+            "from": "G05_T09",
+            "to": "G05_T20"
+          },
+          {
+            "from": "G05_T10",
+            "to": "G05_T20"
+          },
+          {
+            "from": "G05_T11",
+            "to": "G05_T20"
+          },
+          {
+            "from": "G05_T12",
+            "to": "G05_T20"
+          },
+          {
+            "from": "G05_T13",
+            "to": "G05_T20"
+          },
+          {
+            "from": "G05_T14",
+            "to": "G05_T20"
+          },
+          {
+            "from": "G05_T15",
+            "to": "G05_T20"
+          },
+          {
+            "from": "G05_T16",
+            "to": "G05_T20"
+          },
+          {
+            "from": "G05_T17",
+            "to": "G05_T20"
+          },
+          {
+            "from": "G05_T05",
+            "to": "G05_T21"
+          },
+          {
+            "from": "G05_T06",
+            "to": "G05_T21"
+          },
+          {
+            "from": "G05_T07",
+            "to": "G05_T21"
+          },
+          {
+            "from": "G05_T08",
+            "to": "G05_T21"
+          },
+          {
+            "from": "G05_T09",
+            "to": "G05_T21"
+          },
+          {
+            "from": "G05_T10",
+            "to": "G05_T21"
+          },
+          {
+            "from": "G05_T11",
+            "to": "G05_T21"
+          },
+          {
+            "from": "G05_T12",
+            "to": "G05_T21"
+          },
+          {
+            "from": "G05_T13",
+            "to": "G05_T21"
+          },
+          {
+            "from": "G05_T14",
+            "to": "G05_T21"
+          },
+          {
+            "from": "G05_T15",
+            "to": "G05_T21"
+          },
+          {
+            "from": "G05_T16",
+            "to": "G05_T21"
+          },
+          {
+            "from": "G05_T17",
+            "to": "G05_T21"
+          },
+          {
+            "from": "G05_T01",
+            "to": "G05_T22"
+          },
+          {
+            "from": "G05_T02",
+            "to": "G05_T22"
+          },
+          {
+            "from": "G05_T06",
+            "to": "G05_T22"
+          },
+          {
+            "from": "G05_T07",
+            "to": "G05_T22"
+          },
+          {
+            "from": "G05_T08",
+            "to": "G05_T22"
+          },
+          {
+            "from": "G05_T09",
+            "to": "G05_T22"
+          },
+          {
+            "from": "G05_T10",
+            "to": "G05_T22"
+          },
+          {
+            "from": "G05_T11",
+            "to": "G05_T22"
+          },
+          {
+            "from": "G05_T12",
+            "to": "G05_T22"
+          },
+          {
+            "from": "G05_T13",
+            "to": "G05_T22"
+          },
+          {
+            "from": "G05_T14",
+            "to": "G05_T22"
+          },
+          {
+            "from": "G05_T15",
+            "to": "G05_T22"
+          },
+          {
+            "from": "G05_T16",
+            "to": "G05_T22"
+          },
+          {
+            "from": "G05_T17",
+            "to": "G05_T22"
+          },
+          {
+            "from": "G05_T01",
+            "to": "G05_T23"
+          },
+          {
+            "from": "G05_T02",
+            "to": "G05_T23"
+          },
+          {
+            "from": "G05_T03",
+            "to": "G05_T23"
+          },
+          {
+            "from": "G05_T04",
+            "to": "G05_T23"
+          },
+          {
+            "from": "G05_T05",
+            "to": "G05_T23"
+          },
+          {
+            "from": "G05_T06",
+            "to": "G05_T23"
+          },
+          {
+            "from": "G05_T07",
+            "to": "G05_T23"
+          },
+          {
+            "from": "G05_T08",
+            "to": "G05_T23"
+          },
+          {
+            "from": "G05_T09",
+            "to": "G05_T23"
+          },
+          {
+            "from": "G05_T10",
+            "to": "G05_T23"
+          },
+          {
+            "from": "G05_T11",
+            "to": "G05_T23"
+          },
+          {
+            "from": "G05_T12",
+            "to": "G05_T23"
+          },
+          {
+            "from": "G05_T13",
+            "to": "G05_T23"
+          },
+          {
+            "from": "G05_T14",
+            "to": "G05_T23"
+          },
+          {
+            "from": "G05_T15",
+            "to": "G05_T23"
+          },
+          {
+            "from": "G05_T16",
+            "to": "G05_T23"
+          },
+          {
+            "from": "G05_T17",
+            "to": "G05_T23"
+          },
+          {
+            "from": "G05_T18",
+            "to": "G05_T23"
+          },
+          {
+            "from": "G05_T19",
+            "to": "G05_T23"
+          },
+          {
+            "from": "G05_T20",
+            "to": "G05_T23"
+          },
+          {
+            "from": "G05_T21",
+            "to": "G05_T23"
+          },
+          {
+            "from": "G05_T22",
+            "to": "G05_T23"
+          },
+          {
+            "from": "G05_T23",
+            "to": "G05_T24"
+          }
+        ]
+      },
+      "events": []
+    }
+  }
+}

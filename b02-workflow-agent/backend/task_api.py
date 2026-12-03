@@ -19,6 +19,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 from .errors import PlanValidationError, RevisionConflict, WorkflowError
@@ -51,9 +52,11 @@ def default_stack(
     try:
         from b03_implementation.task_state import TaskStateStore  # type: ignore[import-not-found]
         from b03_implementation.observation import ObservationStore  # type: ignore[import-not-found]
+        from b03_implementation.conversation import ConversationStore  # type: ignore[import-not-found]
     except ModuleNotFoundError as error:
         raise WorkflowError(f"B03 任务状态库不可用: {error}", 500) from error
     store = TaskStateStore(db_path)
+    delivery_path = Path(deliverables_root or (REPO_ROOT / "work" / "deliverables")).resolve()
     # E-2：观测表与任务状态共用同一 SQLite 文件，但表互相独立。
     observation = ObservationStore(db_path)
     executor = None
@@ -69,7 +72,7 @@ def default_stack(
 
             runner_callable = ModelFileRunner(
                 llm_client,
-                deliverables_root=deliverables_root or (REPO_ROOT / "work" / "deliverables"),
+                deliverables_root=delivery_path,
             )
         gateway = TaskExecutionGateway(
             mode=execution_mode, scenario=scenario, runner_callable=runner_callable
@@ -84,11 +87,20 @@ def default_stack(
     try:
         from multiagent_quality.task_gate import review_task  # type: ignore[import-not-found]
 
-        reviewer = review_task
+        if execution_mode == "runner":
+            from b04.evidence_bridge import make_evidence_verifier
+
+            verifier = make_evidence_verifier(delivery_path)
+
+            def reviewer(payload):
+                return review_task(payload, evidence_verifier=verifier)
+        else:
+            reviewer = review_task
     except ModuleNotFoundError:
         reviewer = None
     orchestrator = TaskOrchestrator(
-        store, executor=executor, reviewer=reviewer, on_observation=observation.record
+        store, executor=executor, reviewer=reviewer, on_observation=observation.record,
+        execution_mode=execution_mode, conversation=ConversationStore(db_path),
     )
     return store, orchestrator, observation
 
@@ -126,6 +138,7 @@ class TaskApi:
             )
             self.execution_mode = execution_mode
         self.db_path = Path(db_path)
+        self._plan_revision_lock = Lock()
 
     # ---------- 计划 ----------
 
@@ -158,7 +171,9 @@ class TaskApi:
     def list_plans(self) -> dict[str, Any]:
         return {"plans": self.store.list_plans()}
 
-    def get_plan(self, plan_id: str) -> dict[str, Any]:
+    def get_plan(self, plan_id: str, *, latest: bool = False) -> dict[str, Any]:
+        if latest:
+            plan_id = self._latest_in_lineage(plan_id)["plan_id"]
         stored = self.store.get_plan(plan_id)
         if stored is None:
             raise WorkflowError(f"未知计划: {plan_id}", 404)
@@ -179,6 +194,15 @@ class TaskApi:
             if other.get("revision", 1) > latest.get("revision", 1):
                 latest = other
         return latest
+
+    def _save_plan_revision(
+        self, plan_id: str, expected_revision: int, candidate: dict[str, Any]
+    ) -> dict[str, Any]:
+        with self._plan_revision_lock:
+            current = self._latest_in_lineage(plan_id).get("revision", 1)
+            if current != expected_revision:
+                raise RevisionConflict(f"计划已更新到 v{current}", current)
+            return self.orchestrator.load_plan(candidate)
 
     def edit_plan(self, plan_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         """C-1b/C-2：整份提交 tasks，CAS 通过后生成新版本，旧计划与旧运行不变。"""
@@ -202,8 +226,12 @@ class TaskApi:
         except ModuleNotFoundError as error:
             raise WorkflowError(f"B01 计划器不可用: {error}", 500) from error
 
-        tasks = [{**task, "write_scope": task.get("write_scope") or [f"work/deliverables/{task.get('task_id', 'unknown')}/"]}
-                 if isinstance(task, dict) else task for task in tasks]
+        tasks = [
+            {**task, "write_scope": [f"work/deliverables/{task.get('task_id', 'unknown')}/"]}
+            if isinstance(task, dict) and task.get("node_type", "task") == "task" and not task.get("write_scope")
+            else task
+            for task in tasks
+        ]
         try:
             order = topological_sort(tasks)
         except (ValueError, KeyError, TypeError) as error:
@@ -225,7 +253,7 @@ class TaskApi:
         if findings:
             raise PlanValidationError("计划未通过校验", findings)
 
-        stored = self.orchestrator.load_plan(candidate)
+        stored = self._save_plan_revision(plan_id, current, candidate)
         return {
             "plan": {**stored, "task_count": len(tasks), "revision": revision},
             "previous_plan_id": latest_id,
@@ -274,11 +302,14 @@ class TaskApi:
         try:
             from b01.decomposer import decompose
             from b01.dynamic_planner import build_traceability, next_plan_version, topological_sort
-            from b01.spec_input import normalize_spec
+            from b01.spec_input import SpecError, normalize_spec
         except ModuleNotFoundError as error:
             raise WorkflowError(f"B01 规格规划器不可用: {error}", 500) from error
 
-        spec = normalize_spec(raw_spec, source_format="json")
+        try:
+            spec = normalize_spec(raw_spec, source_format="json")
+        except SpecError as error:
+            raise WorkflowError(f"设计规格无效: {error}", 400) from error
         old_raw = document.get("source_spec")
         if isinstance(old_raw, dict):
             old_spec = normalize_spec(old_raw, source_format="json")
@@ -388,7 +419,7 @@ class TaskApi:
         findings = self._validate_plan_documents(candidate)
         if findings:
             raise PlanValidationError("增量重算后的计划未通过校验", findings)
-        stored = self.orchestrator.load_plan(candidate)
+        stored = self._save_plan_revision(plan_id, current, candidate)
         return {
             "plan": {**stored, "task_count": len(result_tasks), "revision": revision},
             "previous_plan_id": latest_id,
@@ -509,6 +540,15 @@ class TaskApi:
     def step(self, run_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         return self.orchestrator.step(run_id)
 
+    def execution_messages(self, run_id: str) -> dict[str, Any]:
+        return {"messages": self.orchestrator.execution_messages(run_id)}
+
+    def queue_execution_message(self, run_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return self.orchestrator.queue_execution_message(run_id, payload)
+
+    def control_run(self, run_id: str, action: str) -> dict[str, Any]:
+        return {"run": self.orchestrator.control_run(run_id, action)}
+
     def run(self, run_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         raw = payload.get("max_steps", 200)
         try:
@@ -579,8 +619,11 @@ class TaskApi:
         after = self._positive_int((query.get("after") or [None])[0], "after", 0)
         limit = self._positive_int((query.get("limit") or [None])[0], "limit", 200)
         output_hash = (query.get("output_hash") or [None])[0]
+        search = (query.get("q") or [""])[0].strip()
+        if len(search) > 160:
+            raise WorkflowError("模型调用检索词不能超过 160 个字符。", 400)
         return {"model_calls": self.observation.list_model_calls(
-            run_id, after=after, limit=limit, output_hash=output_hash
+            run_id, after=after, limit=limit, output_hash=output_hash, search=search
         )}
 
     def describe(self) -> dict[str, Any]:

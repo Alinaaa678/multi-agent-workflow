@@ -60,7 +60,7 @@ def run_case(command, *, cwd, log_file, timeout_seconds, max_output_bytes=104857
     if status is None: status = "PASS" if process.returncode == 0 else "FAIL"
     return {"status": status, "exit_code": process.returncode, "duration_seconds": time.monotonic() - started}
 
-def run_suite(suite, *, context, root, key):
+def run_suite(suite, *, context, root, key, log_directory="reports"):
     obj(suite, "suite"); obj(context, "context")
     base = Path(root).resolve(strict=True)
     cases = sequence(suite.get("cases"), "suite.cases")
@@ -70,7 +70,11 @@ def run_suite(suite, *, context, root, key):
     # Fail before execution when prescribed input artifacts are missing.
     before = {name: sha256_file(artifact_path(base, name)) for name in artifacts}
     run_id = uuid4().hex
-    log_dir = base / "reports" / run_id; log_dir.mkdir(parents=True)
+    if Path(log_directory).name != log_directory or log_directory in {"", ".", ".."}:
+        raise ContractError("log_directory must be a single path segment")
+    log_dir = (base / log_directory / run_id).resolve()
+    log_dir.relative_to(base)
+    log_dir.mkdir(parents=True)
     started = datetime.now(timezone.utc).isoformat(); results = []
     for case in cases:
         cid = text(case["test_id"], "test_id")

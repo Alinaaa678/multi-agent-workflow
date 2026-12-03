@@ -10,9 +10,10 @@
  * 红线：没有模型调用记录时显示"尚无记录（mock 运行不产生模型调用）"，不伪造行。
  */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { statusColors } from '../constants/status';
-import type { ModelCall, Observation } from '../api/workbenchApi';
+import type { ModelCall, ModelCallQuery, Observation } from '../api/workbenchApi';
+import type { TaskExecutionMode } from '../api/taskRunApi';
 import type { DataSource, Task } from '../types/task';
 
 interface Props {
@@ -24,7 +25,17 @@ interface Props {
   loading?: boolean;
   error?: string | null;
   onReplay?: () => void;
+  onExport?: () => void;
+  executionMode?: TaskExecutionMode;
+  onQueryCalls?: (filters: ModelCallQuery, signal: AbortSignal) => Promise<ModelCall[]>;
 }
+
+const EXECUTION_LABELS: Record<TaskExecutionMode, string> = {
+  mock: '模拟执行（mock）',
+  runner: '真实执行（runner）',
+  mixed: '混合执行（mock / runner）',
+  unknown: '执行模式未记录',
+};
 
 const SUBJECT_LABELS: Record<string, string> = {
   run: '运行',
@@ -35,11 +46,11 @@ const SUBJECT_LABELS: Record<string, string> = {
 };
 
 const SUBJECT_STYLES: Record<string, { background: string; label: string }> = {
-  run: { background: 'var(--obs-run, #3b82f6)', label: '运行' },
-  stage: { background: 'var(--obs-stage, #8b5cf6)', label: '阶段' },
-  task: { background: 'var(--obs-task, #f59e0b)', label: '任务' },
-  agent: { background: 'var(--obs-agent, #22c55e)', label: '智能体' },
-  model_call: { background: 'var(--obs-model, #ec4899)', label: '模型调用' },
+  run: { background: 'var(--obs-run)', label: '运行' },
+  stage: { background: 'var(--obs-stage)', label: '阶段' },
+  task: { background: 'var(--obs-task)', label: '任务' },
+  agent: { background: 'var(--obs-agent)', label: '智能体' },
+  model_call: { background: 'var(--obs-model)', label: '模型调用' },
 };
 
 function shortHash(value?: string | null): string {
@@ -60,8 +71,42 @@ export function ObservationView({
   loading = false,
   error = null,
   onReplay,
+  onExport,
+  executionMode = 'unknown',
+  onQueryCalls,
 }: Props) {
-  const [traceHash, setTraceHash] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [matches, setMatches] = useState<ModelCall[] | null>(null);
+  const [trace, setTrace] = useState<ModelCall[] | null>(null);
+  const [queryError, setQueryError] = useState<string | null>(null);
+  const [queryBusy, setQueryBusy] = useState(false);
+  const request = useRef<AbortController | null>(null);
+
+  useEffect(() => () => request.current?.abort(), []);
+
+  async function queryCalls(filters: ModelCallQuery, apply: (calls: ModelCall[]) => void) {
+    if (!onQueryCalls) return;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setQueryBusy(true);
+    setQueryError(null);
+    try {
+      const calls = await onQueryCalls(filters, controller.signal);
+      if (!controller.signal.aborted) apply(calls);
+    } catch (reason) {
+      if (!controller.signal.aborted) setQueryError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      if (!controller.signal.aborted) setQueryBusy(false);
+    }
+  }
+
+  function openTrace(call: ModelCall) {
+    setTrace([call]);
+    if (call.output_hash) void queryCalls({ output_hash: call.output_hash }, setTrace);
+  }
+
+  const visibleCalls = matches ?? modelCalls;
 
   const totalMs = useMemo(() => {
     const durations = tasks.map((task) => (task.duration_seconds ?? 0) * 1000).filter((value) => value > 0);
@@ -98,11 +143,6 @@ export function ObservationView({
     });
   }, [observations]);
 
-  const traced = useMemo(
-    () => (traceHash ? modelCalls.filter((call) => call.output_hash === traceHash) : []),
-    [modelCalls, traceHash],
-  );
-
   const slowest = useMemo(
     () => [...tasks]
       .filter((task) => (task.duration_seconds ?? 0) > 0)
@@ -126,8 +166,8 @@ export function ObservationView({
           </p>
         </div>
         <div className="page-head-actions">
-          <span className={`badge ${source === 'real' ? 'real' : 'sim'}`}><i />{source === 'real' ? '真实运行' : '模拟推演 · 真实编排器产物'}</span>
-          <button type="button" className="btn" onClick={() => void onReplay?.()} disabled={!onReplay}>导出观测数据</button>
+          <span className={`badge ${executionMode === 'runner' ? 'real' : 'sim'}`}><i />{source === 'real' ? EXECUTION_LABELS[executionMode] : '模拟推演 · 本地快照'}</span>
+          <button type="button" className="btn" onClick={onExport} disabled={!onExport}>导出观测快照</button>
         </div>
       </div>
 
@@ -187,33 +227,64 @@ export function ObservationView({
             </div>
             <span className="badge purple"><i />{modelCalls.length ? `${modelCalls.length} 次调用` : 'schema v1'}</span>
           </div>
+          {onQueryCalls && (
+            <form className="btn-row" onSubmit={(event) => {
+              event.preventDefault();
+              if (query.trim()) void queryCalls({ q: query.trim() }, setMatches);
+            }}>
+              <input aria-label="搜索模型调用" placeholder="角色、节点、模型或哈希" value={query}
+                maxLength={160} onChange={(event) => setQuery(event.target.value)} />
+              <button type="submit" className="btn sm" disabled={!query.trim() || queryBusy}>搜索</button>
+              {matches !== null && <button type="button" className="btn sm" onClick={() => {
+                request.current?.abort();
+                setQueryBusy(false);
+                setQueryError(null);
+                setMatches(null);
+                setQuery('');
+              }}>清除搜索</button>}
+            </form>
+          )}
+          {queryError && <p role="alert">{queryError}</p>}
           <div className="table-wrap">
             <table>
               <thead>
-                <tr><th>角色</th><th>节点</th><th>input_hash</th><th>usage</th><th>latency</th><th>status</th></tr>
+                <tr><th>角色</th><th>节点</th><th>input_hash</th><th>usage</th><th>latency</th><th>status</th><th>回溯</th></tr>
               </thead>
               <tbody>
-                {modelCalls.length === 0 ? (
-                  <tr><td colSpan={6}>尚无记录（mock 运行不产生模型调用）</td></tr>
-                ) : modelCalls.map((call) => (
-                  <tr key={call.call_id} onClick={() => setTraceHash(call.output_hash ?? null)} className="obs-call-row">
+                {visibleCalls.length === 0 ? (
+                  <tr><td colSpan={7}>{matches ? '没有匹配的模型调用' : '尚无记录（mock 运行不产生模型调用）'}</td></tr>
+                ) : visibleCalls.map((call) => (
+                  <tr key={call.call_id}>
                     <td>{call.role}</td>
                     <td className="mono">{call.node_id}</td>
                     <td className="mono" title={call.input_hash}>{shortHash(call.input_hash)}</td>
                     <td className="mono">{formatTokens(call)}</td>
                     <td className="mono">{call.latency_ms} ms</td>
                     <td><span className={`badge ${call.status === 'success' ? 'obs-badge-ok' : 'obs-badge-bad'}`}>{call.status}</span></td>
+                    <td><button type="button" className="btn sm" onClick={() => openTrace(call)}>查看输入</button></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          {traceHash && (
-            <div className="obs-trace">
-              <span className="badge info">因果级回溯</span>
-              <span>output_hash <code>{shortHash(traceHash)}</code> → {traced.length ? `${traced.length} 次调用` : '无匹配调用'}</span>
-              <button type="button" className="btn sm" onClick={() => setTraceHash(null)}>关闭</button>
-            </div>
+          {trace !== null && (
+            <section className="obs-trace" aria-label="模型调用的输入快照">
+              <h4>因果级回溯</h4>
+              <button type="button" className="btn sm" onClick={() => {
+                request.current?.abort();
+                setQueryBusy(false);
+                setTrace(null);
+              }}>关闭</button>
+              {trace.length === 0 && <p>没有匹配的调用记录</p>}
+              {trace.map((call) => (
+                <dl key={call.call_id}>
+                  <dt>调用</dt><dd>{call.call_id} · {call.run_id} · {call.role} · {call.model}</dd>
+                  <dt>输出哈希</dt><dd><code>{call.output_hash ?? '未登记'}</code></dd>
+                  <dt>输入哈希</dt><dd><code>{call.input_hash}</code></dd>
+                  <dt>输入快照</dt><dd><code>{call.input_snapshot ?? '未登记'}</code></dd>
+                </dl>
+              ))}
+            </section>
           )}
         </section>
 
@@ -236,7 +307,7 @@ export function ObservationView({
             <div className="placeholder">
               <span className="todo">因果级</span>
               <b>结论 → 模型调用 → 输入版本</b>
-              点击左侧模型调用行，用 output_hash 反查产生它的调用与其 input_snapshot。
+              选择模型调用的「查看输入」，按输出哈希查询调用和输入快照。
             </div>
             <div className="placeholder">
               <span className="todo">业务级</span>

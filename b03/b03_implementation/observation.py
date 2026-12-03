@@ -112,6 +112,7 @@ class ObservationStore:
             provider TEXT NOT NULL,
             model TEXT NOT NULL,
             input_hash TEXT NOT NULL,
+            input_snapshot TEXT,
             output_hash TEXT,
             usage_json TEXT,
             latency_ms INTEGER NOT NULL,
@@ -122,8 +123,12 @@ class ObservationStore:
         CREATE INDEX IF NOT EXISTS idx_call_run_seq ON model_calls(run_id, seq);
         CREATE INDEX IF NOT EXISTS idx_call_output_hash ON model_calls(output_hash);
         """
-        with self._tx() as conn:
+        with self._connect() as conn:
             conn.executescript(ddl)
+        with self._tx() as conn:
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(model_calls)")}
+            if "input_snapshot" not in columns:
+                conn.execute("ALTER TABLE model_calls ADD COLUMN input_snapshot TEXT")
 
     # ---------- 写入 ----------
 
@@ -191,8 +196,8 @@ class ObservationStore:
             conn.execute(
                 """INSERT INTO model_calls
                    (call_id, run_id, seq, attempt_id, node_id, role, provider, model,
-                    input_hash, output_hash, usage_json, latency_ms, status, error_code, occurred_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    input_hash, input_snapshot, output_hash, usage_json, latency_ms, status, error_code, occurred_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     call_id,
                     call["run_id"],
@@ -203,6 +208,7 @@ class ObservationStore:
                     str(call.get("provider") or ""),
                     str(call.get("model") or ""),
                     call["input_hash"],
+                    call.get("input_snapshot"),
                     call.get("output_hash"),
                     json.dumps(call["usage"], ensure_ascii=False, sort_keys=True) if call.get("usage") is not None else None,
                     int(call.get("latency_ms") or 0),
@@ -244,6 +250,7 @@ class ObservationStore:
             "provider": row["provider"],
             "model": row["model"],
             "input_hash": row["input_hash"],
+            "input_snapshot": row["input_snapshot"],
             "output_hash": row["output_hash"],
             "usage": json.loads(row["usage_json"]) if row["usage_json"] else None,
             "latency_ms": row["latency_ms"],
@@ -282,16 +289,21 @@ class ObservationStore:
         after: int = 0,
         limit: int = 200,
         output_hash: str | None = None,
+        search: str = "",
     ) -> list[dict[str, Any]]:
+        filters = ["run_id=?", "seq>?"]
+        parameters: list[Any] = [run_id, after]
+        if output_hash is not None:
+            filters.append("output_hash=?")
+            parameters.append(output_hash)
+        if search:
+            fields = ("call_id", "node_id", "role", "provider", "model", "status", "error_code",
+                      "input_hash", "input_snapshot", "output_hash")
+            filters.append("(" + " OR ".join(f"instr(lower({field}), ?) > 0" for field in fields) + ")")
+            parameters.extend([search.lower()] * len(fields))
         with self._connect() as conn:
-            if output_hash is None:
-                rows = conn.execute(
-                    "SELECT * FROM model_calls WHERE run_id=? AND seq>? ORDER BY seq LIMIT ?",
-                    (run_id, after, limit),
-                ).fetchall()
-            else:
-                rows = conn.execute(
-                    "SELECT * FROM model_calls WHERE run_id=? AND output_hash=? AND seq>? ORDER BY seq LIMIT ?",
-                    (run_id, output_hash, after, limit),
-                ).fetchall()
+            rows = conn.execute(
+                "SELECT * FROM model_calls WHERE " + " AND ".join(filters) + " ORDER BY seq LIMIT ?",
+                (*parameters, limit),
+            ).fetchall()
             return [self._call_row(row) for row in rows]

@@ -81,7 +81,7 @@ export function TimelineView({ tasks, selectedId, onSelect }: Props) {
                     style={{
                       left: `${(row.start / span) * 100}%`,
                       width: `${width}%`,
-                      background: statusColors[row.task.status] ?? '#94a3b8',
+                      background: statusColors[row.task.status] ?? statusColors.PENDING,
                     }}
                   >
                     <span>{statusLabels[row.task.status]}</span>

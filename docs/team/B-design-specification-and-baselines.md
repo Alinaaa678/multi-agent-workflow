@@ -203,15 +203,15 @@ def canonical_hash(value: Any) -> str:
 
 **步骤**
 
-1. 启动 7100，在主理人页输入"校园活动报名与签到工具"（**不要用失物招领**，那是 C0 fixture 的题目），约束填"移动端、人数上限、复用登录"。
+1. 启动 7100，在主理人页输入一个校园业务需求及约束。
 2. 推进到 R1，进第二阶段，`GET /api/runs/{id}/design-spec` 取规格。
-3. 存为 `b01-spec-planner/docs/fixtures/campus-activity-signup.spec.json`，确认 `baseline.sha256` 与 `generation_source: "llm"` 都在。
-4. 用它跑 `python -m workflow_runtime pipeline --spec b01-spec-planner/docs/fixtures/campus-activity-signup.spec.json`，确认能分解编排。
+3. 存为 `b01-spec-planner/docs/fixtures/<case>.spec.json`，确认 `baseline.sha256` 与 `generation_source: "llm"` 都在。
+4. 用它跑 `python -m workflow_runtime pipeline --spec b01-spec-planner/docs/fixtures/<case>.spec.json`，确认能分解编排。
 5. 在主文档 1.5 的"案例成熟度"表里把它记为 **C2**（有讨论来源但还没真实执行产物）。
 
 **验收**：fixture 文件入库且 pipeline 通过；README 案例表加一行。
 
-**涉及文件**：`b01-spec-planner/docs/fixtures/campus-activity-signup.spec.json`（新）、`README.md`（案例表）
+**涉及文件** `b01-spec-planner/docs/fixtures/` 与 `docs/CASES.md`。
 
 ---
 
@@ -247,6 +247,6 @@ node tests/ui_smoke.mjs http://127.0.0.1:7100                 # 需先启动 B02
 | B-2 | 基线 revision、父链、规范化 SHA-256、历史存储与前端展示均已接通。 |
 | B-3 | 用户插话列表与消费状态、真实讨论进度、角色立场、规格与基线展示均已接入。 |
 | B-4 | 每次模型调用记录角色、节点、输入 / 输出哈希、用量、耗时与状态；异常原样抛出。 |
-| B-5 | 校园活动与校园教材均有真实讨论来源；活动案例已达 C3，教材案例保持 C2，成熟度未混用。 |
+| B-5 | 校园二手教材交换平台有真实讨论来源，成熟度为 C2。 |
 
 A/B 集成回归已覆盖四角色共识、非阻塞消息、三种模式、规格基线、语义签核与哈希失效保护。控制器会把黑板旧评审同时传给细化与复审，教材旧风险触发逐条需求修订及操作 / 数据模型两段式生成，两段真实输出上限均为 8192 tokens。数据模型段只返回新增或确有修订的实体，未变化旧实体由系统确定性保留；较大的旧数据模型按单实体拆分调用，避免批量复述或单批过大造成截断。修订端从风险提取必须补登记的操作 ID 并保留无关旧定义，复审端显式接收上一轮 risks 与签核；设计阈值和实测值分离，未实测不得填占位数值。同名实体必须真实合并，字段或 `req_refs` 不得缩小；缺字段时仅做一次明确的恢复调用，仍缺字段时从原始模型定义确定性补齐并登记来源。只有新一轮四角色真实结果满足签核、来源、结构状态和哈希校验，才会把语义状态记为通过。

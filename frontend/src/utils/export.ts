@@ -1,5 +1,7 @@
 import type { DataSource, Task } from '../types/task';
 import type { AckEntry, LogEntry } from '../hooks/useTaskWebSocket';
+import type { ModelCall, Observation } from '../api/workbenchApi';
+import type { TaskExecutionMode } from '../api/taskRunApi';
 
 /**
  * B05 成果导出（文档 10.5：成果导出，导出清单交 B01/B06 复核）
@@ -12,6 +14,7 @@ export interface ExportContext {
   specVersion: string;
   contractVersion: string;
   exportedAt: string;
+  executionMode?: TaskExecutionMode;
 }
 
 function download(filename: string, content: string, mime: string) {
@@ -26,8 +29,29 @@ function download(filename: string, content: string, mime: string) {
   URL.revokeObjectURL(url);
 }
 
+export function downloadSpecification(filename: string, content: string) {
+  download(filename, content, 'text/markdown;charset=utf-8');
+}
+
+function executionMode(context: ExportContext): TaskExecutionMode {
+  return context.source === 'simulation' ? 'mock' : context.executionMode ?? 'unknown';
+}
+
 function stamp() {
   return new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+}
+
+export function exportObservationSnapshot(context: ExportContext, sampledAt: string,
+  observations: Observation[], modelCalls: ModelCall[], discussionRunId?: string | null) {
+  const contents = {
+    ...context,
+    sampled_at: sampledAt,
+    execution_mode: executionMode(context),
+    discussion_run_id: discussionRunId ?? null,
+    observations,
+    model_calls: modelCalls,
+  };
+  download(`observations-${context.source}-${stamp()}.json`, JSON.stringify(contents, null, 2), 'application/json');
 }
 
 /** 导出完整任务快照 JSON（含输入版本、尝试历史、异议证据） */
@@ -35,7 +59,8 @@ export function exportSnapshot(tasks: Task[], ctx: ExportContext) {
   const payload = {
     export_type: 'task_snapshot',
     data_source: ctx.source,
-    source_note: ctx.source === 'simulation' ? '模拟推演数据，非真实运行结果' : '真实 Orchestrator 运行结果',
+    source_note: ctx.source === 'simulation' ? '本地模拟推演快照' : '编排接口运行记录',
+    execution_mode: executionMode(ctx),
     run_id: ctx.runId,
     spec_version: ctx.specVersion,
     contract_version: ctx.contractVersion,
@@ -49,7 +74,7 @@ export function exportSnapshot(tasks: Task[], ctx: ExportContext) {
 /** 导出需求—任务—文件—测试追溯表 CSV（文档 9.3） */
 export function exportTraceability(tasks: Task[], ctx: ExportContext) {
   const header = ['task_id', 'goal', 'status', 'assignee', 'depends_on', 'spec_version', 'contract_version',
-    'input_snapshot', 'attempt_id', 'retry_count', 'outputs', 'evidence', 'objections', 'data_source'];
+    'input_snapshot', 'attempt_id', 'retry_count', 'outputs', 'evidence', 'objections', 'data_source', 'execution_mode'];
   const rows = tasks.map((t) => [
     t.task_id,
     t.goal,
@@ -65,6 +90,7 @@ export function exportTraceability(tasks: Task[], ctx: ExportContext) {
     t.evidence.map((e) => `${e.case_id}:${e.passed ? 'PASS' : 'FAIL'}`).join('|'),
     t.objections.map((o) => `${o.id}:${o.status}`).join('|'),
     ctx.source,
+    executionMode(ctx),
   ]);
   const csv = [header, ...rows]
     .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
@@ -99,7 +125,7 @@ export function exportDefects(tasks: Task[], ctx: ExportContext) {
     }));
   download(
     `defects-${ctx.source}-${stamp()}.json`,
-    JSON.stringify({ data_source: ctx.source, exported_at: ctx.exportedAt, items: [...defects, ...failed] }, null, 2),
+    JSON.stringify({ data_source: ctx.source, execution_mode: executionMode(ctx), exported_at: ctx.exportedAt, items: [...defects, ...failed] }, null, 2),
     'application/json',
   );
 }
@@ -113,7 +139,8 @@ export function exportRunReport(tasks: Task[], logs: LogEntry[], acks: AckEntry[
   const payload = {
     export_type: 'run_report',
     data_source: ctx.source,
-    source_note: ctx.source === 'simulation' ? '模拟推演，非真实运行结果' : '真实运行结果',
+    source_note: ctx.source === 'simulation' ? '本地模拟推演快照' : '编排接口运行记录',
+    execution_mode: executionMode(ctx),
     run_id: ctx.runId,
     spec_version: ctx.specVersion,
     contract_version: ctx.contractVersion,
@@ -133,6 +160,7 @@ export function exportWorkflow(tasks: Task[], ctx: ExportContext) {
   const workflow = {
     schema_version: 'b05.workflow.v1',
     data_source: ctx.source,
+    execution_mode: executionMode(ctx),
     run_id: ctx.runId,
     spec_version: ctx.specVersion,
     contract_version: ctx.contractVersion,

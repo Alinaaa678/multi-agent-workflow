@@ -43,9 +43,9 @@ export const STAGE_GROUPS: StageGroup[] = [
     title: '阶段一 · 想法 → 设计规格',
     items: [
       { key: 'discussion', no: '02', label: '项目主理人', hint: '提交想法 / 推进讨论' },
-      { key: 'roundtable', no: '03', label: '需求讨论', hint: '八阶段看板 / 圆桌插话' },
-      { key: 'requirements', no: '04', label: '需求与方案', hint: 'PRD / 候选方案 / 共识' },
-      { key: 'spec', no: '05', label: '规格与计划', hint: '设计规格 / 基线 / 版本链' },
+      { key: 'roundtable', no: '03', label: '需求讨论', hint: '分阶段讨论 / 随时补充' },
+      { key: 'requirements', no: '04', label: '需求与方案', hint: '需求文档 / 方案 / 一致意见' },
+      { key: 'spec', no: '05', label: '规格与计划', hint: '设计规格 / 版本记录' },
     ],
   },
   {

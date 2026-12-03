@@ -47,6 +47,8 @@
 
 ### D-1 B04 真实 runner（14h，第 1 周出最小版）
 
+**2026-12-02 补交验收**。Qwen3.8-Flash 生产 HTTP 的 R1、R2 未完成闭环。修复并重新部署后，R3 完成 Coding、Review、Test、Fix、Retest 和 Final Review，并获 B06 ACCEPT。运行记录为 10 次真实 DashScope 调用、77,182 Token。[详见 R3 交付与验收证据](../deliverables/qwen-production-r3-2026-12-02/README.md)。
+
 **目标**：`execution_mode="runner"` 时，任务由真实模型生成文件内容；模型空返回、截断、语法无效时**不登记产物**，返回结构化错误。
 
 **前置**：读 `gateway.py` 全文（§5 请求/结果契约在 `validate_request / validate_result` 里）；读 `REFERENCE_PROJECTS_3WAY.md` 2.1（SE-DPA 的"不伪提交"与 worktree 做法，**只取原则，不搬实现**）。
@@ -182,9 +184,9 @@
 1. `git switch -c task/d-5-cases feat/p2-cases`
 2. **L1 四则计算器**：手写最小 spec `fixtures/calculator.spec.json`（3—5 条需求：加/减/乘/除、输入校验），用途是**最快验证链路**，不是产品目标。
 3. **L2 待办事项**：`fixtures/todo.spec.json`（8—12 条需求：增删改查、完成状态、过滤）。
-4. **C3**：用 `fixtures/campus-activity-signup.spec.json`（B-5 的 C2 规格）+ `--execution-mode runner` 跑完整流程，确认 `work/deliverables/<run_id>/index.html` 可打开、核心交互可用；把 run_id、输入 hash、模型、用量、产物 hash 记进 `docs/CASES.md`（新）。
+4. **C3** 使用来自真实讨论的 C2 规格，在 `--execution-mode runner` 启动的工作台完成执行。实际操作交付网页的核心功能，并在 `docs/CASES.md` 记录运行、输入及产物哈希、模型、用量和浏览器证据。
 5. `workflow_runtime/pipeline.py` 加 `--runner` 开关（真实执行时跳过 CI 默认，仅手动触发）；每个案例一个 `pipeline --spec` 命令写进 README 案例表。
-6. 主文档 1.5 案例成熟度表更新：calculator/todo → C1（手写但跑通），signup → **C3**。
+6. 主文档 1.5 案例成熟度表更新：calculator/todo 记为 C1，符合验收口径的真实网页案例记为 C3。
 
 **红线**：手写 fixture 只作输入测试；C3 的判定标准是"讨论产出 + 真实执行产物 + 可运行网页"三者都有（文档 1.5）。
 

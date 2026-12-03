@@ -8,15 +8,15 @@ import type { TaskStatus } from '../types/task';
  * / FAILED / RETRYING / BLOCKED / SUCCEEDED
  */
 export const statusColors: Record<TaskStatus, string> = {
-  PENDING: '#94a3b8',
-  READY: '#3b82f6',
-  RUNNING: '#f59e0b',
-  WAITING_DEPENDENCY: '#a5b4fc',
-  REVIEWING: '#8b5cf6',
-  SUCCEEDED: '#22c55e',
-  FAILED: '#ef4444',
-  RETRYING: '#f97316',
-  BLOCKED: '#64748b',
+  PENDING: 'var(--task-pending)',
+  READY: 'var(--task-ready)',
+  RUNNING: 'var(--task-running)',
+  WAITING_DEPENDENCY: 'var(--task-waiting-dependency)',
+  REVIEWING: 'var(--task-reviewing)',
+  SUCCEEDED: 'var(--task-succeeded)',
+  FAILED: 'var(--task-failed)',
+  RETRYING: 'var(--task-retrying)',
+  BLOCKED: 'var(--task-blocked)',
 };
 
 export const statusLabels: Record<TaskStatus, string> = {

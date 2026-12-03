@@ -21,7 +21,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from workflow_runtime.canonical import canonical_hash
 
-from .adapters import ROLES
+from .adapters import ROLES, r1_content_hash, specification_texts
 from .errors import WorkflowError
 
 
@@ -131,6 +131,14 @@ def _field_name(context: str) -> str:
 
 def _bounds_for_requirement(requirement: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """只抽取验收条件中明确出现的边界，其余使用可识别的保守默认。"""
+    if requirement.get("input_fields"):
+        return {
+            field["name"]: {
+                **(field.get("bounds") or {}), "label": field["label"], "type": field["type"],
+                "required": field.get("required"), "source": "requirement",
+            }
+            for field in requirement["input_fields"]
+        }
     acceptance = "；".join(str(value) for value in requirement.get("acceptance", []))
     required = "必填" in acceptance or "不能为空" in acceptance
     bounds: dict[str, dict[str, Any]] = {}
@@ -158,18 +166,19 @@ def _bounds_for_requirement(requirement: dict[str, Any]) -> dict[str, dict[str, 
 def _request_fields(bounds: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     fields = []
     for name, bound in bounds.items():
-        constraint = {key: value for key, value in bound.items() if key not in {"type", "required", "source"}}
+        constraint = {key: value for key, value in bound.items() if key not in {"label", "type", "required", "source"}}
         fields.append({
             "name": name,
             "type": bound["type"],
             "required": bound["required"],
             "bounds": constraint,
             "source": bound["source"],
+            **({"label": bound["label"]} if bound.get("label") else {}),
         })
     return fields
 
 
-def _derive_contract(project_id: str, requirements: list[dict[str, Any]], constraints: Any) -> dict[str, Any]:
+def _derive_contract(project_id: str, requirements: list[dict[str, Any]], constraints: Any, *, scope: dict | None = None) -> dict[str, Any]:
     """按固定规则把 R1 转为设计级契约；不得在这里调用模型。"""
     del project_id  # 路径只由需求内容决定，项目标识不参与隐含推断。
     operations: list[dict[str, Any]] = []
@@ -184,6 +193,8 @@ def _derive_contract(project_id: str, requirements: list[dict[str, Any]], constr
         op_id = f"OP-{req_id}"
         name = _camel(_slug(title))
         method = _method_for(title)
+        if requirement.get("main_flow") and title.startswith(("播放", "下架")):
+            method = "GET" if title.startswith("播放") else "PUT"
         op_name = _constant_name(name)
         local_bounds = _bounds_for_requirement(requirement)
         normalized_bounds: dict[str, dict[str, Any]] = {}
@@ -203,7 +214,7 @@ def _derive_contract(project_id: str, requirements: list[dict[str, Any]], constr
             "authenticated": True,
             "req_refs": [req_id],
             "request_fields": request_fields,
-            "response_fields": [{"name": "id", "type": "string"}],
+            "response_fields": requirement.get("output_fields") or [{"name": "id", "type": "string"}],
             "required": [field["name"] for field in request_fields if field["required"]],
             "status": 201 if method == "POST" else 200,
             "data": "object|null",
@@ -214,11 +225,14 @@ def _derive_contract(project_id: str, requirements: list[dict[str, Any]], constr
         acceptance = "；".join(str(value) for value in requirement.get("acceptance", []))
         if "必填" in acceptance or "不能为空" in acceptance:
             errors[f"{op_name}_REQUIRED"] = 400
+        if requirement.get("main_flow"):
+            operation["description"] = requirement["description"]
+            operation["error_codes"] = [code for code in errors if code.startswith(f"{op_name}_")]
 
         entity = _pascal(_slug(title))
         entity_by_req[req_id] = entity
         fields = [{"name": "id", "type": "string", "pk": True}]
-        fields.extend({"name": field["name"], "type": field["type"], "pk": False} for field in operation["request_fields"])
+        fields.extend({"name": field["name"], "type": field["type"], "pk": False} for field in operation["request_fields"] if field["name"] != "id")
         relations = []
         if index and any(keyword in f"{title}；{acceptance}" for keyword in ("属于", "关联")):
             previous = entity_by_req[str(requirements[index - 1]["req_id"])]
@@ -229,7 +243,10 @@ def _derive_contract(project_id: str, requirements: list[dict[str, Any]], constr
         inherited = [constraints.strip()] if constraints.strip() else []
     else:
         inherited = [str(value).strip() for value in (constraints or []) if str(value).strip()]
-    nonfunctional = inherited + ["响应时间 p95 < 500ms", "所有写接口需鉴权"]
+    if scope is None:
+        nonfunctional = inherited + ["响应时间 p95 < 500ms", "所有写接口需鉴权"]
+    else:
+        nonfunctional = specification_texts([*inherited, *specification_texts(scope.get("nonfunctional")), "所有写接口需鉴权"])
     return {
         "operations": operations,
         "errors": errors,
@@ -242,16 +259,6 @@ def _derive_contract(project_id: str, requirements: list[dict[str, Any]], constr
         "data_model": data_model,
         "nonfunctional": nonfunctional,
     }
-
-
-def _r1_content_hash(r1: dict[str, Any]) -> str:
-    """按当前 R1 内容重算哈希，兼容旧运行并识别事后内容漂移。"""
-    return canonical_hash({
-        "version": str(r1.get("version") or "R1"),
-        "requirements": list(r1.get("requirements") or []),
-        "generation_source": str(r1.get("generation_source") or "unknown"),
-        "decision_refs": list(r1.get("decision_refs") or []),
-    })
 
 
 def _review_design_contract(
@@ -385,7 +392,7 @@ def r1_to_design_spec(run: dict[str, Any], baseline_history: Any = None) -> dict
     requirements: list[dict[str, Any]] = []
     for item in raw_requirements:
         req_id = str(item.get("req_id") or "").strip()
-        title = str(item.get("description") or req_id).strip()
+        title = str(item.get("title") or item.get("description") or req_id).strip()
         if not req_id or not title or not item.get("acceptance"):
             raise WorkflowError(f"R1 需求 {req_id or '<unknown>'} 缺少标题或验收条件。", 400)
         acceptance = item["acceptance"]
@@ -394,19 +401,28 @@ def r1_to_design_spec(run: dict[str, Any], baseline_history: Any = None) -> dict
         constraints = ["来源于阶段一已确认 R1"]
         if str(run.get("constraints") or "").strip():
             constraints.append(str(run["constraints"]).strip())
-        requirements.append({
+        r1_constraints = item.get("constraints") or []
+        if isinstance(r1_constraints, str):
+            r1_constraints = [r1_constraints]
+        if isinstance(r1_constraints, list):
+            constraints.extend(value for value in r1_constraints if isinstance(value, str) and value.strip())
+        requirement = {
             "req_id": req_id,
             "title": title,
-            "description": title,
+            "description": str(item.get("description") or title).strip(),
             "priority": normalize_priority(item.get("priority")),
             "acceptance": list(acceptance),
-            "constraints": constraints,
-        })
+            "constraints": list(dict.fromkeys(constraints)),
+        }
+        for key in ("actor", "preconditions", "main_flow", "exception_flows", "input_fields", "output_fields"):
+            if item.get(key):
+                requirement[key] = item[key]
+        requirements.append(requirement)
 
-    r1_sha256 = _r1_content_hash(r1)
+    r1_sha256 = r1_content_hash(r1)
     refinement = board.get("design_refinement") or {}
     refinement_used = (
-        refinement.get("generation_source") == "llm"
+        refinement.get("generation_source") in ("llm", "rules")
         and refinement.get("r1_sha256") == r1_sha256
         and isinstance(refinement.get("contract"), dict)
     )
@@ -415,19 +431,22 @@ def r1_to_design_spec(run: dict[str, Any], baseline_history: Any = None) -> dict
         contract = json.loads(json.dumps(refinement["contract"], ensure_ascii=False))
         contract.pop("contract_version", None)
     else:
-        contract = _derive_contract(project_id, requirements, run.get("constraints"))
+        contract = _derive_contract(project_id, requirements, run.get("constraints"), scope=r1.get("scope"))
     design_entries: list[dict[str, Any]] = []
     for requirement in requirements:
         req_id = requirement["req_id"]
         title = requirement["title"]
         refs = [operation["op_id"] for operation in contract["operations"] if req_id in operation["req_refs"]]
+        rule = f"实现并验证 {title}；接口行为引用 {', '.join(refs)}，边界与错误响应以 contract 为准。"
+        if requirement.get("main_flow"):
+            rule = " ".join([*requirement["main_flow"], *requirement.get("exception_flows", [])])
         design_entries.append({
             "design_id": f"DS-{req_id}",
             "module": f"mvp/{_slug(title)}",
             "req_refs": [req_id],
             "contract_refs": refs,
             "test_refs": [f"TC-{req_id}-ACCEPTANCE"],
-            "rule": f"实现并验证 {title}；接口行为引用 {', '.join(refs)}，边界与错误响应以 contract 为准。",
+            "rule": rule,
         })
 
     design_review = _review_design_contract(requirements, design_entries, contract)
@@ -454,7 +473,7 @@ def r1_to_design_spec(run: dict[str, Any], baseline_history: Any = None) -> dict
         design_review["checks"].append({
             "check_id": "REFINED_FIELD_CONCRETENESS",
             "status": "PASS" if concrete else "FAIL",
-            "detail": "真实细化必须使用具体业务字段、明确边界与来源，不得沿用 payload/value 或默认假设。",
+            "detail": "已细化的契约使用具体业务字段、明确边界与来源。",
         })
         if not concrete:
             design_review["failed_checks"].append("REFINED_FIELD_CONCRETENESS")

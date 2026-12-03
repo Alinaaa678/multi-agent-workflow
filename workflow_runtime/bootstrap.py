@@ -85,6 +85,7 @@ class WorkflowStack:
             self.store,
             executor=self.execution_gateway,
             reviewer=self._review,
+            execution_mode=execution_mode,
         )
 
     # ---------- 闭环步骤 ----------

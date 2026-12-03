@@ -87,17 +87,17 @@ def stamp(value: datetime):
     return value.astimezone(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
 
 
-def lost_time(value):
+def lost_time(value, field='lost_at'):
     value = value.strip() if type(value) is str else value
     if type(value) is not str or not re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?(?:Z|[+-]\d{2}:\d{2})', value, flags=re.ASCII):
-        raise ApiError('INVALID_FIELD', 'lost_at')
+        raise ApiError('INVALID_FIELD', field)
     try:
         # datetime.fromisoformat normalizes e.g. +08:60; reject those first.
         if value[-1] != 'Z' and (int(value[-5:-3]) > 23 or int(value[-2:]) > 59):
             raise ValueError('Offset')
         return stamp(datetime.fromisoformat(value.replace('Z', '+00:00')))
     except (ValueError, OverflowError):
-        raise ApiError('INVALID_FIELD', 'lost_at') from None
+        raise ApiError('INVALID_FIELD', field) from None
 
 
 def query(query_values: dict[str, list[str]], allowed):
