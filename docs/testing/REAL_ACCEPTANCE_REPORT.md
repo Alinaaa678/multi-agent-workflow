@@ -37,6 +37,13 @@ r2、r3、r4、r5 与最新可复核 r6 的真实语义结论均保留为 `PENDI
 
 该案例保持 **C2**。r6 重新执行的 mock 消费验证为 `TASK-RUN-94710369`：44/44 任务成功、345 个事件、DAG 44 节点 / 442 边、回放一致。静态检查仍发现 `OP-R3-DETAIL` 与 `OP-R6` 两个悬空操作引用。mock 只证明下游可消费 r6 规格，不构成真实网页证据，也不消除上述语义风险。
 
+### 复审候选（2026-12-03）
+
+``python workflow_runtime/prepare_textbook_review.py`` 从已归档的 r6 准备独立运行 JSON 和未发布的候选规格。
+候选补齐详情接口、列表鉴权与限流顺序、联系方式授权、举报错误码、审计枚举、撮合状态和未实测指标规则。
+确定性结构检查通过，mock 下游运行 45/45 项通过且回放一致。候选状态为 ``PENDING_AGENT_REVIEW``，等待四角色真实复审。
+原 r6 运行、哈希和签核作为候选的来源。
+
 ## 3. 校园活动报名与签到工具：真实 runner 与浏览器
 
 最终成功运行不覆盖旧失败历史。`TASK-RUN-C3-20261130112341` 的阻断证据保存在 `work/_validation/campus-activity-signup.failed-TASK-RUN-C3-20261130112341.json`；`TASK-RUN-C3-20261130134157` 的最终交付质量失败证据保存在 `work/_validation/campus-activity-signup.failed-TASK-RUN-C3-20261130134157.final-delivery-quality.json`。后者记录了 T21 网络/截断技术恢复后成功，以及 T23 最终 `CHECKS_FAILED`；业务/质量失败没有被技术恢复绕过。

@@ -72,6 +72,15 @@ python workflow_runtime/run_full_synth_case.py
 python workflow_runtime/verify_stage1.py
 ```
 
+阶段一验收可以读取独立归档的运行 JSON。校验会重建被评审的规格，并检查结构状态、内容哈希和四角色签核。
+
+```powershell
+python workflow_runtime/verify_stage1.py --archive 路径/运行记录.json
+python workflow_runtime/verify_stage1.py --structure-only
+```
+
+``--structure-only`` 仅运行确定性校验自检。完整验收需要可复核的真实通过运行记录。
+
 ## 6. 诚实边界
 
 1. **原始教材案例仍 PENDING**；本轮通过的是"消歧后需求 + 确定性设计 + 加固评审"的合成案例，不冒充原始案例自收敛。
