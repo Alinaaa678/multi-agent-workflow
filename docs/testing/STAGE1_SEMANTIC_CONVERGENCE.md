@@ -17,7 +17,7 @@ Conditional，并且 `reviewed_sha256` 匹配当前需求、设计条目和契�
 - `r1_to_design_spec` 把裁决写入 `design_decisions`，并把 `unresolved` 一并带入细化与四角色语义评审 prompt；前端设计规格页展示裁决和待确认项。
 - 语义评审要求风险引用具体接口、字段和错误码。确定性校验检查错误码、操作引用和字段枚举。
 - 历史报告另记录了小范围试验 `RUN-MINSYNTH-75EEB29E` 和 `RUN-GOLDEN-98EA4E0E`。复核时应提供原始运行 JSON。
-- 人工逐条覆盖入口尚未实现；当前裁决是确定性默认值，应视为可推翻的假设，不能当成业务确认。
+- 人工逐条覆盖已实现：`PATCH /api/runs/{run_id}/design-decisions/{decision_id}` 可覆盖裁决值并填写理由，`{"reset": true}` 恢复默认；覆盖后生成新基线并使旧细化/语义评审失效。当前 `unresolved` 仍以警告展示，不强制阻断进入细化。
 
 ## 4. 复核命令
 

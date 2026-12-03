@@ -152,7 +152,8 @@ priority timeout retry_budget escalation_target
   "disambiguation": {
     "unresolved": [],
     "summary": {"requirements": 1, "decisions": 1, "unresolved": 0,
-                "categories": ["permission_scope"]}
+                "categories": ["permission_scope"], "overrides": 0},
+    "overrides": {}
   },
   "design_review": {
     "structural_status": "PASSED|FAILED",
@@ -178,8 +179,16 @@ priority timeout retry_budget escalation_target
 
 `design_decisions` 是 R1 → 设计规格时由 `requirement_disambiguation.py` 生成的确定性裁决；
 `disambiguation.unresolved` 列出规则命中但无法唯一定论的歧义。裁决与未决项会进入设计细化和
-四角色语义评审的 prompt，前端设计规格页也会展示。当前裁决是 `requirements` 的确定性投影，
-不单独计入 `baseline.sha256`；人工覆盖需要新的哈希策略，尚未实现。
+四角色语义评审的 prompt，前端设计规格页也会展示。
+
+人工覆盖写入 `disambiguation.overrides`，被覆盖的裁决带 `source=user:override`、
+`confidence=confirmed`、`overridden=true`、`original_value`、`override_reason`、
+`decided_by` 与 `overridden_at`。覆盖后 `design_refinement` 和 `semantic_review` 会被清除，
+下一次读取设计规格会生成带父链的新基线。
+
+哈希规则：无覆盖时保持原有 `baseline.sha256` 与 `reviewed_sha256` 不变；有覆盖时把
+`design_decision_overrides` 的 `value / reason / resolution / decided_by` 纳入两个哈希，
+但不包含 `overridden_at` 等时间戳。这样同一逻辑覆盖可复现，旧语义评审在覆盖后自动失效。
 真实 `refine-design` 会按每批至多两条需求调用方案整合者，并把请求边界规范为
 `op_id.request.<field>`，在请求字段写入对应 `bound_ref` 与 `operation_ref`。因此同名字段可在发布
 操作中必填、在查询筛选中可选；不得以全局同名覆盖方式丢掉任一操作的 `required` 语义。计划外泛化字段、
@@ -247,6 +256,7 @@ R1 与设计规格分别形成父链。
 | POST | `/api/runs/{run_id}/roundtable` | 追加圆桌指令，返回 202 |
 | POST | `/api/runs/{run_id}/confirm` | agent 四角色共识确认，body 可空 |
 | POST | `/api/runs/{run_id}/refine-design` | 方案整合者按每批至多两条需求细化契约，创建带父链的新设计基线并使旧评审失效 |
+| PATCH | `/api/runs/{run_id}/design-decisions/{decision_id}` | 人工覆盖消歧裁决；`{"reset": true}` 恢复默认。覆盖后生成新基线并使旧细化/语义评审失效 |
 | POST | `/api/runs/{run_id}/semantic-review` | 执行真实 agent 语义设计评审 |
 | GET | `/api/runs/{run_id}/visualization` | 读取观点/异议 diff、评分维度和澄清历史 |
 
@@ -483,6 +493,18 @@ POST /api/runs/{run_id}/semantic-review
 
 `semantic_status` 只有在模型启用、四个角色均给出 Agree/Conditional 且理由完整时才允许
 从 `PENDING_AGENT_REVIEW` 改为 `PASSED`。结构审查 `structural_status=PASSED` 不能替代语义评审。
+
+人工覆盖消歧裁决：
+
+```json
+PATCH /api/runs/{run_id}/design-decisions/DD-01
+{"value": {"manage": "仅管理员"}, "reason": "团队确认权限收窄"}
+```
+
+响应返回 `{"design_spec": {...}, "baseline": {...}}`。`reason` 必填且不超过 500 字；
+未知裁决返回 404，非可覆盖裁决或 R1 未确认返回 409。恢复默认使用
+`{"reset": true}`。覆盖和恢复都会记录 `DESIGN_DECISION_OVERRIDDEN` /
+`DESIGN_DECISION_RESET` 事件；未决项 `unresolved` 仍以警告展示，不因覆盖单条裁决而自动消失。
 
 可视化证据：
 
