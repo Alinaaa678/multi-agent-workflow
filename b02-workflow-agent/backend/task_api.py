@@ -52,9 +52,11 @@ def default_stack(
     try:
         from b03_implementation.task_state import TaskStateStore  # type: ignore[import-not-found]
         from b03_implementation.observation import ObservationStore  # type: ignore[import-not-found]
+        from b03_implementation.conversation import ConversationStore  # type: ignore[import-not-found]
     except ModuleNotFoundError as error:
         raise WorkflowError(f"B03 任务状态库不可用: {error}", 500) from error
     store = TaskStateStore(db_path)
+    delivery_path = Path(deliverables_root or (REPO_ROOT / "work" / "deliverables")).resolve()
     # E-2：观测表与任务状态共用同一 SQLite 文件，但表互相独立。
     observation = ObservationStore(db_path)
     executor = None
@@ -70,7 +72,7 @@ def default_stack(
 
             runner_callable = ModelFileRunner(
                 llm_client,
-                deliverables_root=deliverables_root or (REPO_ROOT / "work" / "deliverables"),
+                deliverables_root=delivery_path,
             )
         gateway = TaskExecutionGateway(
             mode=execution_mode, scenario=scenario, runner_callable=runner_callable
@@ -85,11 +87,20 @@ def default_stack(
     try:
         from multiagent_quality.task_gate import review_task  # type: ignore[import-not-found]
 
-        reviewer = review_task
+        if execution_mode == "runner":
+            from b04.evidence_bridge import make_evidence_verifier
+
+            verifier = make_evidence_verifier(delivery_path)
+
+            def reviewer(payload):
+                return review_task(payload, evidence_verifier=verifier)
+        else:
+            reviewer = review_task
     except ModuleNotFoundError:
         reviewer = None
     orchestrator = TaskOrchestrator(
-        store, executor=executor, reviewer=reviewer, on_observation=observation.record
+        store, executor=executor, reviewer=reviewer, on_observation=observation.record,
+        execution_mode=execution_mode, conversation=ConversationStore(db_path),
     )
     return store, orchestrator, observation
 
@@ -529,6 +540,15 @@ class TaskApi:
     def step(self, run_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         return self.orchestrator.step(run_id)
 
+    def execution_messages(self, run_id: str) -> dict[str, Any]:
+        return {"messages": self.orchestrator.execution_messages(run_id)}
+
+    def queue_execution_message(self, run_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return self.orchestrator.queue_execution_message(run_id, payload)
+
+    def control_run(self, run_id: str, action: str) -> dict[str, Any]:
+        return {"run": self.orchestrator.control_run(run_id, action)}
+
     def run(self, run_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         raw = payload.get("max_steps", 200)
         try:
@@ -599,8 +619,11 @@ class TaskApi:
         after = self._positive_int((query.get("after") or [None])[0], "after", 0)
         limit = self._positive_int((query.get("limit") or [None])[0], "limit", 200)
         output_hash = (query.get("output_hash") or [None])[0]
+        search = (query.get("q") or [""])[0].strip()
+        if len(search) > 160:
+            raise WorkflowError("模型调用检索词不能超过 160 个字符。", 400)
         return {"model_calls": self.observation.list_model_calls(
-            run_id, after=after, limit=limit, output_hash=output_hash
+            run_id, after=after, limit=limit, output_hash=output_hash, search=search
         )}
 
     def describe(self) -> dict[str, Any]:

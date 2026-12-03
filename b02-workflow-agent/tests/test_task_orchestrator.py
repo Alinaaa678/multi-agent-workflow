@@ -10,16 +10,21 @@ assertions.
 
 from __future__ import annotations
 
+import json
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = PROJECT_ROOT.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "b03"))
 
+from b03_implementation.conversation import ConversationStore  # noqa: E402
 from b03_implementation.task_state import TaskStateStore  # noqa: E402
 from backend.task_orchestrator import (  # noqa: E402
     ALLOWED_TRANSITIONS,
@@ -472,6 +477,135 @@ class DispatchTests(OrchestratorTestCase):
 # --------------------------------------------------------------------------- #
 # 4. State machine
 # --------------------------------------------------------------------------- #
+
+
+class RunControlTests(OrchestratorTestCase):
+    def test_pause_drains_an_active_attempt_and_can_resume_after_reopening(self):
+        entered = threading.Event()
+        release = threading.Event()
+
+        def execute(request):
+            if request["task_id"] == "T01":
+                entered.set()
+                if not release.wait(10):
+                    raise AssertionError("test did not release the active executor")
+            return execution_result(request)
+
+        tasks = [make_task("T01"), make_task("T02", depends_on=("T01",))]
+        orchestrator, run = self.loaded_run(tasks, executor=execute)
+        run_id = run["run_id"]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            running = pool.submit(orchestrator.run, run_id)
+            try:
+                self.assertTrue(entered.wait(5))
+                paused = pool.submit(orchestrator.control_run, run_id, "pause").result(timeout=5)
+                self.assertEqual(paused["status"], "PAUSED")
+            finally:
+                release.set()
+            stopped = running.result(timeout=5)["run"]
+        self.assertEqual((stopped["status"], stopped["completed"]), ("PAUSED", 1))
+        self.assertEqual([event["task_id"] for event in self.events_of_type(run_id, "TASK_DISPATCHED")], ["T01"])
+        reopened = self.build()
+        self.assertEqual(reopened.run(run_id)["steps"], 0)
+        self.assertEqual(reopened.control_run(run_id, "resume")["status"], "RUNNING")
+        final = reopened.run(run_id)["run"]
+        self.assertEqual((final["status"], final["completed"]), ("SUCCEEDED", 2))
+        self.assertTrue(reopened.replay(run_id)["consistent"])
+
+    def test_abort_is_persistent_and_never_reopens_dispatch(self):
+        orchestrator, run = self.loaded_run([make_task("T01")])
+        run_id = run["run_id"]
+        orchestrator.control_run(run_id, "pause")
+        self.assertEqual(orchestrator.control_run(run_id, "abort")["status"], "ABORTED")
+        reopened = self.build()
+        self.assertEqual(reopened.control_run(run_id, "abort")["status"], "ABORTED")
+        self.assertEqual(reopened.ready_tasks(run_id), [])
+        self.assertEqual(reopened.step(run_id)["dispatched"], [])
+        self.assertEqual(reopened.run(run_id)["steps"], 0)
+        self.assertEqual(self.store.restore_run(run_id)["resumable_tasks"], [])
+        with self.assertRaisesRegex(TaskOrchestrationError, "ABORTED"):
+            reopened.control_run(run_id, "resume")
+        with self.assertRaisesRegex(TaskOrchestrationError, "ABORTED"):
+            reopened.dispatch(run_id, "T01")
+
+
+class ExecutionRoundtableTests(OrchestratorTestCase):
+    def test_debate_routes_both_requests_and_passes_the_first_reply_to_the_second_agent(self):
+        requests = []
+
+        def execute(request):
+            requests.append(request)
+            note, = request["roundtable_messages"]
+            return execution_result(request, simulated=False, roundtable_replies=[
+                {"message_id": note["message_id"], "text": f"回复 {request['role_id']}"},
+                {"message_id": "unknown", "text": "不属于本任务"},
+            ])
+
+        conversation = ConversationStore(self.db_path)
+        orchestrator = TaskOrchestrator(self.store, executor=execute, reviewer=accepting_reviewer,
+                                        conversation=conversation)
+        tasks = [make_task("T01", role_id="Agent-A"),
+                 make_task("T02", depends_on=("T01",), role_id="Agent-B")]
+        orchestrator.load_plan(make_plan(tasks))
+        run_id = orchestrator.create_run("PLAN-demo-v1.0")["run_id"]
+        receipt = orchestrator.queue_execution_message(run_id, {
+            "action": "debate", "task_id": "T01", "peer_task_id": "T02", "text": "比较两种状态策略。",
+        })
+        self.assertEqual(2, receipt["pending_count"])
+        self.assertEqual("SUCCEEDED", orchestrator.run(run_id)["run"]["status"])
+        self.assertEqual([], requests[0]["roundtable_messages"][0]["peer_replies"])
+        self.assertEqual([{"role": "Agent-A", "text": "回复 Agent-A"}],
+                         requests[1]["roundtable_messages"][0]["peer_replies"])
+        self.assertEqual(0, conversation.pending_count(run_id))
+        self.assertEqual(4, len(orchestrator.execution_messages(run_id)))
+
+
+class SignedRunnerEvidenceTests(OrchestratorTestCase):
+    def test_runner_signs_independent_test_results_and_gate_checks_context_and_artifacts(self):
+        from backend.task_api import TaskApi
+
+        class LocalModelResponse:
+            def enabled(self):
+                return True
+
+            def complete_json(self, **_):
+                return {
+                    "files": {"index.html": "<html><head></head><body><main>verified</main></body></html>"},
+                    "checks": [{"test_id": "TC-1", "target": "index.html", "contains": ["verified"]}],
+                }
+
+        workspace = Path(self._temp.name)
+        deliverables = workspace / "deliverables"
+        suite = workspace / "trusted-suite.json"
+        suite.write_text(json.dumps({"cases": [{
+            "test_id": "TC-1",
+            "command": [sys.executable, "-c",
+                        "from pathlib import Path; assert 'verified' in Path('index.html').read_text()"],
+        }]}), encoding="utf-8")
+        with patch.dict("os.environ", {"B06_EVIDENCE_SUITE": str(suite), "B06_EVIDENCE_KEY": "a1" * 32}):
+            api = TaskApi(self.db_path, execution_mode="runner",
+                          llm_client=LocalModelResponse(), deliverables_root=deliverables)
+            spec = make_plan([make_task(outputs=["index.html"], write_scope=["index.html"])])
+            api.orchestrator.load_plan(spec)
+            run_id = api.orchestrator.create_run(spec["plan_version"])["run_id"]
+            final = api.orchestrator.run(run_id)["run"]
+            self.assertEqual("SUCCEEDED", final["status"], final["tasks"][0].get("review"))
+            codes = {item["code"] for item in final["tasks"][0]["review"]["findings"]}
+            self.assertIn("EVIDENCE_VERIFIED", codes)
+            record = api.store.get_task_state(run_id, "T01")
+            result = record["result"]
+            envelope = result["evidence"]
+            self.assertEqual("PASS", envelope["report"]["cases"][0]["status"])
+            self.assertTrue((deliverables / run_id / envelope["report"]["cases"][0]["log_path"]).is_file())
+
+            from b04.evidence_bridge import make_evidence_verifier
+            verify = make_evidence_verifier(deliverables)
+            run = api.store.get_run(run_id)
+            changed = verify(task=spec["tasks"][0], run=run, result={**result, "attempt_id": 2}, envelope=envelope)
+            self.assertFalse(changed["accepted"])
+            (deliverables / run_id / "index.html").write_text("changed", encoding="utf-8")
+            changed = verify(task=spec["tasks"][0], run=run, result=result, envelope=envelope)
+            self.assertFalse(changed["accepted"])
 
 
 class TransitionTableTests(OrchestratorTestCase):

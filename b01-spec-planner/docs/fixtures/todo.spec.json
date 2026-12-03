@@ -1,0 +1,329 @@
+{
+  "schema_version": "b01.spec.v1",
+  "generation_source": "handwritten",
+  "project_id": "todo",
+  "title": "单人待办事项",
+  "spec_version": "S1-TODO-v1.0",
+  "contract_version": "C1-TODO-v1.0",
+  "requirements": [
+    {
+      "req_id": "TODO-01",
+      "title": "新增待办",
+      "description": "用非空标题新增待办，保存前去除首尾空格，新记录默认为未完成。",
+      "priority": "must",
+      "acceptance": [
+        "输入“买牛奶”后列表新增一条未完成记录。",
+        "输入空标题或纯空格时提示“请输入标题”，新增 0 条。"
+      ]
+    },
+    {
+      "req_id": "TODO-02",
+      "title": "查看清单",
+      "description": "查看全部待办及每条的完成状态，按创建顺序排列。",
+      "priority": "must",
+      "acceptance": [
+        "有待办时按创建顺序展示。",
+        "空清单显示“暂无待办”。"
+      ]
+    },
+    {
+      "req_id": "TODO-03",
+      "title": "编辑标题",
+      "description": "修改已有待办的标题，保留其 ID 和完成状态。",
+      "priority": "must",
+      "acceptance": [
+        "编辑后原记录展示新标题。",
+        "空标题被拒绝且保留原标题。"
+      ]
+    },
+    {
+      "req_id": "TODO-04",
+      "title": "删除待办",
+      "description": "按 ID 删除一条待办，其余记录保持不变。",
+      "priority": "must",
+      "acceptance": [
+        "删除目标后只消失一条记录。",
+        "不存在的 ID 返回 TODO_NOT_FOUND。"
+      ]
+    },
+    {
+      "req_id": "TODO-05",
+      "title": "标记完成",
+      "description": "通过勾选将待办标为已完成。",
+      "priority": "must",
+      "acceptance": [
+        "勾选后显示“已完成”。",
+        "重复标记不创建新记录。"
+      ]
+    },
+    {
+      "req_id": "TODO-06",
+      "title": "恢复未完成",
+      "description": "取消勾选，将已完成待办恢复为未完成。",
+      "priority": "must",
+      "acceptance": [
+        "取消勾选后显示“未完成”。",
+        "标题和 ID 保持。"
+      ]
+    },
+    {
+      "req_id": "TODO-07",
+      "title": "按状态筛选",
+      "description": "支持全部、未完成、已完成三种筛选，切换视图不改变记录。",
+      "priority": "must",
+      "acceptance": [
+        "存在两种状态时各筛选仅返回相应记录。",
+        "切回全部显示完整清单。"
+      ]
+    },
+    {
+      "req_id": "TODO-08",
+      "title": "刷新后保留记录",
+      "description": "保存成功后持久化标题、状态和创建顺序，刷新后读取同一清单。",
+      "priority": "must",
+      "acceptance": [
+        "刷新后标题和完成状态一致。",
+        "刷新后已删除记录仍不存在。"
+      ]
+    }
+  ],
+  "design_entries": [
+    {
+      "design_id": "DS-TODO-01",
+      "module": "todo",
+      "req_refs": [
+        "TODO-01"
+      ],
+      "contract_refs": [
+        "OP-TODO-CREATE"
+      ],
+      "test_refs": [
+        "TC-TODO-01"
+      ],
+      "rule": "用非空标题新增待办，保存前去除首尾空格，新记录默认为未完成。"
+    },
+    {
+      "design_id": "DS-TODO-02",
+      "module": "todo",
+      "req_refs": [
+        "TODO-02"
+      ],
+      "contract_refs": [
+        "OP-TODO-LIST"
+      ],
+      "test_refs": [
+        "TC-TODO-02"
+      ],
+      "rule": "查看全部待办及每条的完成状态，按创建顺序排列。"
+    },
+    {
+      "design_id": "DS-TODO-03",
+      "module": "todo",
+      "req_refs": [
+        "TODO-03"
+      ],
+      "contract_refs": [
+        "OP-TODO-TITLE"
+      ],
+      "test_refs": [
+        "TC-TODO-03"
+      ],
+      "rule": "修改已有待办的标题，保留其 ID 和完成状态。"
+    },
+    {
+      "design_id": "DS-TODO-04",
+      "module": "todo",
+      "req_refs": [
+        "TODO-04"
+      ],
+      "contract_refs": [
+        "OP-TODO-DELETE"
+      ],
+      "test_refs": [
+        "TC-TODO-04"
+      ],
+      "rule": "按 ID 删除一条待办，其余记录保持不变。"
+    },
+    {
+      "design_id": "DS-TODO-05",
+      "module": "todo",
+      "req_refs": [
+        "TODO-05"
+      ],
+      "contract_refs": [
+        "OP-TODO-STATUS"
+      ],
+      "test_refs": [
+        "TC-TODO-05"
+      ],
+      "rule": "通过勾选将待办标为已完成。"
+    },
+    {
+      "design_id": "DS-TODO-06",
+      "module": "todo",
+      "req_refs": [
+        "TODO-06"
+      ],
+      "contract_refs": [
+        "OP-TODO-STATUS"
+      ],
+      "test_refs": [
+        "TC-TODO-06"
+      ],
+      "rule": "取消勾选，将已完成待办恢复为未完成。"
+    },
+    {
+      "design_id": "DS-TODO-07",
+      "module": "todo",
+      "req_refs": [
+        "TODO-07"
+      ],
+      "contract_refs": [
+        "OP-TODO-LIST"
+      ],
+      "test_refs": [
+        "TC-TODO-07"
+      ],
+      "rule": "支持全部、未完成、已完成三种筛选，切换视图不改变记录。"
+    },
+    {
+      "design_id": "DS-TODO-08",
+      "module": "todo",
+      "req_refs": [
+        "TODO-08"
+      ],
+      "contract_refs": [
+        "OP-TODO-LIST",
+        "OP-TODO-CREATE",
+        "OP-TODO-TITLE",
+        "OP-TODO-STATUS",
+        "OP-TODO-DELETE"
+      ],
+      "test_refs": [
+        "TC-TODO-08"
+      ],
+      "rule": "保存成功后持久化标题、状态和创建顺序，刷新后读取同一清单。"
+    }
+  ],
+  "contract": {
+    "contract_version": "C1-TODO-v1.0",
+    "operations": [
+      {
+        "op_id": "OP-TODO-CREATE",
+        "name": "新增",
+        "method": "POST",
+        "path": "/api/todos",
+        "authenticated": false,
+        "req_refs": [
+          "TODO-01",
+          "TODO-08"
+        ],
+        "required": [
+          "title"
+        ],
+        "status": 201,
+        "data": "TodoView",
+        "errors": [
+          "TODO_TITLE_REQUIRED"
+        ]
+      },
+      {
+        "op_id": "OP-TODO-LIST",
+        "name": "查看和筛选",
+        "method": "GET",
+        "path": "/api/todos",
+        "authenticated": false,
+        "req_refs": [
+          "TODO-02",
+          "TODO-07",
+          "TODO-08"
+        ],
+        "required": [],
+        "status": 200,
+        "data": "TodoListView",
+        "errors": [
+          "TODO_INVALID_FILTER"
+        ]
+      },
+      {
+        "op_id": "OP-TODO-TITLE",
+        "name": "编辑标题",
+        "method": "PATCH",
+        "path": "/api/todos/{todo_id}/title",
+        "authenticated": false,
+        "req_refs": [
+          "TODO-03",
+          "TODO-08"
+        ],
+        "required": [
+          "todo_id",
+          "title"
+        ],
+        "status": 200,
+        "data": "TodoView",
+        "errors": [
+          "TODO_TITLE_REQUIRED",
+          "TODO_NOT_FOUND"
+        ]
+      },
+      {
+        "op_id": "OP-TODO-DELETE",
+        "name": "删除",
+        "method": "DELETE",
+        "path": "/api/todos/{todo_id}",
+        "authenticated": false,
+        "req_refs": [
+          "TODO-04",
+          "TODO-08"
+        ],
+        "required": [
+          "todo_id"
+        ],
+        "status": 204,
+        "data": "null",
+        "errors": [
+          "TODO_NOT_FOUND"
+        ]
+      },
+      {
+        "op_id": "OP-TODO-STATUS",
+        "name": "设置完成状态",
+        "method": "PUT",
+        "path": "/api/todos/{todo_id}/completion",
+        "authenticated": false,
+        "req_refs": [
+          "TODO-05",
+          "TODO-06",
+          "TODO-08"
+        ],
+        "required": [
+          "todo_id",
+          "completed"
+        ],
+        "status": 200,
+        "data": "TodoView",
+        "errors": [
+          "TODO_NOT_FOUND",
+          "TODO_INVALID_STATUS"
+        ]
+      }
+    ],
+    "errors": {
+      "TODO_TITLE_REQUIRED": 400,
+      "TODO_INVALID_FILTER": 400,
+      "TODO_NOT_FOUND": 404,
+      "TODO_INVALID_STATUS": 400
+    },
+    "response_envelope": {
+      "data": {
+        "type": "object"
+      },
+      "error": {
+        "type": "object"
+      },
+      "meta": {
+        "type": "object"
+      }
+    }
+  }
+}

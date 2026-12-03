@@ -184,9 +184,9 @@
 1. `git switch -c task/d-5-cases feat/p2-cases`
 2. **L1 四则计算器**：手写最小 spec `fixtures/calculator.spec.json`（3—5 条需求：加/减/乘/除、输入校验），用途是**最快验证链路**，不是产品目标。
 3. **L2 待办事项**：`fixtures/todo.spec.json`（8—12 条需求：增删改查、完成状态、过滤）。
-4. **C3**：用 `fixtures/campus-activity-signup.spec.json`（B-5 的 C2 规格）+ `--execution-mode runner` 跑完整流程，确认 `work/deliverables/<run_id>/index.html` 可打开、核心交互可用；把 run_id、输入 hash、模型、用量、产物 hash 记进 `docs/CASES.md`（新）。
+4. **C3** 使用来自真实讨论的 C2 规格，在 `--execution-mode runner` 启动的工作台完成执行。实际操作交付网页的核心功能，并在 `docs/CASES.md` 记录运行、输入及产物哈希、模型、用量和浏览器证据。
 5. `workflow_runtime/pipeline.py` 加 `--runner` 开关（真实执行时跳过 CI 默认，仅手动触发）；每个案例一个 `pipeline --spec` 命令写进 README 案例表。
-6. 主文档 1.5 案例成熟度表更新：calculator/todo → C1（手写但跑通），signup → **C3**。
+6. 主文档 1.5 案例成熟度表更新：calculator/todo 记为 C1，符合验收口径的真实网页案例记为 C3。
 
 **红线**：手写 fixture 只作输入测试；C3 的判定标准是"讨论产出 + 真实执行产物 + 可运行网页"三者都有（文档 1.5）。
 

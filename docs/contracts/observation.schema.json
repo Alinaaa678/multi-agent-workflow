@@ -54,6 +54,7 @@
         "provider": { "type": "string" },
         "model": { "type": "string" },
         "input_hash": { "$ref": "#/$defs/sha256" },
+        "input_snapshot": { "type": ["string", "null"] },
         "output_hash": { "oneOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] },
         "usage": {
           "oneOf": [

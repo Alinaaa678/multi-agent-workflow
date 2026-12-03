@@ -120,6 +120,7 @@ class TaskStateStore:
             contract_version TEXT NOT NULL,
             input_snapshot TEXT NOT NULL,
             status TEXT NOT NULL,
+            execution_mode TEXT,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         );
@@ -182,6 +183,10 @@ class TaskStateStore:
         """
         with self._connect() as conn:
             conn.executescript(ddl)
+            conn.execute("BEGIN IMMEDIATE")
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(task_runs)")}
+            if "execution_mode" not in columns:
+                conn.execute("ALTER TABLE task_runs ADD COLUMN execution_mode TEXT")
             conn.commit()
 
     # ---------- 计划登记 ----------
@@ -265,6 +270,7 @@ class TaskStateStore:
         input_snapshot: str,
         tasks: list[dict[str, Any]],
         status: str = "READY",
+        execution_mode: str | None = None,
     ) -> dict[str, Any]:
         """原子创建运行与全部任务初始状态；重复 run_id 拒绝。"""
         now = _now()
@@ -275,8 +281,8 @@ class TaskStateStore:
             conn.execute(
                 """INSERT INTO task_runs
                    (run_id, plan_id, plan_version, project_id, spec_version, contract_version,
-                    input_snapshot, status, created_at, updated_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                    input_snapshot, status, execution_mode, created_at, updated_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     run_id,
                     plan_id,
@@ -286,6 +292,7 @@ class TaskStateStore:
                     contract_version,
                     input_snapshot,
                     status,
+                    execution_mode,
                     now,
                     now,
                 ),
@@ -601,12 +608,16 @@ class TaskStateStore:
 
     def restore_run(self, run_id: str) -> dict[str, Any]:
         """断点恢复：返回可重新驱动的状态，不重复执行已完成任务。"""
+        run = self.get_run(run_id)
+        if run is None:
+            raise NotFound(run_id)
         checkpoint = self.load_run_checkpoint(run_id) or self.build_run_checkpoint(run_id)
         states = self.list_task_states(run_id)
         resumable = [
             task["task_id"]
             for task in states
-            if task["state"] in ("READY", "RETRYING", "WAITING_DEPENDENCY", "PENDING")
+            if run["status"] != "ABORTED"
+            and task["state"] in ("READY", "RETRYING", "WAITING_DEPENDENCY", "PENDING")
         ]
         completed = [task["task_id"] for task in states if task["state"] == "SUCCEEDED"]
         in_flight = [
@@ -616,6 +627,7 @@ class TaskStateStore:
         ]
         return {
             "checkpoint": checkpoint,
+            "run_status": run["status"],
             "resumable_tasks": resumable,
             "completed_tasks": completed,
             "in_flight_tasks": in_flight,
