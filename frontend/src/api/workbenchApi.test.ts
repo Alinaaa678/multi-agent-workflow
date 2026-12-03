@@ -8,7 +8,9 @@ import {
   getVisualization,
   listDiscussionRuns,
   listTaskRuns,
+  overrideDesignDecision,
   refineDesignContract,
+  resetDesignDecision,
   reviewDesignSemantics,
   updatePrdDocument,
 } from './workbenchApi';
@@ -136,6 +138,44 @@ describe('workbenchApi 真实接口适配', () => {
     expect(fetchMock).toHaveBeenNthCalledWith(3, 'http://127.0.0.1:7100/api/runs/RUN%2F5/export-prd', expect.objectContaining({
       method: 'POST', body: '{"format":"markdown"}',
     }));
+  });
+
+  it('提交消歧裁决覆盖与恢复，携带 PATCH 请求体', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({
+        design_spec: { design_decisions: [{ decision_id: 'DD-01', source: 'user:override' }] },
+        baseline: { revision: 2 },
+      }))
+      .mockResolvedValueOnce(jsonResponse({
+        design_spec: { design_decisions: [{ decision_id: 'DD-01', source: 'rule:permission_scope.default' }] },
+        baseline: { revision: 3 },
+      }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const updated = await overrideDesignDecision('http://127.0.0.1:7100/', 'RUN/6', 'DD-01', {
+      value: { manage: '仅管理员' },
+      reason: '团队确认权限收窄',
+    });
+    const reset = await resetDesignDecision('http://127.0.0.1:7100/', 'RUN/6', 'DD-01');
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      'http://127.0.0.1:7100/api/runs/RUN%2F6/design-decisions/DD-01',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ value: { manage: '仅管理员' }, reason: '团队确认权限收窄' }),
+      }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      'http://127.0.0.1:7100/api/runs/RUN%2F6/design-decisions/DD-01',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ reset: true, reason: '恢复默认裁决' }),
+      }),
+    );
+    expect(updated.baseline?.revision).toBe(2);
+    expect(reset.baseline?.revision).toBe(3);
   });
 
   it('读取任务运行列表，并在接口报错时抛出后端错误信息', async () => {

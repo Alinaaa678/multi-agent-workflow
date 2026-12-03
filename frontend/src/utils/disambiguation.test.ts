@@ -49,6 +49,28 @@ describe('readDisambiguation', () => {
     expect(result.unresolved).toEqual([]);
   });
 
+  it('reads applied user overrides', () => {
+    const result = readDisambiguation({
+      design_decisions: [{
+        decision_id: 'DD-02',
+        category: 'state_scope',
+        value: { 未完成: ['待办'] },
+        source: 'user:override',
+        confidence: 'confirmed',
+        overridden: true,
+        override_reason: '团队确认只包含待办',
+        decided_by: 'user',
+        original_value: { 未完成: ['待办', '进行中'] },
+      }],
+    });
+
+    expect(result.decisions[0].overridden).toBe(true);
+    expect(result.decisions[0].source).toBe('user:override');
+    expect(result.decisions[0].override_reason).toBe('团队确认只包含待办');
+    expect(result.decisions[0].decided_by).toBe('user');
+    expect(result.decisions[0].original_value).toEqual({ 未完成: ['待办', '进行中'] });
+  });
+
   it('handles a missing design spec', () => {
     expect(readDisambiguation(null)).toEqual({
       decisions: [],

@@ -27,6 +27,7 @@ interface Props {
   source: DataSource;
   selectedRunId: string;
   designSpec: Record<string, unknown> | null;
+  onDesignSpecChange: (spec: Record<string, unknown>) => void;
   onSelectRun: (runId: string) => void;
   onCreateTaskRun: (runId: string) => void;
 }
@@ -155,6 +156,7 @@ export function RequirementsView({
   source,
   selectedRunId,
   designSpec,
+  onDesignSpecChange,
   onSelectRun,
   onCreateTaskRun,
 }: Props) {
@@ -573,7 +575,12 @@ export function RequirementsView({
 
           {activeTab === 'design' && (
             <div className="prd-secondary-view">
-              <DisambiguationPanel designSpec={designSpec} />
+              <DisambiguationPanel
+                apiBase={apiBase}
+                runId={selectedRunId}
+                designSpec={designSpec}
+                onDesignSpecChange={onDesignSpecChange}
+              />
               {specification?.design ? (
                 <>
                   <div className="btn-row design-review-panel">

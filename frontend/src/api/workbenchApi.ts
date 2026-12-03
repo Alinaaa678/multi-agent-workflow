@@ -456,6 +456,40 @@ export function getDesignSpec(
   return fetchJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/design-spec`, signal);
 }
 
+export interface DesignDecisionOverridePayload {
+  value?: unknown;
+  reason?: string;
+  resolution?: string;
+  reset?: boolean;
+}
+
+export interface DesignDecisionUpdate {
+  design_spec: Record<string, unknown>;
+  baseline: Record<string, unknown> | null;
+}
+
+/** 人工覆盖确定性消歧裁决；reset=true 时恢复默认裁决。 */
+export function overrideDesignDecision(
+  baseUrl: string,
+  runId: string,
+  decisionId: string,
+  payload: DesignDecisionOverridePayload,
+): Promise<DesignDecisionUpdate> {
+  return sendJson(
+    `${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/design-decisions/${encodeURIComponent(decisionId)}`,
+    'PATCH',
+    payload,
+  );
+}
+
+export function resetDesignDecision(
+  baseUrl: string,
+  runId: string,
+  decisionId: string,
+): Promise<DesignDecisionUpdate> {
+  return overrideDesignDecision(baseUrl, runId, decisionId, { reset: true, reason: '恢复默认裁决' });
+}
+
 export function getSpecificationReview(baseUrl: string, runId: string, signal?: AbortSignal): Promise<SpecificationReview> {
   return fetchJson(`${baseOf(baseUrl)}/api/runs/${encodeURIComponent(runId)}/specification-review`, signal);
 }

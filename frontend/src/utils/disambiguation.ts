@@ -8,6 +8,10 @@ export interface DesignDecision {
   source: string;
   confidence: string;
   overridable: boolean;
+  override_reason: string;
+  decided_by: string;
+  overridden: boolean;
+  original_value: unknown;
 }
 
 export interface UnresolvedDisambiguation {
@@ -51,6 +55,10 @@ function decisionOf(value: unknown): DesignDecision | null {
     source: textOf(item.source),
     confidence: textOf(item.confidence),
     overridable: Boolean(item.overridable),
+    override_reason: textOf(item.override_reason),
+    decided_by: textOf(item.decided_by),
+    overridden: Boolean(item.overridden),
+    original_value: item.original_value,
   };
 }
 
