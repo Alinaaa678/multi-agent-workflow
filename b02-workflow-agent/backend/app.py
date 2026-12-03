@@ -456,7 +456,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         try:
             run_root.relative_to(deliverables)
             file_path = (run_root / relative).resolve()
-            file_path.relative_to(run_root)
+            inside_run = file_path.relative_to(run_root)
+            if inside_run.parts and inside_run.parts[0].casefold() == ".b06-evidence":
+                raise ValueError("private evidence")
         except ValueError:
             self._json({"error": "Resource not found"}, 404)
             return

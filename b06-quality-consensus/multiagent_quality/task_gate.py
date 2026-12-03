@@ -380,8 +380,14 @@ def _check_evidence(
     """
     if evidence_verifier is None:
         return
+    if result.get("evidence_error"):
+        findings.append(finding("EVIDENCE_UNTRUSTED", "受控测试签名报告生成失败。", ref=str(task.get("task_id") or "")))
+        return
     envelope = result.get("evidence")
     if envelope is None:
+        if result.get("simulated") is False and result.get("status") == "SUCCEEDED" and task.get("required_test_ids"):
+            findings.append(finding("EVIDENCE_UNSIGNED", "本次运行暂无已签名的受控测试报告。",
+                                    severity="minor", ref=str(task.get("task_id") or "")))
         return
     try:
         outcome = evidence_verifier(task=task, run=run, result=result, envelope=envelope)

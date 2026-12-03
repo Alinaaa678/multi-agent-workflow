@@ -19,6 +19,8 @@ from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from .evidence_bridge import SIGNED_LOG_DIR, build_evidence, evidence_context
+
 _RUN_ID = re.compile(r"^[A-Z0-9-]+$")
 _GENERIC_ERROR = "MODEL_OUTPUT_INVALID"
 
@@ -136,6 +138,19 @@ class ModelFileRunner:
                 request, started_at, started, status="SUCCEEDED", artifacts=artifacts,
                 candidate_commit=candidate_commit, test_results=test_results,
             )
+            suite_path = os.environ.get("B06_EVIDENCE_SUITE", "").strip()
+            if suite_path and request.get("required_test_ids"):
+                try:
+                    envelope = build_evidence(
+                        artifact_root=run_root, deliverables_root=self.deliverables_root, suite_path=suite_path,
+                        context=evidence_context(request, request["task_id"], request["attempt_id"], candidate_commit),
+                        required_test_ids=request["required_test_ids"],
+                        required_artifacts=[item["path"] for item in artifacts],
+                    )
+                    if envelope is not None:
+                        output["evidence"] = envelope
+                except (OSError, ValueError, TypeError, ImportError, RuntimeError) as error:
+                    output["evidence_error"] = type(error).__name__
             if request.get("roundtable_messages") and isinstance(result.get("roundtable_replies"), list):
                 output["roundtable_replies"] = result["roundtable_replies"][:8]
             return output
@@ -200,7 +215,10 @@ class ModelFileRunner:
         existing: list[dict[str, str]] = []
         if run_root.is_dir():
             for path in sorted(item for item in run_root.rglob("*") if item.is_file()):
-                relative = path.relative_to(run_root).as_posix()
+                relative_path = path.relative_to(run_root)
+                if relative_path.parts[0].casefold() == SIGNED_LOG_DIR:
+                    continue
+                relative = relative_path.as_posix()
                 try:
                     content = path.read_text(encoding="utf-8")
                 except UnicodeDecodeError:
@@ -227,6 +245,8 @@ class ModelFileRunner:
                 path = _safe_relative(raw_path)
             except ValueError as error:
                 raise ValueError(f"PATH_OUT_OF_SCOPE: {error}") from error
+            if path.split("/", 1)[0].casefold() == SIGNED_LOG_DIR:
+                raise ValueError(f"PATH_OUT_OF_SCOPE: {path} 属于内部签名证据目录")
             if not assert_in_scope(path, list(request.get("write_scope") or [])):
                 raise ValueError(f"PATH_OUT_OF_SCOPE: {path} 不在 write_scope 内")
             if not isinstance(content, str) or not content.strip():

@@ -10,12 +10,14 @@ assertions.
 
 from __future__ import annotations
 
+import json
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = PROJECT_ROOT.parent
@@ -556,6 +558,54 @@ class ExecutionRoundtableTests(OrchestratorTestCase):
                          requests[1]["roundtable_messages"][0]["peer_replies"])
         self.assertEqual(0, conversation.pending_count(run_id))
         self.assertEqual(4, len(orchestrator.execution_messages(run_id)))
+
+
+class SignedRunnerEvidenceTests(OrchestratorTestCase):
+    def test_runner_signs_independent_test_results_and_gate_checks_context_and_artifacts(self):
+        from backend.task_api import TaskApi
+
+        class LocalModelResponse:
+            def enabled(self):
+                return True
+
+            def complete_json(self, **_):
+                return {
+                    "files": {"index.html": "<html><head></head><body><main>verified</main></body></html>"},
+                    "checks": [{"test_id": "TC-1", "target": "index.html", "contains": ["verified"]}],
+                }
+
+        workspace = Path(self._temp.name)
+        deliverables = workspace / "deliverables"
+        suite = workspace / "trusted-suite.json"
+        suite.write_text(json.dumps({"cases": [{
+            "test_id": "TC-1",
+            "command": [sys.executable, "-c",
+                        "from pathlib import Path; assert 'verified' in Path('index.html').read_text()"],
+        }]}), encoding="utf-8")
+        with patch.dict("os.environ", {"B06_EVIDENCE_SUITE": str(suite), "B06_EVIDENCE_KEY": "a1" * 32}):
+            api = TaskApi(self.db_path, execution_mode="runner",
+                          llm_client=LocalModelResponse(), deliverables_root=deliverables)
+            spec = make_plan([make_task(outputs=["index.html"], write_scope=["index.html"])])
+            api.orchestrator.load_plan(spec)
+            run_id = api.orchestrator.create_run(spec["plan_version"])["run_id"]
+            final = api.orchestrator.run(run_id)["run"]
+            self.assertEqual("SUCCEEDED", final["status"], final["tasks"][0].get("review"))
+            codes = {item["code"] for item in final["tasks"][0]["review"]["findings"]}
+            self.assertIn("EVIDENCE_VERIFIED", codes)
+            record = api.store.get_task_state(run_id, "T01")
+            result = record["result"]
+            envelope = result["evidence"]
+            self.assertEqual("PASS", envelope["report"]["cases"][0]["status"])
+            self.assertTrue((deliverables / run_id / envelope["report"]["cases"][0]["log_path"]).is_file())
+
+            from b04.evidence_bridge import make_evidence_verifier
+            verify = make_evidence_verifier(deliverables)
+            run = api.store.get_run(run_id)
+            changed = verify(task=spec["tasks"][0], run=run, result={**result, "attempt_id": 2}, envelope=envelope)
+            self.assertFalse(changed["accepted"])
+            (deliverables / run_id / "index.html").write_text("changed", encoding="utf-8")
+            changed = verify(task=spec["tasks"][0], run=run, result=result, envelope=envelope)
+            self.assertFalse(changed["accepted"])
 
 
 class TransitionTableTests(OrchestratorTestCase):
