@@ -246,6 +246,10 @@ export function RequirementsView({
   const r1 = board?.r1 ?? null;
   const contract = (designSpec?.contract ?? {}) as Record<string, unknown>;
   const designReview = (designSpec?.design_review ?? null) as DesignReview | null;
+  const designDecisions = Array.isArray(designSpec?.design_decisions) ? designSpec.design_decisions.length : 0;
+  const unresolvedDisambiguation = (
+    (designSpec?.disambiguation as { unresolved?: unknown[] } | undefined)?.unresolved ?? []
+  ).length;
   const contractCount = (key: string) => {
     const value = contract[key];
     if (Array.isArray(value)) return `${value.length} 项`;
@@ -621,8 +625,9 @@ export function RequirementsView({
                 <div className="prd-section-heading"><div><h3>技术说明</h3><p>这是给开发人员看的接口与数据约束，不影响阅读上方需求文档。</p></div><span className={`badge ${designReview?.structural_status === 'PASSED' ? 'ready' : 'local'}`}>{designReview?.structural_status === 'PASSED' ? '结构通过' : '待检查'}</span></div>
                 {designSpec ? (
                   <>
-                    <div className="spec-outline" aria-label="设计规格六块摘要">
+                    <div className="spec-outline" aria-label="设计规格摘要">
                       {[['operations', '接口操作'], ['errors', '错误码'], ['field_bounds', '字段边界'], ['response_envelope', '响应结构'], ['data_model', '数据模型'], ['nonfunctional', '非功能约束']].map(([key, label]) => <div className="spec-outline-item" key={key}><span className="count">{contractCount(key).replace(' 项', '')}</span><b>{label}</b><small>{contractCount(key)}</small></div>)}
+                      <div className="spec-outline-item" key="design_decisions"><span className="count">{designDecisions}</span><b>消歧裁决</b><small>{unresolvedDisambiguation ? `${unresolvedDisambiguation} 项待人确认` : '确定性裁决已生成'}</small></div>
                     </div>
                     {designReview && <div className="design-review-panel"><div className="card-head"><div><h3>结构检查与语义评审</h3><p>{designReview.summary}</p></div></div><p className={`source-note ${designReview.semantic_status === 'PASSED' ? 'real' : 'sim'}`}>{designReview.semantic_status === 'PASSED' ? '四角色语义评审通过' : '语义评审尚未通过；结构正确不代表业务设计已经合理。'}</p><div className="btn-row"><button type="button" className="btn" onClick={() => void handleRefineDesign()} disabled={Boolean(reviewing) || !r1}>{reviewing === 'refine' ? '正在细化与复审…' : '细化契约并复审'}</button><button type="button" className="btn" onClick={() => void handleSemanticReview()} disabled={Boolean(reviewing) || !r1}>{reviewing === 'review' ? '正在评审…' : '重新执行语义评审'}</button></div><p className="hint">这两个操作会调用已配置的真实模型，可能产生模型费用；未启用模型时会明确保持待审。</p><ul className="plain-list">{designReview.checks?.map((item) => <li key={item.check_id}><strong>{item.status === 'PASS' ? '通过' : '未通过'} · {item.check_id}</strong><br />{item.detail}</li>)}</ul>{!!designReview.assumptions?.length && <details><summary>查看 {designReview.assumptions.length} 项默认边界假设</summary><ul className="plain-list">{designReview.assumptions.map((item) => <li key={item.field}><strong>{item.field}</strong>：{item.detail}</li>)}</ul></details>}{designReview.semantic_review && <details open={designReview.semantic_status === 'PASSED'}><summary>语义评审证据 · {designReview.semantic_review.review_source || '来源未记录'}</summary><p>{designReview.semantic_review.summary || '未提供评审摘要'}</p><ul className="plain-list">{designReview.semantic_review.signoffs?.map((item) => <li key={item.role}><strong>{item.role} · {item.stance}</strong>：{item.reason || '未给出理由'}</li>)}{designReview.semantic_review.risks?.map((item, index) => <li key={index}>风险：{item}</li>)}</ul>{designReview.semantic_review.reviewed_sha256 && <p className="muted">被评审内容哈希：{designReview.semantic_review.reviewed_sha256}</p>}</details>}</div>}
                     <details className="raw-spec"><summary>查看原始技术数据（{Object.keys(designSpec).length} 个顶层字段）</summary><pre className="spec-pre">{JSON.stringify(designSpec, null, 2)}</pre></details>

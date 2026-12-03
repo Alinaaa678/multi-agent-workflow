@@ -1,0 +1,2177 @@
+{
+  "schema": "stage1.evidence.v1",
+  "case_id": "team-todo-fullsynth",
+  "case_kind": "synthetic-disambiguated",
+  "description": "真实任务 R1 经确定性消歧与合成契约后，四角色真实语义评审通过",
+  "provenance": {
+    "source_run_file": "b02-workflow-agent/data/RUN-FULLSYNTH-B8A8729B.json（本地运行库，未入库）",
+    "source_discussion_run": "RUN-5AC5BBFBB1",
+    "requirements_note": "需求编号与来源为真实讨论 RUN-5AC5BBFBB1；需求文本按确定性消歧裁决改写，改写口径见产物中的 design_decisions。",
+    "design_note": "契约按已裁决口径确定性合成，generation_source=deterministic-synth，不冒充模型生成。",
+    "semantic_review_note": "四角色语义评审为真实模型输出；reviewed_sha256 绑定当前规格内容，内容变化即失效。"
+  },
+  "run": {
+    "run_id": "RUN-FULLSYNTH-B8A8729B",
+    "idea": "团队待办清单小程序",
+    "constraints": "仅团队内部使用，不接支付，移动端",
+    "stage": "COMPLETED",
+    "status": "COMPLETED",
+    "r1": {
+      "version": "R1",
+      "r1_id": "R1-ec1a277d521e",
+      "revision": 1,
+      "sha256": "ec1a277d521e2004b955c8453da518eb2989e408132b3d8af07b3fb2077ee19b",
+      "status": "CONFIRMED",
+      "generation_source": "llm",
+      "generation_note": "需求文本按确定性消歧裁决改写；原始讨论见 RUN-5AC5BBFBB1",
+      "confirmation_note": "confirmed_by 来自 RUN-5AC5BBFBB1 的原始 R1；改写后的文本未重新经四角色确认",
+      "derived_from_run": "RUN-5AC5BBFBB1",
+      "confirmed_by": [
+        "产品经理",
+        "用户研究员",
+        "技术架构师",
+        "质疑者"
+      ],
+      "requirements": [
+        {
+          "req_id": "R1",
+          "description": "成员可创建任务，包含标题、负责人、截止时间，默认归属当前团队；创建后出现在团队任务列表。",
+          "priority": "P0",
+          "acceptance": [
+            "成员提交任务后，任务出现在团队任务列表中，负责人、截止时间与提交内容一致。"
+          ],
+          "constraints": [
+            "仅团队内部成员可创建；不接支付；移动端表单不超过一屏。"
+          ],
+          "status": "CONFIRMED"
+        },
+        {
+          "req_id": "R2",
+          "description": "任务支持待办、进行中、阻塞、完成四种状态；owner、assignee 或管理员可在四态间切换（含从完成回退）。",
+          "priority": "P0",
+          "acceptance": [
+            "owner 或管理员在列表或详情切换状态后，两处同步显示新状态，并记录变更人与时间。"
+          ],
+          "constraints": [
+            "状态枚举固定为四种；移动端操作不超过两次点击。"
+          ],
+          "status": "CONFIRMED"
+        },
+        {
+          "req_id": "R3",
+          "description": "我的任务视图按负责人展示本人待办、进行中、阻塞任务（未完成含待办、进行中、阻塞），按截止时间升序。",
+          "priority": "P0",
+          "acceptance": [
+            "成员进入我的任务页，仅看到自己负责且未完成（待办/进行中/阻塞）的任务，按截止时间升序排列。"
+          ],
+          "constraints": [
+            "仅展示当前登录成员数据；移动端首屏可加载完成。"
+          ],
+          "status": "CONFIRMED"
+        },
+        {
+          "req_id": "R4",
+          "description": "支持按负责人和状态筛选团队任务列表。",
+          "priority": "P1",
+          "acceptance": [
+            "选择某负责人与阻塞状态后，列表仅显示该负责人处于阻塞状态的任务。"
+          ],
+          "constraints": [
+            "筛选条件可组合；移动端筛选入口不超过两级。"
+          ],
+          "status": "CONFIRMED"
+        },
+        {
+          "req_id": "R5",
+          "description": "任务到达截止前 24 小时或状态变为阻塞时，系统向负责人发送一次站内提醒（可通过 notify_id 观察），同一任务同一条件只提醒一次。",
+          "priority": "P1",
+          "acceptance": [
+            "任务到达截止前 24 小时或状态变为阻塞后，负责人收到一次可观察的站内提醒（notify_id），同一条件不重复提醒。"
+          ],
+          "constraints": [
+            "提醒渠道限于小程序订阅消息或团队群通知；不接支付；需成员授权。"
+          ],
+          "status": "CONFIRMED"
+        },
+        {
+          "req_id": "R6",
+          "description": "团队动态流按时间倒序展示任务创建、指派与状态变更记录。",
+          "priority": "P2",
+          "acceptance": [
+            "任务创建、指派或状态变更后，动态流顶部出现对应记录。"
+          ],
+          "constraints": [
+            "仅团队内部可见；移动端分页加载。"
+          ],
+          "status": "CONFIRMED"
+        },
+        {
+          "req_id": "R7",
+          "description": "角色为管理员与成员；管理员不受限，可改派/删除团队任意任务并调整成员角色；成员可切换 owner 或 assignee 等于自己的任务状态，但改派与删除仅限 owner 或管理员（assignee 不可改派/删除）。",
+          "priority": "P1",
+          "acceptance": [
+            "成员无法改派/删除他人任务（返回 403），但可切换自己相关任务的状态；管理员可改派或删除任意任务并调整成员角色。"
+          ],
+          "constraints": [
+            "单团队单租户；不接支付；权限校验在服务端执行。"
+          ],
+          "status": "CONFIRMED"
+        }
+      ]
+    }
+  },
+  "design_spec": {
+    "schema_version": "b01.spec.v1",
+    "generation_source": "llm",
+    "spec_version": "S1-RUN-FULLSYNTH-B8A8729B-v1.0",
+    "contract_version": "C1-RUN-FULLSYNTH-B8A8729B-v1.0",
+    "project_id": "project-da02ff85",
+    "title": "团队待办清单小程序",
+    "requirements": [
+      {
+        "req_id": "R1",
+        "title": "成员可创建任务，包含标题、负责人、截止时间，默认归属当前团队；创建后出现在团队任务列表。",
+        "description": "成员可创建任务，包含标题、负责人、截止时间，默认归属当前团队；创建后出现在团队任务列表。",
+        "priority": "must",
+        "acceptance": [
+          "成员提交任务后，任务出现在团队任务列表中，负责人、截止时间与提交内容一致。"
+        ],
+        "constraints": [
+          "来源于阶段一已确认 R1",
+          "仅团队内部使用，不接支付，移动端"
+        ]
+      },
+      {
+        "req_id": "R2",
+        "title": "任务支持待办、进行中、阻塞、完成四种状态；owner、assignee 或管理员可在四态间切换（含从完成回退）。",
+        "description": "任务支持待办、进行中、阻塞、完成四种状态；owner、assignee 或管理员可在四态间切换（含从完成回退）。",
+        "priority": "must",
+        "acceptance": [
+          "owner 或管理员在列表或详情切换状态后，两处同步显示新状态，并记录变更人与时间。"
+        ],
+        "constraints": [
+          "来源于阶段一已确认 R1",
+          "仅团队内部使用，不接支付，移动端"
+        ]
+      },
+      {
+        "req_id": "R3",
+        "title": "我的任务视图按负责人展示本人待办、进行中、阻塞任务（未完成含待办、进行中、阻塞），按截止时间升序。",
+        "description": "我的任务视图按负责人展示本人待办、进行中、阻塞任务（未完成含待办、进行中、阻塞），按截止时间升序。",
+        "priority": "must",
+        "acceptance": [
+          "成员进入我的任务页，仅看到自己负责且未完成（待办/进行中/阻塞）的任务，按截止时间升序排列。"
+        ],
+        "constraints": [
+          "来源于阶段一已确认 R1",
+          "仅团队内部使用，不接支付，移动端"
+        ]
+      },
+      {
+        "req_id": "R4",
+        "title": "支持按负责人和状态筛选团队任务列表。",
+        "description": "支持按负责人和状态筛选团队任务列表。",
+        "priority": "should",
+        "acceptance": [
+          "选择某负责人与阻塞状态后，列表仅显示该负责人处于阻塞状态的任务。"
+        ],
+        "constraints": [
+          "来源于阶段一已确认 R1",
+          "仅团队内部使用，不接支付，移动端"
+        ]
+      },
+      {
+        "req_id": "R5",
+        "title": "任务到达截止前 24 小时或状态变为阻塞时，系统向负责人发送一次站内提醒（可通过 notify_id 观察），同一任务同一条件只提醒一次。",
+        "description": "任务到达截止前 24 小时或状态变为阻塞时，系统向负责人发送一次站内提醒（可通过 notify_id 观察），同一任务同一条件只提醒一次。",
+        "priority": "should",
+        "acceptance": [
+          "任务到达截止前 24 小时或状态变为阻塞后，负责人收到一次可观察的站内提醒（notify_id），同一条件不重复提醒。"
+        ],
+        "constraints": [
+          "来源于阶段一已确认 R1",
+          "仅团队内部使用，不接支付，移动端"
+        ]
+      },
+      {
+        "req_id": "R6",
+        "title": "团队动态流按时间倒序展示任务创建、指派与状态变更记录。",
+        "description": "团队动态流按时间倒序展示任务创建、指派与状态变更记录。",
+        "priority": "may",
+        "acceptance": [
+          "任务创建、指派或状态变更后，动态流顶部出现对应记录。"
+        ],
+        "constraints": [
+          "来源于阶段一已确认 R1",
+          "仅团队内部使用，不接支付，移动端"
+        ]
+      },
+      {
+        "req_id": "R7",
+        "title": "角色为管理员与成员；管理员不受限，可改派/删除团队任意任务并调整成员角色；成员可切换 owner 或 assignee 等于自己的任务状态，但改派与删除仅限 owner 或管理员（assignee 不可改派/删除）。",
+        "description": "角色为管理员与成员；管理员不受限，可改派/删除团队任意任务并调整成员角色；成员可切换 owner 或 assignee 等于自己的任务状态，但改派与删除仅限 owner 或管理员（assignee 不可改派/删除）。",
+        "priority": "should",
+        "acceptance": [
+          "成员无法改派/删除他人任务（返回 403），但可切换自己相关任务的状态；管理员可改派或删除任意任务并调整成员角色。"
+        ],
+        "constraints": [
+          "来源于阶段一已确认 R1",
+          "仅团队内部使用，不接支付，移动端"
+        ]
+      }
+    ],
+    "design_entries": [
+      {
+        "design_id": "DS-R1",
+        "module": "mvp/project-dd672040",
+        "req_refs": [
+          "R1"
+        ],
+        "contract_refs": [
+          "OP-R1-CREATE",
+          "OP-R1-LIST",
+          "OP-R6-ASSIGN"
+        ],
+        "test_refs": [
+          "TC-R1-ACCEPTANCE"
+        ],
+        "rule": "实现并验证 成员可创建任务，包含标题、负责人、截止时间，默认归属当前团队；创建后出现在团队任务列表。；接口行为引用 OP-R1-CREATE, OP-R1-LIST, OP-R6-ASSIGN，边界与错误响应以 contract 为准。"
+      },
+      {
+        "design_id": "DS-R2",
+        "module": "mvp/owner-assignee-02fc5a70",
+        "req_refs": [
+          "R2"
+        ],
+        "contract_refs": [
+          "OP-R2-TRANSITION"
+        ],
+        "test_refs": [
+          "TC-R2-ACCEPTANCE"
+        ],
+        "rule": "实现并验证 任务支持待办、进行中、阻塞、完成四种状态；owner、assignee 或管理员可在四态间切换（含从完成回退）。；接口行为引用 OP-R2-TRANSITION，边界与错误响应以 contract 为准。"
+      },
+      {
+        "design_id": "DS-R3",
+        "module": "mvp/project-528da6a8",
+        "req_refs": [
+          "R3"
+        ],
+        "contract_refs": [
+          "OP-R3-MY"
+        ],
+        "test_refs": [
+          "TC-R3-ACCEPTANCE"
+        ],
+        "rule": "实现并验证 我的任务视图按负责人展示本人待办、进行中、阻塞任务（未完成含待办、进行中、阻塞），按截止时间升序。；接口行为引用 OP-R3-MY，边界与错误响应以 contract 为准。"
+      },
+      {
+        "design_id": "DS-R4",
+        "module": "mvp/project-507c4c68",
+        "req_refs": [
+          "R4"
+        ],
+        "contract_refs": [
+          "OP-R4-FILTER"
+        ],
+        "test_refs": [
+          "TC-R4-ACCEPTANCE"
+        ],
+        "rule": "实现并验证 支持按负责人和状态筛选团队任务列表。；接口行为引用 OP-R4-FILTER，边界与错误响应以 contract 为准。"
+      },
+      {
+        "design_id": "DS-R5",
+        "module": "mvp/24-notify-id-aa990592",
+        "req_refs": [
+          "R5"
+        ],
+        "contract_refs": [
+          "OP-R5-REMIND",
+          "OP-R5-NOTIFY-LIST"
+        ],
+        "test_refs": [
+          "TC-R5-ACCEPTANCE"
+        ],
+        "rule": "实现并验证 任务到达截止前 24 小时或状态变为阻塞时，系统向负责人发送一次站内提醒（可通过 notify_id 观察），同一任务同一条件只提醒一次。；接口行为引用 OP-R5-REMIND, OP-R5-NOTIFY-LIST，边界与错误响应以 contract 为准。"
+      },
+      {
+        "design_id": "DS-R6",
+        "module": "mvp/project-f0a34d4b",
+        "req_refs": [
+          "R6"
+        ],
+        "contract_refs": [
+          "OP-R6-FEED",
+          "OP-R6-ASSIGN"
+        ],
+        "test_refs": [
+          "TC-R6-ACCEPTANCE"
+        ],
+        "rule": "实现并验证 团队动态流按时间倒序展示任务创建、指派与状态变更记录。；接口行为引用 OP-R6-FEED, OP-R6-ASSIGN，边界与错误响应以 contract 为准。"
+      },
+      {
+        "design_id": "DS-R7",
+        "module": "mvp/owner-assignee-owner-assignee-07e6275c",
+        "req_refs": [
+          "R7"
+        ],
+        "contract_refs": [
+          "OP-R7-TASK-DELETE",
+          "OP-R7-MEMBER-UPDATE"
+        ],
+        "test_refs": [
+          "TC-R7-ACCEPTANCE"
+        ],
+        "rule": "实现并验证 角色为管理员与成员；管理员不受限，可改派/删除团队任意任务并调整成员角色；成员可切换 owner 或 assignee 等于自己的任务状态，但改派与删除仅限 owner 或管理员（assignee 不可改派/删除）。；接口行为引用 OP-R7-TASK-DELETE, OP-R7-MEMBER-UPDATE，边界与错误响应以 contract 为准。"
+      }
+    ],
+    "contract": {
+      "operations": [
+        {
+          "op_id": "OP-R1-CREATE",
+          "name": "创建任务",
+          "method": "POST",
+          "path": "/api/tasks",
+          "authenticated": true,
+          "req_refs": [
+            "R1"
+          ],
+          "request_fields": [
+            {
+              "name": "title",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 200
+              },
+              "source": "requirement",
+              "bound_ref": "OP-R1-CREATE.request.title"
+            },
+            {
+              "name": "assignee_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": "OP-R1-CREATE.request.assignee_id"
+            },
+            {
+              "name": "due_at",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "format": "iso8601-datetime"
+              },
+              "source": "requirement",
+              "bound_ref": "OP-R1-CREATE.request.due_at"
+            }
+          ],
+          "response_fields": [
+            {
+              "name": "task_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "team_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "owner_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "assignee_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "title",
+              "type": "string",
+              "required": true,
+              "bounds": {},
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "due_at",
+              "type": "string",
+              "required": true,
+              "bounds": {},
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "status",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "enum": [
+                  "待办",
+                  "进行中",
+                  "阻塞",
+                  "完成"
+                ]
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            }
+          ],
+          "required": [
+            "title",
+            "assignee_id",
+            "due_at"
+          ],
+          "status": 201,
+          "data": "object",
+          "semantics": "team_id 由当前用户所属团队推导，无团队返回 400 TEAM_REQUIRED。owner_id 记录当前用户（创建者），assignee_id 是负责人，二者可不同；assignee_id 必须是当前团队成员，不存在或不属于团队统一返回 404 TASK_ASSIGNEE_NOT_FOUND（防泄露）。标题为空 400 TASK_TITLE_REQUIRED；截止时间为空 400 TASK_DUE_REQUIRED；due_at 非合法 iso8601 返回 400 DUE_INVALID。status 初始待办，changed_by/changed_at 初始 null；成功 201，任务随即出现在团队列表（OP-R1-LIST）并写入 task_created 动态（OP-R6-FEED）。",
+          "errors": [
+            "TASK_TITLE_REQUIRED",
+            "TASK_DUE_REQUIRED",
+            "DUE_INVALID",
+            "TEAM_REQUIRED",
+            "TASK_ASSIGNEE_NOT_FOUND",
+            "AUTH_REQUIRED"
+          ]
+        },
+        {
+          "op_id": "OP-R1-LIST",
+          "name": "团队任务列表",
+          "method": "GET",
+          "path": "/api/tasks",
+          "authenticated": true,
+          "req_refs": [
+            "R1"
+          ],
+          "request_fields": [
+            {
+              "name": "limit",
+              "type": "integer",
+              "required": false,
+              "bounds": {
+                "minimum": 1,
+                "maximum": 200
+              },
+              "source": "design",
+              "bound_ref": "OP-R1-LIST.request.limit"
+            },
+            {
+              "name": "offset",
+              "type": "integer",
+              "required": false,
+              "bounds": {
+                "minimum": 0
+              },
+              "source": "design",
+              "bound_ref": "OP-R1-LIST.request.offset"
+            }
+          ],
+          "response_fields": [
+            {
+              "name": "task_id",
+              "type": "string",
+              "required": true,
+              "bounds": {},
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "assignee_id",
+              "type": "string",
+              "required": true,
+              "bounds": {},
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "title",
+              "type": "string",
+              "required": true,
+              "bounds": {},
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "due_at",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "format": "iso8601-datetime"
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "status",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "enum": [
+                  "待办",
+                  "进行中",
+                  "阻塞",
+                  "完成"
+                ]
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            }
+          ],
+          "required": [],
+          "status": 200,
+          "data": "list",
+          "semantics": "team_id 由当前用户所属团队推导，无团队 400 TEAM_REQUIRED。返回当前团队全部未删除任务，按 due_at 升序、相同再按 task_id 升序；无匹配返回 []；limit 默认 50 上限 200，offset 默认 0；非法/越界 400 PAGINATION_INVALID；响应不含敏感个人信息（手机号/学号等）。",
+          "errors": [
+            "AUTH_REQUIRED",
+            "PAGINATION_INVALID",
+            "TEAM_REQUIRED"
+          ]
+        },
+        {
+          "op_id": "OP-R2-TRANSITION",
+          "name": "切换任务状态",
+          "method": "PATCH",
+          "path": "/api/tasks/{task_id}/status",
+          "authenticated": true,
+          "req_refs": [
+            "R2"
+          ],
+          "request_fields": [
+            {
+              "name": "task_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": "OP-R2-TRANSITION.request.task_id"
+            },
+            {
+              "name": "status",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "enum": [
+                  "待办",
+                  "进行中",
+                  "阻塞",
+                  "完成"
+                ]
+              },
+              "source": "requirement",
+              "bound_ref": "OP-R2-TRANSITION.request.status"
+            }
+          ],
+          "response_fields": [
+            {
+              "name": "task_id",
+              "type": "string",
+              "required": true,
+              "bounds": {},
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "status",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "enum": [
+                  "待办",
+                  "进行中",
+                  "阻塞",
+                  "完成"
+                ]
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "changed_by",
+              "type": "string",
+              "required": true,
+              "bounds": {},
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "changed_at",
+              "type": "string",
+              "required": true,
+              "bounds": {},
+              "source": "requirement",
+              "bound_ref": ""
+            }
+          ],
+          "required": [
+            "task_id",
+            "status"
+          ],
+          "status": 200,
+          "data": "object",
+          "semantics": "task_id 路径参数，缺失/非法格式 404 TASK_NOT_FOUND。owner、assignee 或管理员可在四态间任意切换（含完成回退）；既非 owner、assignee 也非管理员的成员切换返回 403 PERMISSION_DENIED。任务不存在、已删除与跨团队不区分、统一 404 TASK_NOT_FOUND（防泄露）；status 不在枚举内 400 STATUS_INVALID。并发切换以最后写入为准；切换到当前状态视为幂等成功并刷新 changed_by/changed_at。changed_by 为当前用户、changed_at 服务端时间；切换后列表/详情即时反映，并写入 status_changed 动态。",
+          "errors": [
+            "TASK_NOT_FOUND",
+            "STATUS_INVALID",
+            "PERMISSION_DENIED",
+            "AUTH_REQUIRED"
+          ]
+        },
+        {
+          "op_id": "OP-R3-MY",
+          "name": "我的任务",
+          "method": "GET",
+          "path": "/api/tasks/mine",
+          "authenticated": true,
+          "req_refs": [
+            "R3"
+          ],
+          "request_fields": [
+            {
+              "name": "limit",
+              "type": "integer",
+              "required": false,
+              "bounds": {
+                "minimum": 1,
+                "maximum": 200
+              },
+              "source": "design",
+              "bound_ref": "OP-R3-MY.request.limit"
+            },
+            {
+              "name": "offset",
+              "type": "integer",
+              "required": false,
+              "bounds": {
+                "minimum": 0
+              },
+              "source": "design",
+              "bound_ref": "OP-R3-MY.request.offset"
+            }
+          ],
+          "response_fields": [
+            {
+              "name": "task_id",
+              "type": "string",
+              "required": true,
+              "bounds": {},
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "title",
+              "type": "string",
+              "required": true,
+              "bounds": {},
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "due_at",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "format": "iso8601-datetime"
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "status",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "enum": [
+                  "待办",
+                  "进行中",
+                  "阻塞",
+                  "完成"
+                ]
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            }
+          ],
+          "required": [],
+          "status": 200,
+          "data": "list",
+          "semantics": "未完成 = 待办、进行中、阻塞（三者均纳入本视图，已裁决）。team_id 由当前用户所属团队推导；返回当前团队中未删除、assignee_id 等于当前用户且 status 属于未完成的任务，按 due_at 升序、相同再按 task_id 升序；无匹配返回 []；limit 默认 50 上限 200，offset 默认 0；非法/越界 400 PAGINATION_INVALID；响应不含敏感个人信息（手机号/学号等）。",
+          "errors": [
+            "AUTH_REQUIRED",
+            "PAGINATION_INVALID"
+          ]
+        },
+        {
+          "op_id": "OP-R4-FILTER",
+          "name": "筛选任务列表",
+          "method": "GET",
+          "path": "/api/tasks/filter",
+          "authenticated": true,
+          "req_refs": [
+            "R4"
+          ],
+          "request_fields": [
+            {
+              "name": "assignee_id",
+              "type": "string",
+              "required": false,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": "OP-R4-FILTER.request.assignee_id"
+            },
+            {
+              "name": "status",
+              "type": "string",
+              "required": false,
+              "bounds": {
+                "enum": [
+                  "待办",
+                  "进行中",
+                  "阻塞",
+                  "完成"
+                ]
+              },
+              "source": "requirement",
+              "bound_ref": "OP-R4-FILTER.request.status"
+            },
+            {
+              "name": "limit",
+              "type": "integer",
+              "required": false,
+              "bounds": {
+                "minimum": 1,
+                "maximum": 200
+              },
+              "source": "design",
+              "bound_ref": "OP-R4-FILTER.request.limit"
+            },
+            {
+              "name": "offset",
+              "type": "integer",
+              "required": false,
+              "bounds": {
+                "minimum": 0
+              },
+              "source": "design",
+              "bound_ref": "OP-R4-FILTER.request.offset"
+            }
+          ],
+          "response_fields": [
+            {
+              "name": "task_id",
+              "type": "string",
+              "required": true,
+              "bounds": {},
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "assignee_id",
+              "type": "string",
+              "required": true,
+              "bounds": {},
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "title",
+              "type": "string",
+              "required": true,
+              "bounds": {},
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "due_at",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "format": "iso8601-datetime"
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "status",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "enum": [
+                  "待办",
+                  "进行中",
+                  "阻塞",
+                  "完成"
+                ]
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            }
+          ],
+          "required": [],
+          "status": 200,
+          "data": "list",
+          "semantics": "返回当前团队未删除任务，支持 assignee_id 与 status 组合筛选；未提供筛选返回全部。按 due_at 升序、相同再按 task_id 升序；无匹配 []；limit 默认 50 上限 200，offset 默认 0；非法/越界 400 PAGINATION_INVALID；响应不含敏感个人信息（手机号/学号等）。",
+          "errors": [
+            "AUTH_REQUIRED",
+            "PAGINATION_INVALID"
+          ]
+        },
+        {
+          "op_id": "OP-R5-REMIND",
+          "name": "发送任务提醒",
+          "method": "POST",
+          "path": "/api/tasks/{task_id}/remind",
+          "authenticated": false,
+          "req_refs": [
+            "R5"
+          ],
+          "request_fields": [
+            {
+              "name": "task_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": "OP-R5-REMIND.request.task_id"
+            },
+            {
+              "name": "x_service_token",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "design",
+              "bound_ref": "OP-R5-REMIND.request.x_service_token"
+            }
+          ],
+          "response_fields": [
+            {
+              "name": "reminder_id",
+              "type": "string",
+              "required": false,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "notify_id",
+              "type": "string",
+              "required": false,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "sent_to",
+              "type": "string",
+              "required": false,
+              "bounds": {},
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "already_sent",
+              "type": "boolean",
+              "required": false,
+              "bounds": {},
+              "source": "requirement",
+              "bound_ref": ""
+            }
+          ],
+          "required": [
+            "task_id"
+          ],
+          "status": 200,
+          "data": "object",
+          "semantics": "本接口是服务端定时任务调用的内部幂等操作，无用户会话（authenticated=false），不涉及登录态、不返回 401 AUTH_REQUIRED，成功统一返回 200。鉴权顺序：①校验请求头 X-Service-Token（即 request_fields 中的 x_service_token；该字段为 HTTP 请求头参数，非 body 字段）服务凭据（由部署配置注入），x_service_token 缺失、长度越界或格式非法均统一返回 403 SVC_TOKEN_INVALID（先于任务判定）；②鉴权通过后判定任务：不存在或已删除 → 404 TASK_NOT_FOUND（已删除任务不提醒）；③status 为完成 → 不提醒（仅对未完成 待办/进行中/阻塞 提醒），返回 200 且 already_sent=false、reminder_id=null；④条件：due_soon = 0 < (截止时间 - 当前时间) <= 24 小时（恰为 24h 提醒；remaining<=0 已过期不提醒）；blocked = status 为阻塞；若任务 assignee 已非当前团队成员则不发送（返回 200、already_sent=false、reminder_id=null）；两者都不满足 → 返回 200 且 already_sent=false、reminder_id=null；⑤去重键 dedup_key = `{task_id}:{condition}`（condition ∈ due_soon/blocked），若 Reminder 已有同 dedup_key → 返回 200 且 already_sent=true，reminder_id/notify_id 取既有记录（幂等成功，不视为错误）；⑥无则写入一条 Reminder（含 dedup_key、notify_id、sent_to=当前 assignee_id、sent_at）并向负责人发送站内通知，返回 200 且 already_sent=false。同一任务同一 condition 只提醒一次；due_soon 与 blocked 为独立条件、各提醒一次；任务离开并再次进入阻塞不重复提醒（dedup_key 相同）；已发送提醒不因改派追发，后续新条件提醒发给当时最新的 assignee_id。接收方通过 OP-R5-NOTIFY-LIST 读取。本接口的 403 SVC_TOKEN_INVALID 与 404 TASK_NOT_FOUND 均通过 response_envelope 的 error.code 返回。",
+          "errors": [
+            "SVC_TOKEN_INVALID",
+            "TASK_NOT_FOUND"
+          ]
+        },
+        {
+          "op_id": "OP-R5-NOTIFY-LIST",
+          "name": "我的通知列表",
+          "method": "GET",
+          "path": "/api/notifications",
+          "authenticated": true,
+          "req_refs": [
+            "R5"
+          ],
+          "request_fields": [
+            {
+              "name": "limit",
+              "type": "integer",
+              "required": false,
+              "bounds": {
+                "minimum": 1,
+                "maximum": 200
+              },
+              "source": "design",
+              "bound_ref": "OP-R5-NOTIFY-LIST.request.limit"
+            },
+            {
+              "name": "offset",
+              "type": "integer",
+              "required": false,
+              "bounds": {
+                "minimum": 0
+              },
+              "source": "design",
+              "bound_ref": "OP-R5-NOTIFY-LIST.request.offset"
+            }
+          ],
+          "response_fields": [
+            {
+              "name": "notify_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "task_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "content",
+              "type": "string",
+              "required": true,
+              "bounds": {},
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "read",
+              "type": "boolean",
+              "required": true,
+              "bounds": {},
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "created_at",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "format": "iso8601-datetime"
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            }
+          ],
+          "required": [],
+          "status": 200,
+          "data": "list",
+          "semantics": "返回当前用户的站内通知（含 due_soon 与 blocked 提醒），按 created_at 倒序、相同再按 notify_id 倒序；notify_id 即提醒的可观察标识；无通知返回 []；limit 默认 50 上限 200，offset 默认 0；非法/越界 400 PAGINATION_INVALID。",
+          "errors": [
+            "AUTH_REQUIRED",
+            "PAGINATION_INVALID"
+          ]
+        },
+        {
+          "op_id": "OP-R6-FEED",
+          "name": "团队动态流",
+          "method": "GET",
+          "path": "/api/activities",
+          "authenticated": true,
+          "req_refs": [
+            "R6"
+          ],
+          "request_fields": [
+            {
+              "name": "limit",
+              "type": "integer",
+              "required": false,
+              "bounds": {
+                "minimum": 1,
+                "maximum": 200
+              },
+              "source": "design",
+              "bound_ref": "OP-R6-FEED.request.limit"
+            },
+            {
+              "name": "offset",
+              "type": "integer",
+              "required": false,
+              "bounds": {
+                "minimum": 0
+              },
+              "source": "design",
+              "bound_ref": "OP-R6-FEED.request.offset"
+            }
+          ],
+          "response_fields": [
+            {
+              "name": "activity_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "team_id",
+              "type": "string",
+              "required": true,
+              "bounds": {},
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "action",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "enum": [
+                  "task_created",
+                  "task_assigned",
+                  "status_changed"
+                ]
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "actor_id",
+              "type": "string",
+              "required": true,
+              "bounds": {},
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "target_task_id",
+              "type": "string",
+              "required": true,
+              "bounds": {},
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "task_title",
+              "type": "string",
+              "required": true,
+              "bounds": {},
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "created_at",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "format": "iso8601-datetime"
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            }
+          ],
+          "required": [],
+          "status": 200,
+          "data": "list",
+          "semantics": "team_id 由当前用户所属团队推导；返回当前团队动态，按 created_at 倒序、相同再按 activity_id 倒序；task_created 由 OP-R1-CREATE 写入、task_assigned 由 OP-R6-ASSIGN 写入、status_changed 由 OP-R2-TRANSITION 写入；task_title 为写入时快照；任务删除后其历史动态保留，target_task_id 指向已删除任务时保留原 id（悬空但可追溯）。无匹配 []; limit 默认 50 上限 200，offset 默认 0；非法/越界 400 PAGINATION_INVALID；响应不含敏感个人信息（手机号/学号等）。",
+          "errors": [
+            "AUTH_REQUIRED",
+            "PAGINATION_INVALID"
+          ]
+        },
+        {
+          "op_id": "OP-R6-ASSIGN",
+          "name": "指派任务",
+          "method": "PATCH",
+          "path": "/api/tasks/{task_id}/assignee",
+          "authenticated": true,
+          "req_refs": [
+            "R1",
+            "R6"
+          ],
+          "request_fields": [
+            {
+              "name": "task_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": "OP-R6-ASSIGN.request.task_id"
+            },
+            {
+              "name": "assignee_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": "OP-R6-ASSIGN.request.assignee_id"
+            }
+          ],
+          "response_fields": [
+            {
+              "name": "task_id",
+              "type": "string",
+              "required": true,
+              "bounds": {},
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "assignee_id",
+              "type": "string",
+              "required": true,
+              "bounds": {},
+              "source": "requirement",
+              "bound_ref": ""
+            }
+          ],
+          "required": [
+            "task_id",
+            "assignee_id"
+          ],
+          "status": 200,
+          "data": "object",
+          "semantics": "task_id 不存在或跨团队统一 404 TASK_NOT_FOUND。仅管理员或 owner 可改派（assignee 不可改派）；新 assignee_id 必须是当前团队成员，不存在或不属于团队统一 404 TASK_ASSIGNEE_NOT_FOUND；越权 403 PERMISSION_DENIED。成功后写入 task_assigned 动态；改派后提醒接收方（sent_to）取当前 assignee_id，即后续提醒发给新负责人。",
+          "errors": [
+            "TASK_NOT_FOUND",
+            "TASK_ASSIGNEE_NOT_FOUND",
+            "PERMISSION_DENIED",
+            "AUTH_REQUIRED"
+          ]
+        },
+        {
+          "op_id": "OP-R7-TASK-DELETE",
+          "name": "删除任务",
+          "method": "DELETE",
+          "path": "/api/tasks/{task_id}",
+          "authenticated": true,
+          "req_refs": [
+            "R7"
+          ],
+          "request_fields": [
+            {
+              "name": "task_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": "OP-R7-TASK-DELETE.request.task_id"
+            }
+          ],
+          "response_fields": [
+            {
+              "name": "task_id",
+              "type": "string",
+              "required": true,
+              "bounds": {},
+              "source": "requirement",
+              "bound_ref": ""
+            }
+          ],
+          "required": [
+            "task_id"
+          ],
+          "status": 200,
+          "data": "object",
+          "semantics": "管理员可删除团队任意任务；成员仅可删除 owner_id 等于自己的任务（assignee 不可删除）；否则 403 PERMISSION_DENIED；任务不存在或已删除统一 404 TASK_NOT_FOUND。",
+          "errors": [
+            "TASK_NOT_FOUND",
+            "PERMISSION_DENIED",
+            "AUTH_REQUIRED"
+          ]
+        },
+        {
+          "op_id": "OP-R7-MEMBER-UPDATE",
+          "name": "更新成员角色",
+          "method": "PATCH",
+          "path": "/api/teams/{team_id}/members/{member_id}",
+          "authenticated": true,
+          "req_refs": [
+            "R7"
+          ],
+          "request_fields": [
+            {
+              "name": "team_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": "OP-R7-MEMBER-UPDATE.request.team_id"
+            },
+            {
+              "name": "member_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": "OP-R7-MEMBER-UPDATE.request.member_id"
+            },
+            {
+              "name": "role",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "enum": [
+                  "admin",
+                  "member"
+                ]
+              },
+              "source": "requirement",
+              "bound_ref": "OP-R7-MEMBER-UPDATE.request.role"
+            }
+          ],
+          "response_fields": [
+            {
+              "name": "member_id",
+              "type": "string",
+              "required": true,
+              "bounds": {},
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "role",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "enum": [
+                  "admin",
+                  "member"
+                ]
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            }
+          ],
+          "required": [
+            "member_id",
+            "role"
+          ],
+          "status": 200,
+          "data": "object",
+          "semantics": "仅管理员可修改本团队成员角色；member_id 或 team_id 不属于当前用户团队统一返回 403 PERMISSION_DENIED；成员调用 403 PERMISSION_DENIED；member_id 不存在返回 404 MEMBER_NOT_FOUND；不得把最后一名 admin 降级（400 LAST_ADMIN_PROTECTED）。管理员被降级为 member 后按 member 权限执行（仅 owner/assignee 可操作），其既往 owner 任务归属不变。",
+          "errors": [
+            "MEMBER_NOT_FOUND",
+            "PERMISSION_DENIED",
+            "LAST_ADMIN_PROTECTED",
+            "AUTH_REQUIRED"
+          ]
+        }
+      ],
+      "errors": {
+        "TASK_TITLE_REQUIRED": 400,
+        "TASK_DUE_REQUIRED": 400,
+        "DUE_INVALID": 400,
+        "TEAM_REQUIRED": 400,
+        "TASK_ASSIGNEE_NOT_FOUND": 404,
+        "TASK_NOT_FOUND": 404,
+        "STATUS_INVALID": 400,
+        "PERMISSION_DENIED": 403,
+        "PAGINATION_INVALID": 400,
+        "MEMBER_NOT_FOUND": 404,
+        "AUTH_REQUIRED": 401,
+        "LAST_ADMIN_PROTECTED": 400,
+        "SVC_TOKEN_INVALID": 403
+      },
+      "field_bounds": {
+        "OP-R1-CREATE.request.title": {
+          "min_length": 1,
+          "max_length": 200,
+          "name": "title",
+          "type": "string",
+          "required": true,
+          "source": "requirement"
+        },
+        "OP-R1-CREATE.request.assignee_id": {
+          "min_length": 1,
+          "max_length": 64,
+          "name": "assignee_id",
+          "type": "string",
+          "required": true,
+          "source": "requirement"
+        },
+        "OP-R1-CREATE.request.due_at": {
+          "format": "iso8601-datetime",
+          "name": "due_at",
+          "type": "string",
+          "required": true,
+          "source": "requirement"
+        },
+        "OP-R1-LIST.request.limit": {
+          "minimum": 1,
+          "maximum": 200,
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "source": "design"
+        },
+        "OP-R1-LIST.request.offset": {
+          "minimum": 0,
+          "name": "offset",
+          "type": "integer",
+          "required": false,
+          "source": "design"
+        },
+        "OP-R2-TRANSITION.request.task_id": {
+          "min_length": 1,
+          "max_length": 64,
+          "name": "task_id",
+          "type": "string",
+          "required": true,
+          "source": "requirement"
+        },
+        "OP-R2-TRANSITION.request.status": {
+          "enum": [
+            "待办",
+            "进行中",
+            "阻塞",
+            "完成"
+          ],
+          "name": "status",
+          "type": "string",
+          "required": true,
+          "source": "requirement"
+        },
+        "OP-R3-MY.request.limit": {
+          "minimum": 1,
+          "maximum": 200,
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "source": "design"
+        },
+        "OP-R3-MY.request.offset": {
+          "minimum": 0,
+          "name": "offset",
+          "type": "integer",
+          "required": false,
+          "source": "design"
+        },
+        "OP-R4-FILTER.request.assignee_id": {
+          "min_length": 1,
+          "max_length": 64,
+          "name": "assignee_id",
+          "type": "string",
+          "required": false,
+          "source": "requirement"
+        },
+        "OP-R4-FILTER.request.status": {
+          "enum": [
+            "待办",
+            "进行中",
+            "阻塞",
+            "完成"
+          ],
+          "name": "status",
+          "type": "string",
+          "required": false,
+          "source": "requirement"
+        },
+        "OP-R4-FILTER.request.limit": {
+          "minimum": 1,
+          "maximum": 200,
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "source": "design"
+        },
+        "OP-R4-FILTER.request.offset": {
+          "minimum": 0,
+          "name": "offset",
+          "type": "integer",
+          "required": false,
+          "source": "design"
+        },
+        "OP-R5-REMIND.request.task_id": {
+          "min_length": 1,
+          "max_length": 64,
+          "name": "task_id",
+          "type": "string",
+          "required": true,
+          "source": "requirement"
+        },
+        "OP-R5-REMIND.request.x_service_token": {
+          "min_length": 1,
+          "max_length": 64,
+          "name": "x_service_token",
+          "type": "string",
+          "required": true,
+          "source": "design"
+        },
+        "OP-R5-NOTIFY-LIST.request.limit": {
+          "minimum": 1,
+          "maximum": 200,
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "source": "design"
+        },
+        "OP-R5-NOTIFY-LIST.request.offset": {
+          "minimum": 0,
+          "name": "offset",
+          "type": "integer",
+          "required": false,
+          "source": "design"
+        },
+        "OP-R6-FEED.request.limit": {
+          "minimum": 1,
+          "maximum": 200,
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "source": "design"
+        },
+        "OP-R6-FEED.request.offset": {
+          "minimum": 0,
+          "name": "offset",
+          "type": "integer",
+          "required": false,
+          "source": "design"
+        },
+        "OP-R6-ASSIGN.request.task_id": {
+          "min_length": 1,
+          "max_length": 64,
+          "name": "task_id",
+          "type": "string",
+          "required": true,
+          "source": "requirement"
+        },
+        "OP-R6-ASSIGN.request.assignee_id": {
+          "min_length": 1,
+          "max_length": 64,
+          "name": "assignee_id",
+          "type": "string",
+          "required": true,
+          "source": "requirement"
+        },
+        "OP-R7-TASK-DELETE.request.task_id": {
+          "min_length": 1,
+          "max_length": 64,
+          "name": "task_id",
+          "type": "string",
+          "required": true,
+          "source": "requirement"
+        },
+        "OP-R7-MEMBER-UPDATE.request.team_id": {
+          "min_length": 1,
+          "max_length": 64,
+          "name": "team_id",
+          "type": "string",
+          "required": true,
+          "source": "requirement"
+        },
+        "OP-R7-MEMBER-UPDATE.request.member_id": {
+          "min_length": 1,
+          "max_length": 64,
+          "name": "member_id",
+          "type": "string",
+          "required": true,
+          "source": "requirement"
+        },
+        "OP-R7-MEMBER-UPDATE.request.role": {
+          "enum": [
+            "admin",
+            "member"
+          ],
+          "name": "role",
+          "type": "string",
+          "required": true,
+          "source": "requirement"
+        }
+      },
+      "response_envelope": {
+        "data": {
+          "type": "object"
+        },
+        "error": {
+          "code": "string",
+          "message": "string",
+          "details": "object"
+        },
+        "meta": {
+          "type": "object"
+        }
+      },
+      "data_model": [
+        {
+          "entity": "Task",
+          "req_refs": [
+            "R1",
+            "R2",
+            "R3",
+            "R4",
+            "R5"
+          ],
+          "fields": [
+            {
+              "name": "task_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "team_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "owner_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "assignee_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "title",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 200
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "due_at",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "format": "iso8601-datetime"
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "status",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "enum": [
+                  "待办",
+                  "进行中",
+                  "阻塞",
+                  "完成"
+                ]
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "changed_by",
+              "type": "string",
+              "required": false,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "changed_at",
+              "type": "string",
+              "required": false,
+              "bounds": {
+                "format": "iso8601-datetime"
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            }
+          ]
+        },
+        {
+          "entity": "Reminder",
+          "req_refs": [
+            "R5"
+          ],
+          "fields": [
+            {
+              "name": "reminder_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "task_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "trigger_condition",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "enum": [
+                  "due_soon",
+                  "blocked"
+                ]
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "dedup_key",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 256
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "notify_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "sent_to",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "sent_at",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "format": "iso8601-datetime"
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            }
+          ]
+        },
+        {
+          "entity": "Activity",
+          "req_refs": [
+            "R6"
+          ],
+          "fields": [
+            {
+              "name": "activity_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "team_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "action",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "enum": [
+                  "task_created",
+                  "task_assigned",
+                  "status_changed"
+                ]
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "actor_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "target_task_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "task_title",
+              "type": "string",
+              "required": true,
+              "bounds": {},
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "created_at",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "format": "iso8601-datetime"
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            }
+          ]
+        },
+        {
+          "entity": "Member",
+          "req_refs": [
+            "R7"
+          ],
+          "fields": [
+            {
+              "name": "member_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "team_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "user_id",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "min_length": 1,
+                "max_length": 64
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            },
+            {
+              "name": "role",
+              "type": "string",
+              "required": true,
+              "bounds": {
+                "enum": [
+                  "admin",
+                  "member"
+                ]
+              },
+              "source": "requirement",
+              "bound_ref": ""
+            }
+          ]
+        }
+      ],
+      "nonfunctional": [
+        {
+          "id": "NF-PERM-01",
+          "category": "authorization",
+          "requirement": "权限模型",
+          "target": "状态切换=owner/assignee/管理员；改派/删除=管理员或 owner；成员管理=管理员；提醒接口=服务凭据调用（X-Service-Token 无效返回 403 SVC_TOKEN_INVALID）；越权 403 PERMISSION_DENIED，未登录 401",
+          "measurement_status": "planned_not_run",
+          "planned_report": "待产出权限矩阵测试报告（角色×操作×正常/越权/未登录用例矩阵）。"
+        },
+        {
+          "id": "NF-PERF-01",
+          "category": "performance",
+          "requirement": "任务列表与动态流接口性能",
+          "target": "P95 响应 < 500ms（1000 任务 / 200 动态）",
+          "measurement_status": "planned_not_run",
+          "planned_report": "待产出独立性能测试报告（负载、测量时间、结果哈希）；本设计不含实测数值。"
+        },
+        {
+          "id": "NF-SEC-01",
+          "category": "security",
+          "requirement": "团队数据隔离",
+          "target": "任务不存在或跨团队统一 404（防泄露）；assignee 必须属于当前团队",
+          "measurement_status": "planned_not_run",
+          "planned_report": "待产出鉴权与跨团队隔离测试报告（含用例矩阵与报告哈希）。"
+        }
+      ],
+      "contract_version": "C1-RUN-FULLSYNTH-B8A8729B-v1.0"
+    },
+    "design_decisions": [
+      {
+        "category": "permission_scope",
+        "applies_to": [
+          "R1",
+          "R7"
+        ],
+        "question": "“任意成员可操作”与角色约束的权限主体如何统一？",
+        "resolution": "permission_matrix",
+        "value": {
+          "status_switch": "任意当前团队成员（按需求原文）",
+          "manage": "管理员",
+          "override_note": "若存在“仅自己相关”约束需先人工裁决"
+        },
+        "source": "rule:permission_scope.default",
+        "confidence": "default",
+        "overridable": true,
+        "decision_id": "DD-01"
+      },
+      {
+        "category": "state_scope",
+        "applies_to": [
+          "R2",
+          "R3",
+          "R4",
+          "R5"
+        ],
+        "question": "“未完成/已完成”等状态词对应的明确状态子集？",
+        "resolution": "state_subset",
+        "value": {
+          "enum_seen": true,
+          "未完成": [
+            "待办",
+            "进行中",
+            "阻塞"
+          ],
+          "已完成": [
+            "完成"
+          ],
+          "note": "若某视图原文限定“待办与进行中”，以原文为准并可人工覆盖。"
+        },
+        "source": "rule:state_scope.default",
+        "confidence": "default",
+        "overridable": true,
+        "decision_id": "DD-02"
+      },
+      {
+        "category": "reference_error_map",
+        "applies_to": [
+          "R1",
+          "R2",
+          "R3",
+          "R4",
+          "R5",
+          "R7"
+        ],
+        "question": "被引用实体“不存在”与“不属于当前团队”的错误码如何区分？",
+        "resolution": "partitioned",
+        "value": {
+          "not_found": 404,
+          "not_in_team": 403,
+          "note": "两码分离，不复用状态机错误码。"
+        },
+        "source": "rule:reference_error_map.default",
+        "confidence": "default",
+        "overridable": true,
+        "decision_id": "DD-03"
+      }
+    ],
+    "disambiguation": {
+      "unresolved": [],
+      "summary": {
+        "requirements": 7,
+        "decisions": 3,
+        "unresolved": 0,
+        "categories": [
+          "permission_scope",
+          "reference_error_map",
+          "state_scope"
+        ]
+      }
+    },
+    "design_review": {
+      "structural_status": "PASSED",
+      "semantic_status": "PASSED",
+      "checks": [
+        {
+          "check_id": "REQUIREMENT_OPERATION_COVERAGE",
+          "status": "PASS",
+          "detail": "每条需求至少对应一个接口操作，且不存在无需求来源的操作。"
+        },
+        {
+          "check_id": "DESIGN_CONTRACT_REFERENCES",
+          "status": "PASS",
+          "detail": "设计条目覆盖全部需求，并引用已登记的接口操作。"
+        },
+        {
+          "check_id": "ERROR_RESPONSE_CONTRACT",
+          "status": "PASS",
+          "detail": "错误码表和统一响应信封均已定义。"
+        },
+        {
+          "check_id": "FIELD_BOUNDS",
+          "status": "PASS",
+          "detail": "请求字段具有类型、必填性与边界；默认边界单列为假设。"
+        },
+        {
+          "check_id": "DATA_MODEL_COVERAGE",
+          "status": "PASS",
+          "detail": "数据模型实体能追溯到全部需求。"
+        },
+        {
+          "check_id": "NONFUNCTIONAL_CONSTRAINTS",
+          "status": "PASS",
+          "detail": "性能、安全或用户提供的非功能约束已显式记录。"
+        },
+        {
+          "check_id": "REFINED_FIELD_CONCRETENESS",
+          "status": "PASS",
+          "detail": "真实细化必须使用具体业务字段、明确边界与来源，不得沿用 payload/value 或默认假设。"
+        }
+      ],
+      "failed_checks": [],
+      "assumptions": [],
+      "summary": "结构审查发现 0 项失败；语义设计仍需 agent 评审，本结果不代表业务合理性已经通过。",
+      "semantic_review": {
+        "semantic_status": "PASSED",
+        "status": "PASSED",
+        "summary": "产品经理：需求、设计条目与接口契约语义一致且可实施可验收；无上一轮语义风险需关闭；非功能证据为可执行的待测计划，不构成设计规格缺口。；用户研究员：设计规格与契约语义一致，可实施且可验收；非功能项为 planned_not_run 待执行计划，不构成设计缺陷。；技术架构师：7条需求与11个接口操作语义闭合，权限主体、状态机、去重与错误码映射一致，非功能证据以planned_not_run计划呈现，无影响实施或验收的语义缺口。；质疑者：需求、设计条目与接口契约语义一致，权限主体、状态机、错误映射、隔离与去重口径均已裁决，无影响实施或验收的缺口。",
+        "signoffs": [
+          {
+            "role": "产品经理",
+            "stance": "Agree",
+            "reason": "逐项核对契约：R1 创建/列表、R2 四态切换与权限、R3 未完成口径与排序、R4 组合筛选、R5 服务凭据鉴权与 dedup_key 幂等、R6 动态写入与快照、R7 改派/删除/角色权限及最后管理员保护均有明确语义与错误码；跨团队统一 404、响应脱敏、分页上限一致；非功能项为 planned_not_run 且未填实测值，符合设计阶段要求。",
+            "generation_source": "llm"
+          },
+          {
+            "role": "用户研究员",
+            "stance": "Agree",
+            "reason": "逐项核对契约：R1 创建/列表、R2 四态切换与权限、R3 未完成口径、R4 组合筛选、R5 服务凭据与 dedup_key 幂等、R6 动态流快照与悬空 id、R7 改派/删除/角色权限均语义一致；错误码、鉴权、隔离、状态机与非功能 planned_not_run 证据口径自洽，无影响实施或验收的缺口。",
+            "generation_source": "llm"
+          },
+          {
+            "role": "技术架构师",
+            "stance": "Agree",
+            "reason": "逐项核对契约：R1创建/列表、R2四态切换含回退、R3未完成三态升序、R4组合筛选、R5去重键与幂等、R6动态流快照、R7权限矩阵均有对应op与错误码，口径一致。R5内部接口以X-Service-Token鉴权、403 SVC_TOKEN_INVALID先于任务判定，与NF-PERM-01一致；跨团队统一404、assignee须属团队、响应脱敏均已裁决。非功能为planned_not_run并给出可执行报告计划，未虚构实测值，不构成设计缺口。",
+            "generation_source": "llm"
+          },
+          {
+            "role": "质疑者",
+            "stance": "Agree",
+            "reason": "逐项核对契约：R1 创建/列表、R2 四态切换含回退与 changed_by/at、R3 未完成三态按 due_at 升序、R4 组合筛选、R5 服务凭据鉴权与 dedup_key 幂等、R6 动态流快照与悬空保留、R7 角色权限与最后管理员保护均有明确口径；错误码、404 防泄露、分页上限、隐私脱敏一致；非功能为 planned_not_run 且未填实测值，符合设计阶段要求。",
+            "generation_source": "llm"
+          }
+        ],
+        "risks": [],
+        "review_source": "llm",
+        "reviewed_at": "2026-12-02T04:03:41+00:00",
+        "reviewed_sha256": "5fae80ad4254204168f5895207d0ae532bf440fc07bb96999545eb21562c75ca"
+      }
+    },
+    "design_refinement": {
+      "generation_source": "deterministic-synth",
+      "summary": "确定性合成完整 7 条（未完成含阻塞）",
+      "r1_sha256": "ec1a277d521e2004b955c8453da518eb2989e408132b3d8af07b3fb2077ee19b"
+    },
+    "baseline": {
+      "baseline_id": "BL-RUN-FULLSYNTH-B8A8729B",
+      "project_id": "project-da02ff85",
+      "revision": 1,
+      "parent_baseline_id": null,
+      "r1_version": "R1",
+      "r1_id": "R1-ec1a277d521e",
+      "r1_revision": 1,
+      "parent_r1_id": null,
+      "r1_sha256": "ec1a277d521e2004b955c8453da518eb2989e408132b3d8af07b3fb2077ee19b",
+      "sha256": "12518ebf859e4b88832dea1e104a81f358700fd165e7a87221fe350d62a26ee7",
+      "confirmed_by": [
+        "产品经理",
+        "用户研究员",
+        "技术架构师",
+        "质疑者"
+      ],
+      "generation_source": "llm",
+      "design_generation_source": "deterministic-synth"
+    },
+    "phase1_source": {
+      "run_id": "RUN-FULLSYNTH-B8A8729B",
+      "baseline_id": "BL-RUN-FULLSYNTH-B8A8729B",
+      "project_id": "project-da02ff85",
+      "revision": 1,
+      "parent_baseline_id": null,
+      "r1_version": "R1",
+      "r1_id": "R1-ec1a277d521e",
+      "r1_revision": 1,
+      "parent_r1_id": null,
+      "r1_sha256": "ec1a277d521e2004b955c8453da518eb2989e408132b3d8af07b3fb2077ee19b",
+      "sha256": "12518ebf859e4b88832dea1e104a81f358700fd165e7a87221fe350d62a26ee7",
+      "confirmed_by": [
+        "产品经理",
+        "用户研究员",
+        "技术架构师",
+        "质疑者"
+      ],
+      "generation_source": "llm",
+      "design_generation_source": "deterministic-synth"
+    }
+  },
+  "semantic_review": {
+    "semantic_status": "PASSED",
+    "status": "PASSED",
+    "summary": "产品经理：需求、设计条目与接口契约语义一致且可实施可验收；无上一轮语义风险需关闭；非功能证据为可执行的待测计划，不构成设计规格缺口。；用户研究员：设计规格与契约语义一致，可实施且可验收；非功能项为 planned_not_run 待执行计划，不构成设计缺陷。；技术架构师：7条需求与11个接口操作语义闭合，权限主体、状态机、去重与错误码映射一致，非功能证据以planned_not_run计划呈现，无影响实施或验收的语义缺口。；质疑者：需求、设计条目与接口契约语义一致，权限主体、状态机、错误映射、隔离与去重口径均已裁决，无影响实施或验收的缺口。",
+    "signoffs": [
+      {
+        "role": "产品经理",
+        "stance": "Agree",
+        "reason": "逐项核对契约：R1 创建/列表、R2 四态切换与权限、R3 未完成口径与排序、R4 组合筛选、R5 服务凭据鉴权与 dedup_key 幂等、R6 动态写入与快照、R7 改派/删除/角色权限及最后管理员保护均有明确语义与错误码；跨团队统一 404、响应脱敏、分页上限一致；非功能项为 planned_not_run 且未填实测值，符合设计阶段要求。",
+        "generation_source": "llm"
+      },
+      {
+        "role": "用户研究员",
+        "stance": "Agree",
+        "reason": "逐项核对契约：R1 创建/列表、R2 四态切换与权限、R3 未完成口径、R4 组合筛选、R5 服务凭据与 dedup_key 幂等、R6 动态流快照与悬空 id、R7 改派/删除/角色权限均语义一致；错误码、鉴权、隔离、状态机与非功能 planned_not_run 证据口径自洽，无影响实施或验收的缺口。",
+        "generation_source": "llm"
+      },
+      {
+        "role": "技术架构师",
+        "stance": "Agree",
+        "reason": "逐项核对契约：R1创建/列表、R2四态切换含回退、R3未完成三态升序、R4组合筛选、R5去重键与幂等、R6动态流快照、R7权限矩阵均有对应op与错误码，口径一致。R5内部接口以X-Service-Token鉴权、403 SVC_TOKEN_INVALID先于任务判定，与NF-PERM-01一致；跨团队统一404、assignee须属团队、响应脱敏均已裁决。非功能为planned_not_run并给出可执行报告计划，未虚构实测值，不构成设计缺口。",
+        "generation_source": "llm"
+      },
+      {
+        "role": "质疑者",
+        "stance": "Agree",
+        "reason": "逐项核对契约：R1 创建/列表、R2 四态切换含回退与 changed_by/at、R3 未完成三态按 due_at 升序、R4 组合筛选、R5 服务凭据鉴权与 dedup_key 幂等、R6 动态流快照与悬空保留、R7 角色权限与最后管理员保护均有明确口径；错误码、404 防泄露、分页上限、隐私脱敏一致；非功能为 planned_not_run 且未填实测值，符合设计阶段要求。",
+        "generation_source": "llm"
+      }
+    ],
+    "risks": [],
+    "review_source": "llm",
+    "reviewed_at": "2026-12-02T04:03:41+00:00",
+    "reviewed_sha256": "5fae80ad4254204168f5895207d0ae532bf440fc07bb96999545eb21562c75ca"
+  }
+}

@@ -337,6 +337,41 @@ class BFollowUpTests(unittest.TestCase):
             for field in operation["request_fields"]
         ))
 
+    def test_refinement_and_review_prompts_carry_design_decisions(self):
+        decision = {
+            "decision_id": "DD-01", "category": "permission_scope", "applies_to": ["R1"],
+            "question": "权限主体如何统一？", "resolution": "permission_matrix",
+            "value": {"manage": "管理员"}, "source": "rule:permission_scope.default",
+            "confidence": "default", "overridable": True,
+        }
+        spec = {
+            "title": "消歧输入",
+            "requirements": [{
+                "req_id": "R1", "title": "成员可创建任务", "description": "成员可创建任务",
+                "acceptance": ["标题不超过 80 字且必填"],
+            }],
+            "contract": {}, "design_review": {},
+            "phase1_source": {"run_id": "RUN-DECISION-INPUT"},
+            "design_decisions": [decision],
+            "disambiguation": {"unresolved": [], "summary": {"decisions": 1}},
+        }
+        gateway = LocalAgentGateway(self.llm)
+
+        gateway.refine_design(spec)
+        refinement_calls = [call for call in self.llm.calls if "设计契约细化" in call["system"]]
+        self.assertTrue(refinement_calls)
+        for call in refinement_calls:
+            payload = json.loads(call["user"])
+            self.assertEqual("DD-01", payload["design_decisions"][0]["decision_id"])
+            self.assertIn("design_decisions", call["system"])
+
+        gateway.semantic_review(spec)
+        review_calls = [call for call in self.llm.calls if "设计语义评审" in call["system"]]
+        self.assertEqual(4, len(review_calls))
+        for call in review_calls:
+            payload = json.loads(call["user"])
+            self.assertEqual("DD-01", payload["design_decisions"][0]["decision_id"])
+
     def test_refinement_carries_previous_semantic_feedback_and_shared_model(self):
         risk = "技术架构师：R3 引用的 OP-R3-DETAIL 未登记；状态字段缺少枚举，重复实体字段不一致。"
         signoff = {

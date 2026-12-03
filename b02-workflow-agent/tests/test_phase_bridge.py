@@ -155,6 +155,43 @@ class PhaseBridgeTests(unittest.TestCase):
         self.assertEqual(2, self.history.latest(run["run_id"])["revision"])
         self.assertEqual(2, self.history.latest_r1(run["run_id"])["revision"])
 
+    def test_design_spec_exposes_deterministic_disambiguation(self):
+        run = self.confirmed_run()
+        spec = r1_to_design_spec(run)
+
+        decisions = spec["design_decisions"]
+        self.assertTrue(decisions)
+        self.assertTrue(all(item.get("decision_id") for item in decisions))
+        self.assertTrue(all(item["source"].startswith("rule:") for item in decisions))
+        self.assertEqual(len(decisions), spec["disambiguation"]["summary"]["decisions"])
+
+    def test_deterministic_synth_refinement_is_used_but_not_labeled_llm(self):
+        run = self.confirmed_run()
+        base = r1_to_design_spec(run)
+        contract = json.loads(json.dumps(base["contract"]))
+        contract.pop("contract_version", None)
+        for operation in contract["operations"]:
+            for field in [*(operation.get("request_fields") or []), *(operation.get("response_fields") or [])]:
+                if field.get("source") == "default":
+                    field["source"] = "requirement"
+                if str(field.get("name")) in {"payload", "value"}:
+                    field["name"] = "detail"
+                field.setdefault("bounds", {})
+                if field.get("required") is None:
+                    field["required"] = False
+        run["blackboard"]["design_refinement"] = {
+            "contract": contract,
+            "summary": "按已裁决口径确定性合成",
+            "generation_source": "deterministic-synth",
+            "r1_sha256": base["baseline"]["r1_sha256"],
+        }
+
+        spec = r1_to_design_spec(run)
+
+        self.assertEqual("PASSED", spec["design_review"]["structural_status"])
+        self.assertEqual("deterministic-synth", spec["design_refinement"]["generation_source"])
+        self.assertEqual("deterministic-synth", spec["baseline"]["design_generation_source"])
+
     def test_design_review_separates_structure_from_agent_semantics(self):
         spec = r1_to_design_spec(self.confirmed_run())
         review = spec["design_review"]

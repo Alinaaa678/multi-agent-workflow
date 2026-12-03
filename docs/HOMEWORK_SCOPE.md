@@ -59,6 +59,7 @@ A/B 负责的部分合起来构成**整组作业 1**；C/D 的作业 2 与 E/F �
 | 无人工审批门 | 价值分歧由 agent 自动辩论，方案驳回后有限修订，R1 由四角色签核发布 | B02 控制器与共识测试 |
 | 建设方案与多方评价 | Proposal、异议、立场、签核理由均写入黑板 | 运行导出与前端需求页 |
 | 设计规格六块 | operations、errors、field_bounds、response_envelope、data_model、nonfunctional | `phase_bridge.py`、真实细化运行 |
+| 需求消歧 | R1 → 设计规格时确定性生成 `design_decisions` / `unresolved`，并进入细化与语义评审 prompt | `requirement_disambiguation.py`、`phase_bridge.py` |
 | 结构评审与语义评审分离 | 结构通过不等于语义通过；语义通过要求四角色真实签核、模型来源、结构状态和内容哈希全部匹配 | `apply_semantic_review()` |
 | 可机读基线 | R1 与设计规格带 `baseline_id`、revision、父基线、SHA-256、来源与确认角色 | `baseline_history.py`、`workflow_runtime/canonical.py` |
 | 讨论过程可视化 | 展示阶段、观点、异议、立场、用户插话、规格与基线 | `frontend/` 与 B02 真实接口 |
@@ -94,12 +95,13 @@ C2 / C3 是案例成熟度，不是作业编号。作业 1 的规格语义通过
 | 范围 | 结果 |
 |---|---|
 | B01 | 54 passed |
-| B02 | 183 tests OK（含旧语义意见进入修订与复审、哈希失效与签核保护） |
+| B02 | 209 tests OK（含旧语义意见进入修订与复审、哈希失效与签核保护、消歧裁决进入细化/评审） |
 | B03 | 56 passed |
 | B04 | 684 passed，1 skipped（跳过项需要既有 Linux 镜像和 Docker） |
 | B06 | 80 passed |
-| 前端 | 24 tests、build、lint 通过 |
+| 前端 | 25 tests、build、lint 通过 |
 | 跨模块 / 契约 | 跨模块 17 项；契约 11 项通过 |
+| 阶段一语义验收 | `verify_stage1.py` 通过（入库证据 `team-todo-fullsynth.evidence.json`，干净克隆可复核） |
 
 这些数字是回归证据，不替代 REAL 语义评审。最终合入仍以 GitHub `Integration checks` 的 `python-workblocks` 与 `frontend` 两个完整任务为准。
 

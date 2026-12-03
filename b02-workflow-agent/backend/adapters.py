@@ -588,6 +588,9 @@ class LocalAgentGateway:
                     "除关闭 previous_semantic_risks 必需的变化外，保留 current_contract 已有操作、字段与语义，"
                     "不得整批重写或引入无关改名。required_new_operation_ids 是评审发现缺失且属于本批的操作，"
                     "必须使用完全相同的 op_id 登记到 operations，不得只在 notes 或其他操作中提及。"
+                    "design_decisions 是确定性消歧给出的已裁决口径，必须落实到契约；若与原需求措辞冲突，"
+                    "以 design_decisions 为准并在 semantics 中说明裁决依据；unresolved_disambiguation 不得忽略，"
+                    "无法唯一确定时必须保留显式的待确认分支，而不是自行猜测。"
                     "每个 req_id 至少一个操作；GET 查询必须定义具体筛选请求字段和列表响应字段；"
                     "写操作必须定义具体业务字段、状态、错误响应和鉴权语义；隐私、授权、审计、状态机、"
                     "文件上传等需求必须在 operations、field_bounds、data_model、nonfunctional 中有对应设计。"
@@ -647,6 +650,10 @@ class LocalAgentGateway:
                     },
                     "previous_semantic_risks": previous.get("risks", []),
                     "previous_semantic_signoffs": previous.get("signoffs", []),
+                    "design_decisions": design_spec.get("design_decisions") or [],
+                    "unresolved_disambiguation": (
+                        (design_spec.get("disambiguation") or {}).get("unresolved") or []
+                    ),
                     "user_context": extra_context or [],
                 },
                 context={
@@ -835,6 +842,8 @@ class LocalAgentGateway:
                         "【严格引用纪律】判断必须严格基于 design_spec 中的 requirements、design_entries、"
                         "contract 原文：每条 risks 必须引用具体的 op_id / 字段名 / 错误码，并复述契约中"
                         "相关原文片段；如果你在契约里找不到你所描述的规则或冲突，就不得臆造它。"
+                        "design_decisions 是确定性规则给出的既定裁决，应视为已裁决口径，不得因需求原文歧义"
+                        "而判冲突；只有当契约未落实该裁决，或裁决与需求明确矛盾时才计入 risks。"
                         "对于契约已明确定义的口径（权限主体、状态流转、错误码映射、隔离策略、分页上限、"
                         "变更记录等），应视为已裁决，不得因需求原文措辞差异或你自己的不同解读而判定冲突；"
                         "只有在契约文本确实自相矛盾、缺失或不可实现时才判 PENDING_AGENT_REVIEW。"
@@ -856,6 +865,10 @@ class LocalAgentGateway:
                         "previous_semantic_signoffs": (
                             (design_spec.get("design_review") or {}).get("semantic_review") or {}
                         ).get("signoffs", []),
+                        "design_decisions": design_spec.get("design_decisions") or [],
+                        "unresolved_disambiguation": (
+                            (design_spec.get("disambiguation") or {}).get("unresolved") or []
+                        ),
                         "user_context": extra_context or [],
                     },
                     context={"run_id": run_id, "node_id": "DESIGN_SEMANTIC_REVIEW", "role": role, "max_tokens": 8192},

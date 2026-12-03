@@ -12,7 +12,7 @@ from typing import Any
 
 # R1 权限主体
 _PERMISSION_ANY = re.compile(r"任意成员|所有成员|任一成员|成员可|成员可以")
-_PERMISSION_OWN = re.compile(r"仅.{0,10}(本人|自己|相关)|只能操作自己")
+_PERMISSION_OWN = re.compile(r"(?:仅|只能)(?:可|能)?操作(?:自己|本人|相关)|仅限(?:本人|自己|相关)")
 _PERMISSION_ADMIN = re.compile(r"管理员")
 # R2 状态口径
 _STATE_WORDS = ("待办", "进行中", "阻塞", "完成", "未完成", "已完成")

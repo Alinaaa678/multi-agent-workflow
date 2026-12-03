@@ -43,6 +43,8 @@ jobs:
           python -m tests.smoke
       - name: Verify second-stage closed loop
         run: python workflow_runtime/verify_contracts.py
+      - name: Verify stage-one semantic evidence
+        run: python workflow_runtime/verify_stage1.py
 
   frontend:
     runs-on: ubuntu-latest

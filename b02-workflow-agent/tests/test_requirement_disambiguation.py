@@ -30,6 +30,13 @@ class DisambiguationTests(unittest.TestCase):
         self.assertEqual("permission_conflict", result["unresolved"][0]["category"])
         self.assertEqual({"R2", "R7"}, set(result["unresolved"][0]["applies_to"]))
 
+    def test_view_scope_is_not_a_permission_restriction(self):
+        result = disambiguate([
+            req("R1", "成员可创建任务。"),
+            req("R3", "我的任务视图仅看到自己负责的未完成任务。"),
+        ])
+        self.assertEqual([], result["unresolved"])
+
     def test_state_scope_undefined(self):
         result = disambiguate([req("R3", "按负责人展示当前成员未完成任务。")])
         cats = {d["category"] for d in result["decisions"]}

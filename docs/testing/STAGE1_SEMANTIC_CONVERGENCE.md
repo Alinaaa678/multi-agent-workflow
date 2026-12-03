@@ -30,7 +30,7 @@
 
 ## 3. 攻坚机制（三步）
 
-1. **需求消歧**（`backend/requirement_disambiguation.py`）：把权限主体、状态口径、隔离策略、外键错误码等歧义转成明确裁决，逐条可追溯、可人工覆盖（见 `docs/team/B-阶段1需求消歧规则.md`）。
+1. **需求消歧**（`backend/requirement_disambiguation.py`）：把权限主体、状态口径、隔离策略、外键错误码等歧义转成明确裁决，逐条可追溯、可人工覆盖（见 `docs/team/B-阶段1需求消歧规则.md`）。该规则由 `phase_bridge.r1_to_design_spec` 在 R1 → 设计规格时确定性执行，`design_decisions` 与 `unresolved` 会进入设计细化和四角色语义评审的 prompt，不再只是孤立原型。
 2. **语义评审 prompt 加固**（`backend/adapters.py`）：强制每条 risks 引用契约原文（op_id/字段/错误码），禁止声称契约包含实际没有的规则；契约已定义的裁决视为既定。
 3. **确定性设计合成**（`workflow_runtime/run_full_synth_case.py`）：按消歧裁决生成逐边界闭合的契约，尤其把 R5 提醒做成幂等（去重命中返回 200 + `already_sent`）、独立服务鉴权错误码、去重键持久化，消除自相矛盾。
 
@@ -44,6 +44,9 @@
 | 语义评审 | **`PASSED`**，四角色 `Agree × 4`，0 风险 |
 | 规格规模 | 11 个接口 / 4 个实体 / 14 个错误码 |
 | 基线 | `BL-RUN-FULLSYNTH-B8A8729B`，含 sha256 与确认角色 |
+| 来源标注 | 基线 `generation_source=llm`（继承 R1 的真实讨论来源）；契约 `design_generation_source=deterministic-synth`，不冒充模型生成 |
+| 消歧结果 | 3 条默认裁决（权限主体、状态口径、外键错误码），`unresolved=0` |
+| 可复现证据 | `b01-spec-planner/docs/fixtures/team-todo-fullsynth.evidence.json`（入库快照） |
 
 消歧口径（需团队确认的默认裁决，均可人工覆盖）：
 
@@ -68,13 +71,22 @@ python workflow_runtime/run_full_synth_case.py
 # 3) 对新 run 触发真实四角色语义评审
 #    POST http://127.0.0.1:7120/api/runs/<RUN_ID>/semantic-review
 
-# 4) 阶段一验收（确定性校验自检 + 存在语义通过案例）
+# 4) 把语义通过结果导出为可入库证据（审查后提交）
+python workflow_runtime/export_stage1_evidence.py <RUN_ID> \
+    --case-id team-todo-fullsynth \
+    --out b01-spec-planner/docs/fixtures/team-todo-fullsynth.evidence.json
+
+# 5) 阶段一验收（确定性校验自检 + 校验入库证据的签核/来源/结构/内容哈希）
 python workflow_runtime/verify_stage1.py
 ```
+
+`verify_stage1.py` 优先读取入库 evidence，因此干净克隆（没有本地 `data/RUN-*.json`）也能通过；
+本地运行库只作为开发机附加证据，不作为 CI 前提。
 
 ## 6. 诚实边界
 
 1. **原始教材案例仍 PENDING**；本轮通过的是"消歧后需求 + 确定性设计 + 加固评审"的合成案例，不冒充原始案例自收敛。
-2. 合成案例的需求文本按消歧裁决改写（R3 由用户拍板，其余为默认裁决），团队应审阅并留痕。
-3. 语义评审依赖真实模型与有效 Key（有费用）；CI 默认不调用真实模型。
-4. `run_full_synth_case.py` 属确定性设计合成，证明"干净、自洽的契约可稳定通过真实语义评审"，不证明"LLM 对任意矛盾需求都能自动消歧"。
+2. 合成案例的需求文本按消歧裁决改写（R3 由用户拍板，其余为默认裁决），团队应审阅并留痕；改写事实记录在证据的 `provenance` 与 R1 的 `generation_note` 中。
+3. 语义评审依赖真实模型与有效 Key（有费用）；CI 默认不调用真实模型，只校验已入库证据。
+4. `run_full_synth_case.py` 属确定性设计合成，`generation_source=deterministic-synth`，不标记为模型生成；它证明"干净、自洽的契约可稳定通过真实语义评审"，不证明"LLM 对任意矛盾需求都能自动消歧"。
+5. 消歧规则是关键词/正则的确定性原型，不是语义理解；人工逐条覆盖的 UI 入口尚未实现，团队评审时应把默认裁决当作可推翻的假设。

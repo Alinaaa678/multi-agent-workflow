@@ -108,6 +108,7 @@ cd multi-agent-workflow
 
 # 1) 确认基线是绿的
 python workflow_runtime/verify_contracts.py              # 契约一致性
+python workflow_runtime/verify_stage1.py                 # 阶段一语义证据（入库快照可复核）
 python -m workflow_runtime pipeline --scenario success   # 闭环冒烟，期望 24/24
 
 # 2) 读文档（顺序见 docs/TEAM_DIVISION.md 第〇节）

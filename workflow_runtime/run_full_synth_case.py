@@ -265,6 +265,13 @@ def main():
         if r["req_id"] in DISAMBIG else r
         for r in r1["requirements"]
     ]
+    r1["generation_note"] = "需求文本按确定性消歧裁决改写；原始讨论见 RUN-5AC5BBFBB1"
+    r1["confirmation_note"] = "confirmed_by 来自 RUN-5AC5BBFBB1 的原始 R1；改写后的文本未重新经四角色确认"
+    r1["derived_from_run"] = "RUN-5AC5BBFBB1"
+    r1.pop("sha256", None)
+    r1.pop("r1_id", None)
+    r1_sha256 = _r1_content_hash(r1)
+    r1.update({"sha256": r1_sha256, "r1_id": f"R1-{r1_sha256[:12]}", "revision": 1, "parent_r1_id": None})
     contract = synth()
     rid = "RUN-FULLSYNTH-" + uuid.uuid4().hex[:8].upper()
     now = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
@@ -277,7 +284,7 @@ def main():
             "assumptions": [], "claims": [], "clusters": [], "objections": [],
             "stances": [], "decisions": [], "requirements_draft": {},
             "r1": r1,
-            "design_refinement": {"contract": contract, "summary": "确定性合成完整 7 条（未完成含阻塞）", "generation_source": "llm", "r1_sha256": _r1_content_hash(r1)},
+            "design_refinement": {"contract": contract, "summary": "确定性合成完整 7 条（未完成含阻塞）", "generation_source": "deterministic-synth", "r1_sha256": _r1_content_hash(r1)},
         },
     }
     spec = r1_to_design_spec(run, None)

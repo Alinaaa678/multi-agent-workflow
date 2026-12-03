@@ -23,6 +23,7 @@ from workflow_runtime.canonical import canonical_hash
 
 from .adapters import ROLES
 from .errors import WorkflowError
+from .requirement_disambiguation import disambiguate
 
 
 _HTTP_METHOD_KEYWORDS = (
@@ -47,6 +48,9 @@ _FIELD_NAMES = {
     "image": "images",
     "attachment": "attachments",
 }
+# 允许进入桥接的细化来源：真实模型，以及按已裁决口径确定性合成的契约。
+# 后者必须显式标注，不能伪装成模型产出。
+_REFINEMENT_SOURCES = ("llm", "deterministic-synth")
 
 
 def _slug(value: str) -> str:
@@ -403,10 +407,11 @@ def r1_to_design_spec(run: dict[str, Any], baseline_history: Any = None) -> dict
             "constraints": constraints,
         })
 
+    disambiguation = disambiguate(requirements, str(run.get("constraints") or ""))
     r1_sha256 = _r1_content_hash(r1)
     refinement = board.get("design_refinement") or {}
     refinement_used = (
-        refinement.get("generation_source") == "llm"
+        refinement.get("generation_source") in _REFINEMENT_SOURCES
         and refinement.get("r1_sha256") == r1_sha256
         and isinstance(refinement.get("contract"), dict)
     )
@@ -490,6 +495,9 @@ def r1_to_design_spec(run: dict[str, Any], baseline_history: Any = None) -> dict
         "sha256": content_hash,
         "confirmed_by": list(r1.get("confirmed_by") or []),
         "generation_source": "rules" if source == "local-heuristic" else source,
+        "design_generation_source": (
+            refinement["generation_source"] if refinement_used else "deterministic-rules"
+        ),
     }
     return {
         "schema_version": "b01.spec.v1",
@@ -501,6 +509,11 @@ def r1_to_design_spec(run: dict[str, Any], baseline_history: Any = None) -> dict
         "requirements": requirements,
         "design_entries": design_entries,
         "contract": {**contract, "contract_version": contract_version},
+        "design_decisions": disambiguation["decisions"],
+        "disambiguation": {
+            "unresolved": disambiguation["unresolved"],
+            "summary": disambiguation["summary"],
+        },
         "design_review": design_review,
         "design_refinement": {
             "generation_source": refinement["generation_source"],
