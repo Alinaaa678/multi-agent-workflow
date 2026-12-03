@@ -56,7 +56,7 @@ npm run test
 
 最近本地回归：B01 54 passed；B02 183 tests OK；B03 56 passed；B04 684 passed / 1 skipped（需要既有 Linux 镜像和 Docker）；B06 80 passed；跨模块 17 项、契约 11 项通过；前端 24 tests、build 与 lint 通过。
 
-真实 runner 活动案例 `TASK-RUN-C3-20261130151957` 为 23/23 任务成功、182 个事件、回放一致，并完成浏览器核心交互实测。教材案例的语义复审和新版 mock 消费证据单独记录在 `testing/REAL_ACCEPTANCE_REPORT.md`，不与上述确定性测试混算。
+教材案例的语义复审与模拟消费记录见 [真实验收报告](testing/REAL_ACCEPTANCE_REPORT.md)。
 
 ## 四、已知限制
 

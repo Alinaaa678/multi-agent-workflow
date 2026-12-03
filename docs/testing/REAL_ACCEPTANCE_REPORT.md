@@ -39,57 +39,12 @@ r2、r3、r4、r5 与最新可复核 r6 的真实语义结论均保留为 `PENDI
 
 ### 复审候选（2026-12-03）
 
-``python workflow_runtime/prepare_textbook_review.py`` 从已归档的 r6 准备独立运行 JSON 和未发布的候选规格。
+`python workflow_runtime/prepare_textbook_review.py` 从已归档的 r6 准备独立运行 JSON 和未发布的候选规格。
 候选补齐详情接口、列表鉴权与限流顺序、联系方式授权、举报错误码、审计枚举、撮合状态和未实测指标规则。
 确定性结构检查通过，mock 下游运行 45/45 项通过且回放一致。候选状态为 ``PENDING_AGENT_REVIEW``，等待四角色真实复审。
 原 r6 运行、哈希和签核作为候选的来源。
 
-## 3. 校园活动报名与签到工具：真实 runner 与浏览器
-
-最终成功运行不覆盖旧失败历史。`TASK-RUN-C3-20261130112341` 的阻断证据保存在 `work/_validation/campus-activity-signup.failed-TASK-RUN-C3-20261130112341.json`；`TASK-RUN-C3-20261130134157` 的最终交付质量失败证据保存在 `work/_validation/campus-activity-signup.failed-TASK-RUN-C3-20261130134157.final-delivery-quality.json`。后者记录了 T21 网络/截断技术恢复后成功，以及 T23 最终 `CHECKS_FAILED`；业务/质量失败没有被技术恢复绕过。
-
-| 字段 | 实际结果 |
-|---|---|
-| 真实讨论来源 | `RUN-577464C9A0` |
-| 输入基线 | `BL-RUN-577464C9A0`，`generation_source=llm` |
-| 输入基线 SHA-256 | `079af8fedbf3a872f84b80fc780e4454be4915707ff749888c5e43253ae045c3` |
-| 真实 runner run_id | `TASK-RUN-C3-20261130151957` |
-| 计划与执行 | `PLAN-project-13b8f32d-v1.0`；23/23 任务 `SUCCEEDED`；`simulated=false` |
-| 事件与回放 | 182 个事件；`consistent=true`；无 mismatches |
-| 模型调用 | DeepSeek `deepseek-chat`，24 次 |
-| usage 合计 | 输入 380507 tokens；输出 49475 tokens |
-| 产物 | 24 个当前交付文件；逐个 SHA-256 见 `campus-activity-signup.c3.json` |
-| 原始 `index.html` SHA-256 | `8d3a74ee3e2203178bce22ec801a4a549ccdf979108fc3c79038850859ffc61a` |
-| 集成补丁后 `index.html` SHA-256 | `cf99cb3d556b13c083a6148f0ab2b4d2e909c73124eb2e638ce50f2b6529cd4e` |
-| 预览 | `http://127.0.0.1:7100/preview/TASK-RUN-C3-20261130151957/` |
-| 浏览器核心交互 | **PASS**，下表逐项实测；案例登记为 **C3** |
-
-### 3.1 中间静态报告与最终运行时证据的边界
-
-T22 的原始 JSON 报告保持不改：它是对中间候选产物的静态审查，`runtime=UNVERIFIED`，两个静态用例 FAIL，并列出 6 个开放 blocker。该报告不能被改写成通过，也不能单独用来宣称最终网页可用。最终 C3 结论来自同一运行的 T23 单页交付、下述明确登记的集成补丁，以及补丁后浏览器实际操作；两类证据分别保存。
-
-首次浏览器操作发现原始 runner 页面允许未登录用户直接进入活动列表，不满足 R1。随后仅对未入库的 T23 `index.html` 施加 **Agent 辅助的 runner 后集成补丁**：未登录访问非登录页时跳转统一登录并保存原目标，登录后返回；学生访问汇总时回到活动列表并提示仅组织者可查看。原始 T23 事件及产物哈希不变，补丁后哈希单独登记，不把补丁伪装成模型原始输出。
-
-### 3.2 补丁后浏览器逐项实测
-
-| 需求 | 实际操作 | 观察结果 | 结论 |
-|---|---|---|---|
-| R1 | 未登录点击“创建活动”；组织者登录 | 回到统一登录并提示先登录；登录成功后返回创建活动原目标页 | PASS |
-| R1 / R6 | 学生点击“汇总” | 回到活动列表，提示“仅组织者可查看报名与签到汇总” | PASS |
-| R2 | 空表单提交；创建 ACT-003 与已截止的 ACT-004 | 显示活动名称、人数上限、截止时间、开始时间四项错误；创建后列表展示人数上限与截止时间 | PASS |
-| R3 | 学生 1 报名 ACT-003 | 报名成功，列表显示已报名 1 / 上限 1 | PASS |
-| R3 | 学生 1 报名 ACT-004 | 拒绝并提示“已超过报名截止时间” | PASS |
-| R3 | 学生 2 在满员时报名 ACT-003 | 拒绝并提示“人数已达上限 1” | PASS |
-| R5 | 组织者给当时未报名的学生 2 签到 | 拒绝并提示“该学生未报名此活动” | PASS |
-| R4 | 学生 1 取消 ACT-003；学生 2 再报名 | 学生 1 的记录显示“已取消”；学生 2 随后报名成功，证明名额已释放 | PASS |
-| R5 | 组织者给学生 2 连续签到两次 | 首次“签到成功”；第二次提示“已签到，请勿重复核验” | PASS |
-| R6 | 组织者查询 ACT-003 汇总 | 报名人数 1、签到人数 1、未签到 0、未签到名单无 | PASS |
-| R7 | 组织者查询 ACT-003 审计 | 学生 1 报名/取消、学生 2 报名、组织者签到共 4 条，均带操作者与时间 | PASS |
-| R7 | 学生 1 查询同一活动审计 | 仅显示学生 1 自己的报名与取消记录，不出现学生 2 | PASS |
-
-限制：通过的是本地内存单页演示的核心交互，不是生产系统验收；真实 SSO、后端持久化、并发、性能与其他未测边界仍不宣称通过。机器可读逐项记录、初始问题、补丁类型与当前产物哈希见 `campus-activity-signup.c3.json`。
-
-## 4. 复现步骤
+## 3. 复现步骤
 
 ```powershell
 # 1) 启动统一服务；另在 7100 页面保存并启用有效模型 Key
@@ -100,9 +55,4 @@ python -m backend.app --host 127.0.0.1 --port 7100 --execution-mode runner
 # 复用已确认的真实教材讨论，只重跑设计细化与语义复审
 $env:TEXTBOOK_EXISTING_RUN_ID = "RUN-71011FF33D"
 python workflow_runtime/run_real_c2_textbook.py
-
-# 3) 创建全新的活动真实运行
-python workflow_runtime/run_real_c3_activity.py
 ```
-
-服务中断后可设置 `C3_EXISTING_RUN_ID` 恢复同一活动运行；不得为“干净成功证据”覆盖失败记录。本报告的原始执行证据位于 `work/_validation/`，入库案例证据仅保存可复现记录与产物哈希，大体积网页产物本身默认不入库。

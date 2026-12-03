@@ -132,7 +132,7 @@ class PrdDocumentTests(unittest.TestCase):
         run = self.controller.create_run("构建活动报名工具")
         updated = self.controller.update_prd(run["run_id"], {
             "expected_revision": 0,
-            "title": "构建活动报名与签到工具",
+            "title": "构建设备借用管理工具",
             "overview": {"constraints": "移动端", "problem": "报名统计费时", "assumptions": ["复用登录"]},
             "proposal": "先完成活动发布、报名和签到。",
             "requirements": [{
@@ -148,7 +148,7 @@ class PrdDocumentTests(unittest.TestCase):
         document = build_prd_document(self.controller.get(run["run_id"]))
         self.assertEqual(1, document["revision"])
         self.assertEqual("user-edit", document["generation_source"])
-        self.assertEqual("构建活动报名与签到工具", document["title"])
+        self.assertEqual("构建设备借用管理工具", document["title"])
         published = self.controller.run_until_control_point(run["run_id"])
         self.assertEqual("COMPLETED", published["status"])
         self.assertEqual("组织者可以发布活动", published["blackboard"]["r1"]["requirements"][0]["description"])
