@@ -1171,7 +1171,13 @@ class RequirementGateway:
 
     def _prepare_locally(self, blackboard: dict) -> dict:
         idea = str(blackboard.get("idea") or "通用软件系统")
-        requirements, scope = local_requirements(idea)
+        feedback = [
+            item["content"] for item in blackboard.get("feedback_writebacks") or []
+            if isinstance(item.get("content"), str)
+        ]
+        requirements, scope = local_requirements(
+            idea, str(blackboard.get("constraints") or ""), feedback=feedback
+        )
         return self._draft(requirements, blackboard, source="local-heuristic", scope=scope)
 
     @staticmethod

@@ -1,5 +1,51 @@
 from __future__ import annotations
 
+import re
+
+
+_DOMAINS = (
+    ("video", ("短视频", "视频分享", "视频发布")),
+    ("game", ("小游戏", "翻牌", "闯关游戏", "休闲游戏", "puzzle game")),
+    ("chat", ("微信", "聊天", "交友", "社交", "即时消息", "即时通讯", "通讯")),
+    ("lost", ("失物", "招领", "物品", "认领")),
+    ("booking", ("预约", "设备", "借用", "实验室", "会议室")),
+    ("shopping", ("购物", "商城", "电商", "shopping")),
+)
+_ACCEPTANCE_LABEL = re.compile(r"^(?:验收(?:条件|标准|规则)?|接受标准)\s*[：:]\s*")
+_ACCEPTANCE_TRIGGER = re.compile(r"如果|若|当|输入|提交|勾选|点击|发送|为空|缺少|失败|成功|超过|时|后")
+_ACCEPTANCE_RESULT = re.compile(r"提示|显示|新增|添加|标记|保留|拒绝|允许|返回|增加|保持|恢复|翻回")
+_EXCEPTION = re.compile(r"失败|拒绝|不匹配|为空|空标题|纯空格|超过|缺少|不足|不可")
+
+
+def _domain(idea: str) -> str:
+    text = re.sub(r"微信(?:小程序|登录|支付|授权|分享|通知)", "", idea.lower())
+    title = re.split(r"[。！？；;：:\n]", text, maxsplit=1)[0]
+    return next(
+        (name for scope in (title, text) for name, terms in _DOMAINS if any(term in scope for term in terms)),
+        "",
+    )
+
+
+def _user_acceptance(*sections: str) -> list[str]:
+    checks: list[str] = []
+    for section in sections:
+        in_acceptance = False
+        for part in re.findall(r"[^。！？?；;\n]+[。！？?]?", section):
+            if part.endswith(("？", "?")):
+                continue
+            line = re.sub(r"^\s*(?:[-*•]\s*|\d+[.、)）]\s*)?", "", part.rstrip("。！")).strip()
+            label = _ACCEPTANCE_LABEL.match(line)
+            if label:
+                in_acceptance = True
+                line = line[label.end():].strip()
+            elif re.match(r"^(?:约束|范围|非功能|待确认|目标)\s*[：:]", line):
+                in_acceptance = False
+            if line and not line.startswith(("是否", "待定", "待确认", "请确认")) and (
+                in_acceptance or (len(line) >= 5 and _ACCEPTANCE_TRIGGER.search(line) and _ACCEPTANCE_RESULT.search(line))
+            ):
+                checks.append(line)
+    return list(dict.fromkeys(checks))
+
 
 def _field(name: str, label: str, kind: str = "string", *, required: bool = True) -> dict:
     return {"name": name, "label": label, "type": kind, "required": required}
@@ -13,11 +59,14 @@ def _requirement(title, description, actor, *, before, steps, failures, checks, 
     }
 
 
-def local_requirements(idea: str) -> tuple[list[dict], dict]:
+def local_requirements(
+    idea: str, constraints: str = "", *, feedback: list[str] | None = None
+) -> tuple[list[dict], dict]:
     """按可识别的业务类型提供初版流程，无法确定的使用范围留在待确认项中。"""
-    idea_lower = idea.lower()
+    domain = _domain(idea)
+    user_checks = _user_acceptance(idea, constraints, *(feedback or []))
     scope: dict[str, list[str]] = {}
-    if any(word in idea_lower for word in ("短视频", "视频分享", "视频发布")):
+    if domain == "video":
         rows = [
             _requirement("发布短视频", "创作者可以上传视频、填写标题并发布。", "创作者",
                          before=("创作者已登录，已选择要上传的视频。",),
@@ -48,7 +97,21 @@ def local_requirements(idea: str) -> tuple[list[dict], dict]:
                          fields=(_field("video_id", "视频编号"),), returns=(_field("status", "发布状态"),), priority="Should"),
         ]
         scope["open_questions"] = ["首期允许的视频格式、时长、文件大小和观看权限需确认。"]
-    elif any(word in idea_lower for word in ("微信", "聊天", "交友", "社交", "即时消息", "通讯")):
+    elif domain == "game":
+        rows = [
+            _requirement("开始与重开游戏", "玩家可以开始一局游戏或重新开始。", "玩家",
+                         before=("玩家已打开游戏页面。",),
+                         steps=("开始游戏。", "显示本局初始状态。", "重开时按当前规则初始化。"),
+                         failures=("页面无法初始化时显示失败原因并允许重试。",),
+                         checks=("开始与重开均能进入可操作的初始状态。",)),
+            _requirement("执行游戏操作与结算", "玩家可按已确认的规则操作并查看本局结果。", "玩家",
+                         before=("游戏处于可操作状态。",),
+                         steps=("接收本局操作。", "按当前规则更新进度或分数。", "达到结束条件后展示结果。"),
+                         failures=("无效操作不推进本局状态。",),
+                         checks=("规则允许的操作更新相应状态。", "结束时能查看本局结果。")),
+        ]
+        scope["open_questions"] = ["请确认本局的操作规则、结束条件及分数是否跨局保存。"]
+    elif domain == "chat":
         rows = [
             _requirement("账号与资料", "用户可以安全注册、登录并管理个人资料。", "账号用户",
                          before=("用户具备已确认的注册或登录凭据。",),
@@ -73,7 +136,7 @@ def local_requirements(idea: str) -> tuple[list[dict], dict]:
                          checks=("未授权用户不能读取会话。", "已受理的举报有可追溯记录。"),
                          fields=(_field("message_id", "消息编号"), _field("reason", "举报原因")), priority="Should"),
         ]
-    elif any(word in idea_lower for word in ("失物", "招领", "物品", "认领")):
+    elif domain == "lost":
         rows = [
             _requirement("发布失物信息", "发布者可以录入失物图片、位置与时间。", "发布者",
                          before=("发布者已登录。",), steps=("填写物品及发现地点和时间。", "提交后保存并显示发布记录。"),
@@ -99,7 +162,7 @@ def local_requirements(idea: str) -> tuple[list[dict], dict]:
                          checks=("发布者和认领者能看到完成状态。", "已关闭物品不再出现在默认待认领列表。"),
                          fields=(_field("claim_id", "认领编号"),), priority="Should"),
         ]
-    elif any(word in idea_lower for word in ("预约", "设备", "借用", "实验室", "会议室")):
+    elif domain == "booking":
         rows = [
             _requirement("维护可预约资源", "管理员可以维护资源及其可用状态。", "资源管理员",
                          before=("管理员有资源维护权限。",), steps=("输入资源编号和名称。", "设置可用状态并保存。"),
@@ -116,7 +179,7 @@ def local_requirements(idea: str) -> tuple[list[dict], dict]:
                          checks=("审批结果保留操作人和时间。", "被拒申请能看到原因。"),
                          fields=(_field("reservation_id", "预约编号"), _field("decision", "审核决定"), _field("reason", "审核原因", required=False))),
         ]
-    elif any(word in idea_lower for word in ("购物", "商城", "电商", "shopping")):
+    elif domain == "shopping":
         rows = [
             _requirement("浏览商品", "用户可以查找商品并查看价格和当前库存状态。", "购物用户",
                          before=("商品允许展示。",), steps=("打开列表并按关键词搜索。", "选择结果查看详细信息。"),
@@ -134,6 +197,9 @@ def local_requirements(idea: str) -> tuple[list[dict], dict]:
                          fields=(_field("cart_id", "购物车编号"),), returns=(_field("order_id", "订单编号"), _field("status", "订单状态"))),
         ]
         scope["open_questions"] = ["首期是否需要真实支付、物流或售后退款，以及各自的验收范围需确认。"]
+    elif user_checks:
+        rows = []
+        scope["open_questions"] = ["待确认与具体操作相关的参与者和业务数据。"]
     else:
         rows = [
             _requirement("完成核心业务操作", f"用户可以进入「{idea}」的核心流程并获得结果。", "目标用户（待确认）",
@@ -150,6 +216,17 @@ def local_requirements(idea: str) -> tuple[list[dict], dict]:
                          checks=("未经授权的操作不会产生状态变更。", "失败信息能区分权限问题与输入问题。")),
         ]
         scope["open_questions"] = ["核心业务的具体参与者、业务字段、权限矩阵与完成标准需确认。"]
+
+    if user_checks:
+        extra = [check for check in user_checks if not any(check in row["acceptance"] for row in rows)]
+        if extra:
+            rows.append(_requirement(
+                "用户指定的业务行为", "。".join(extra) + "。", "使用者",
+                before=(),
+                steps=[check for check in extra if not _EXCEPTION.search(check)],
+                failures=[check for check in extra if _EXCEPTION.search(check)],
+                checks=extra,
+            ))
 
     for index, row in enumerate(rows, 1):
         row["req_id"] = f"REQ-{index:02d}"
