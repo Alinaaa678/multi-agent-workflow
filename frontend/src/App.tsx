@@ -178,6 +178,11 @@ function App() {
     pollIntervalMs: isReal ? 3000 : 0,
   });
   const hasCurrentRun = Boolean(submittedRunId && real.meta?.run_id === submittedRunId);
+  const taskRunStatus = hasCurrentRun ? real.meta?.status : undefined;
+  const taskRunActive = taskRunStatus === 'RUNNING' || taskRunStatus === 'READY';
+  const taskRunPaused = taskRunStatus === 'PAUSED';
+  const canDriveTaskRun = isReal && taskRunActive && !real.loading && !real.controlPending;
+  const canStopTaskRun = isReal && (taskRunActive || taskRunPaused) && !real.controlPending;
   const sourceDiscussionId = hasCurrentRun ? real.meta?.source_discussion_run_id : null;
   const observation = useObservation({
     baseUrl: apiBase,
@@ -1052,8 +1057,13 @@ function App() {
 
               <div className="run-controls">
                 <strong>运行控制</strong>
-                <button onClick={() => void real.step()} disabled={!isReal || !submittedRunId || real.loading}>推进一步</button>
-                <button onClick={() => void real.runToCompletion()} disabled={!isReal || !submittedRunId || real.loading}>运行至完成</button>
+                <button onClick={() => void real.step()} disabled={!canDriveTaskRun}>推进一步</button>
+                <button onClick={() => void real.runToCompletion()} disabled={!canDriveTaskRun}>运行至完成</button>
+                <button onClick={() => void real.changeControl('pause')} disabled={!canStopTaskRun || !taskRunActive}>暂停</button>
+                <button onClick={() => void real.changeControl('resume')} disabled={!canStopTaskRun || !taskRunPaused}>继续</button>
+                <button onClick={() => void real.changeControl('abort')} disabled={!canStopTaskRun}>中止</button>
+                {taskRunPaused && <span role="status">运行已暂停，已派发任务可以收尾。</span>}
+                {taskRunStatus === 'ABORTED' && <span role="status">运行已中止，已派发任务可以收尾。</span>}
                 <button onClick={() => void real.replay()} disabled={!isReal || !submittedRunId || real.loading}>回放校验</button>
                 <button onClick={() => void real.restore()} disabled={!isReal || !submittedRunId || real.loading}>断点恢复</button>
                 <span className="hint">
@@ -1297,7 +1307,7 @@ function App() {
             onSelectTask={selectTask}
             onStep={() => void real.step()}
             onRun={() => void real.runToCompletion()}
-            canControl={isReal && Boolean(submittedRunId)}
+            canControl={canDriveTaskRun}
             busy={real.loading}
           />
         )}

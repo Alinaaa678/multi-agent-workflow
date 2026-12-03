@@ -358,6 +358,24 @@ class TaskApiTests(unittest.TestCase):
         self.assertEqual(status, 201)
         return plan_id, body["run"]
 
+    def test_task_run_control_commands_and_observations(self):
+        self._start_run("TASK-RUN-CONTROLS")
+        base = "/api/task-runs/TASK-RUN-CONTROLS"
+        for action, expected in (("pause", "PAUSED"), ("resume", "RUNNING"), ("abort", "ABORTED")):
+            status, response = self.call("POST", f"{base}/{action}")
+            self.assertEqual(status, 200, response)
+            self.assertEqual(response["run"]["status"], expected)
+            self.assertEqual(self.call("GET", base)[1]["run"]["status"], expected)
+            if action in ("pause", "abort"):
+                self.assertEqual(self.call("POST", f"{base}/step")[1]["dispatched"], [])
+        self.assertEqual(self.call("POST", f"{base}/resume")[0], 409)
+        self.assertEqual(self.call("GET", f"{base}/restore")[1]["restore"]["run_status"], "ABORTED")
+        observations = self.call("GET", f"{base}/observations")[1]["observations"]
+        controls = {"RUN_PAUSED", "RUN_RESUMED", "RUN_ABORTED"}
+        self.assertEqual([item["payload"]["event_type"] for item in observations
+                          if item["payload"].get("event_type") in controls],
+                         ["RUN_PAUSED", "RUN_RESUMED", "RUN_ABORTED"])
+
     def test_run_lifecycle_and_replay(self):
         _, run = self._start_run("TASK-RUN-T01")
         roots = sum(1 for task in self.plan["tasks"] if not task["depends_on"])

@@ -417,7 +417,10 @@ class RequestHandler(BaseHTTPRequestHandler):
         if len(parts) == 3 and parts[:2] == ["api", "task-plans"]:
             return False
         if len(parts) == 4 and parts[:2] == ["api", "task-runs"]:
-            run_id, action = parts[2], parts[3]
+            run_id, action = unquote(parts[2]), parts[3]
+            if action in ("pause", "resume", "abort"):
+                self._json(api.control_run(run_id, action))
+                return True
             if action == "step":
                 self._json(api.step(run_id, payload))
                 return True

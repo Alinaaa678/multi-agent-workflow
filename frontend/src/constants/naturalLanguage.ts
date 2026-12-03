@@ -20,6 +20,8 @@ export const statusNarrative: Record<TaskStatus, string> = {
 };
 
 export function narrativeForStatus(value: string): string {
+  if (value === 'PAUSED') return '运行已暂停';
+  if (value === 'ABORTED') return '运行已中止';
   return statusNarrative[value as TaskStatus] ?? `状态：${value}`;
 }
 

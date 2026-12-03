@@ -248,9 +248,10 @@ async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   return (await response.json()) as T;
 }
 
-async function postJson<T>(url: string, body: unknown): Promise<T> {
+async function postJson<T>(url: string, body: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch(url, {
     method: 'POST',
+    signal,
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
@@ -395,6 +396,18 @@ export async function controlTaskRun(
   const base = config.baseUrl.replace(/\/+$/, '');
   const runId = encodeURIComponent(config.runId);
   await postJson(`${base}/api/task-runs/${runId}/${action}`, action === 'run' ? { max_steps: maxSteps } : {});
+}
+
+export type TaskRunControlAction = 'pause' | 'resume' | 'abort';
+
+export function changeTaskRunControl(
+  config: TaskApiConfig,
+  action: TaskRunControlAction,
+  signal?: AbortSignal,
+): Promise<{ run: { run_id: string; status: string } }> {
+  const base = config.baseUrl.replace(/\/+$/, '');
+  const runId = encodeURIComponent(config.runId);
+  return postJson(`${base}/api/task-runs/${runId}/${action}`, {}, signal);
 }
 
 export interface RunEventsResult {

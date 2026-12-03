@@ -529,6 +529,9 @@ class TaskApi:
     def step(self, run_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         return self.orchestrator.step(run_id)
 
+    def control_run(self, run_id: str, action: str) -> dict[str, Any]:
+        return {"run": self.orchestrator.control_run(run_id, action)}
+
     def run(self, run_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         raw = payload.get("max_steps", 200)
         try:

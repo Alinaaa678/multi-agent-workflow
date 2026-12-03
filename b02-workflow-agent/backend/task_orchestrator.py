@@ -57,6 +57,10 @@ ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
 
 TERMINAL_STATES = frozenset({"SUCCEEDED"})
 FAILURE_STATES = frozenset({"FAILED", "BLOCKED"})
+RUN_ACTIVE_STATES = frozenset({"READY", "RUNNING"})
+RUN_CONTROLLED_STATES = frozenset({"PAUSED", "ABORTED"})
+RUN_FINISHED_STATES = frozenset({"SUCCEEDED", "FAILED", "BLOCKED"})
+RUN_CONTROL_EVENTS = {"pause": "RUN_PAUSED", "resume": "RUN_RESUMED", "abort": "RUN_ABORTED"}
 
 EVENT_TYPES = (
     "TASK_READY",
@@ -115,6 +119,11 @@ class TaskOrchestrationError(WorkflowError):
 
     def __init__(self, message: str, status: int = 400):
         super().__init__(message, status)
+
+
+class _RunDispatchStopped(TaskOrchestrationError):
+    def __init__(self, status: str):
+        super().__init__(f"任务运行处于 {status}，无法派发新任务。", 409)
 
 
 # candidate_commit 必须是小写十六进制短/长哈希；与 B06 `COMMIT_PATTERN` 一致。
@@ -204,6 +213,8 @@ class TaskOrchestrator:
         self.reviewer = reviewer or _default_reviewer
         self.on_observation = on_observation
         self._lock = threading.RLock()
+        # 控制命令和短暂的派发边界共用此锁，模型与质量门执行时保持可用。
+        self._control_lock = threading.RLock()
 
     # ---------- 计划与运行 ----------
 
@@ -254,6 +265,29 @@ class TaskOrchestrator:
             # E-2：运行创建作为 run 级观测的起点。
             self._observe_run(run, "RUN_CREATED")
             return self.snapshot(identifier)
+
+    def control_run(self, run_id: str, action: str) -> dict[str, str]:
+        if action not in RUN_CONTROL_EVENTS:
+            raise TaskOrchestrationError(f"未知运行控制命令: {action}")
+        with self._control_lock:
+            run = self._require_run(run_id)
+            current = run["status"]
+            if action == "resume":
+                if current in RUN_ACTIVE_STATES:
+                    return {"run_id": run_id, "status": current}
+                if current != "PAUSED":
+                    raise TaskOrchestrationError(f"无法从 {current} 继续任务运行。", 409)
+                status = self._status_from_tasks(run_id)
+            else:
+                status = "PAUSED" if action == "pause" else "ABORTED"
+                allowed = RUN_ACTIVE_STATES | ({"PAUSED"} if action == "abort" else set())
+                if current != status and current not in allowed:
+                    raise TaskOrchestrationError(f"无法把 {current} 任务运行切换到 {status}。", 409)
+            if current != status:
+                self.store.set_run_status(run_id, status)
+                run["status"] = status
+                self._observe_run(run, RUN_CONTROL_EVENTS[action])
+            return {"run_id": run_id, "status": status}
 
     def _require_run(self, run_id: str) -> dict[str, Any]:
         run = self.store.get_run(run_id)
@@ -523,6 +557,8 @@ class TaskOrchestrator:
         """
         with self._lock:
             run = self._require_run(run_id)
+            if run["status"] in RUN_CONTROLLED_STATES:
+                return []
             plan = self._plan_of(run)
             states = {item["task_id"]: item["state"] for item in self.store.list_task_states(run_id)}
             tasks = self._task_map(plan)
@@ -548,40 +584,43 @@ class TaskOrchestrator:
     def dispatch(self, run_id: str, task_id: str) -> dict[str, Any]:
         """派发给 B04 执行；返回执行结果。重复派发被拒绝。"""
         with self._lock:
-            run = self._require_run(run_id)
-            plan = self._plan_of(run)
-            tasks = self._task_map(plan)
-            self._refresh_dependencies(run, plan, tasks)
-            record = self.store.get_task_state(run_id, task_id)
-            if record is None:
-                raise TaskOrchestrationError(f"运行中没有任务 {task_id}")
-            if record["state"] in ("RUNNING", "REVIEWING"):
-                raise TaskOrchestrationError(f"{task_id} 正在 {record['state']}，拒绝重复派发")
-            if record["state"] != "READY":
-                raise TaskOrchestrationError(f"{task_id} 当前 {record['state']}，不是 READY")
+            with self._control_lock:
+                run = self._require_run(run_id)
+                if run["status"] in RUN_CONTROLLED_STATES:
+                    raise _RunDispatchStopped(run["status"])
+                plan = self._plan_of(run)
+                tasks = self._task_map(plan)
+                self._refresh_dependencies(run, plan, tasks)
+                record = self.store.get_task_state(run_id, task_id)
+                if record is None:
+                    raise TaskOrchestrationError(f"运行中没有任务 {task_id}")
+                if record["state"] in ("RUNNING", "REVIEWING"):
+                    raise TaskOrchestrationError(f"{task_id} 正在 {record['state']}，拒绝重复派发")
+                if record["state"] != "READY":
+                    raise TaskOrchestrationError(f"{task_id} 当前 {record['state']}，不是 READY")
 
-            attempt_id = record["attempt_id"] + 1
-            started = now_iso()
-            self._transition(
-                run,
-                task_id,
-                "RUNNING",
-                event_type="TASK_DISPATCHED",
-                payload={"role_id": tasks[task_id].get("role_id"), "block_id": tasks[task_id].get("block_id")},
-                attempt_id=attempt_id,
-                started_at=started,
-                finished_at=None,
-                error=None,
-                blocked_reason=None,
-            )
-            self._emit(
-                run,
-                "TASK_STARTED",
-                task_id,
-                attempt_id=attempt_id,
-                payload={"goal": tasks[task_id].get("goal")},
-            )
-            request = self.build_execution_request(run, tasks[task_id], attempt_id)
+                attempt_id = record["attempt_id"] + 1
+                started = now_iso()
+                self._transition(
+                    run,
+                    task_id,
+                    "RUNNING",
+                    event_type="TASK_DISPATCHED",
+                    payload={"role_id": tasks[task_id].get("role_id"), "block_id": tasks[task_id].get("block_id")},
+                    attempt_id=attempt_id,
+                    started_at=started,
+                    finished_at=None,
+                    error=None,
+                    blocked_reason=None,
+                )
+                self._emit(
+                    run,
+                    "TASK_STARTED",
+                    task_id,
+                    attempt_id=attempt_id,
+                    payload={"goal": tasks[task_id].get("goal")},
+                )
+                request = self.build_execution_request(run, tasks[task_id], attempt_id)
             try:
                 result = self.executor(request)
             except Exception as error:  # 执行器异常按失败处理，不吞掉原因
@@ -1074,8 +1113,11 @@ class TaskOrchestrator:
                     "next_attempt_id": record["attempt_id"] + 1,
                     "retry_count": record["retry_count"],
                 })
-            self._refresh_dependencies(run, plan, tasks)
-            self._sync_run_status(run)
+            with self._control_lock:
+                run = self._require_run(run_id)
+                if run["status"] not in RUN_CONTROLLED_STATES:
+                    self._refresh_dependencies(run, plan, tasks)
+                self._sync_run_status(run)
             return {
                 "run_id": run_id,
                 "recovered_tasks": recovered,
@@ -1090,6 +1132,8 @@ class TaskOrchestrator:
         """
         with self._lock:
             run = self._require_run(run_id)
+            if run["status"] in RUN_CONTROLLED_STATES:
+                raise _RunDispatchStopped(run["status"])
             plan = self._plan_of(run)
             tasks = self._task_map(plan)
             if task_id not in tasks:
@@ -1169,75 +1213,82 @@ class TaskOrchestrator:
     def step(self, run_id: str) -> dict[str, Any]:
         """推进一个调度步：刷新依赖 + 派发一个 READY 任务。"""
         with self._lock:
-            run = self._require_run(run_id)
-            plan = self._plan_of(run)
-            tasks = self._task_map(plan)
-            self._refresh_dependencies(run, plan, tasks)
-            self._sync_run_status(run)
-            ready = [
-                item["task_id"]
-                for item in self.store.list_task_states(run_id)
-                if item["state"] == "READY"
-            ]
-            transitions_before = len(self.store.list_run_events(run_id, limit=1_000_000))
+            with self._control_lock:
+                run = self._require_run(run_id)
+                transitions_before = len(self.store.list_run_events(run_id, limit=1_000_000))
+                if run["status"] in RUN_CONTROLLED_STATES:
+                    return {"run": self.snapshot(run_id), "dispatched": [], "transitions": []}
+                plan = self._plan_of(run)
+                tasks = self._task_map(plan)
+                self._refresh_dependencies(run, plan, tasks)
+                self._sync_run_status(run)
+                ready = [
+                    item["task_id"]
+                    for item in self.store.list_task_states(run_id)
+                    if item["state"] == "READY"
+                ]
+            dispatched = []
             if ready:
-                self.dispatch(run_id, ready[0])
-                self._refresh_dependencies(self._require_run(run_id), plan, tasks)
-                self._sync_run_status(self._require_run(run_id))
+                try:
+                    self.dispatch(run_id, ready[0])
+                except _RunDispatchStopped:
+                    # 暂停或中止在 READY 检查和实际派发之间先到达。
+                    pass
+                else:
+                    dispatched.append(ready[0])
+                    with self._control_lock:
+                        current = self._require_run(run_id)
+                        if current["status"] not in RUN_CONTROLLED_STATES:
+                            self._refresh_dependencies(current, plan, tasks)
+                        self._sync_run_status(current)
             events = self.store.list_run_events(run_id, after_sequence=transitions_before, limit=1_000_000)
-            return {
-                "run": self.snapshot(run_id),
-                "dispatched": ready[:1],
-                "transitions": events,
-            }
+            return {"run": self.snapshot(run_id), "dispatched": dispatched, "transitions": events}
 
     def run(self, run_id: str, *, max_steps: int = 200) -> dict[str, Any]:
         if not isinstance(max_steps, int) or max_steps < 1:
             raise TaskOrchestrationError("max_steps 必须是正整数。")
+        events_before = len(self.store.list_run_events(run_id, limit=1_000_000))
+        steps = 0
+        while steps < max_steps:
+            with self._lock:
+                status = self._require_run(run_id)["status"]
+                if status in RUN_FINISHED_STATES | RUN_CONTROLLED_STATES:
+                    break
+                result = self.step(run_id)
+            if result["run"]["status"] in RUN_CONTROLLED_STATES and not result["transitions"]:
+                break
+            steps += 1
+            if not result["transitions"]:
+                break
         with self._lock:
-            events_before = len(self.store.list_run_events(run_id, limit=1_000_000))
-            steps = 0
-            while steps < max_steps:
-                snapshot = self.snapshot(run_id)
-                if snapshot["status"] in ("SUCCEEDED", "FAILED", "BLOCKED"):
-                    break
-                if not any(item["state"] in ("READY", "PENDING", "WAITING_DEPENDENCY", "RETRYING")
-                           for item in snapshot["tasks"]):
-                    break
-                before = len(self.store.list_run_events(run_id, limit=1_000_000))
-                self.step(run_id)
-                after = len(self.store.list_run_events(run_id, limit=1_000_000))
-                steps += 1
-                if after == before:
-                    break
             events = self.store.list_run_events(run_id, after_sequence=events_before, limit=1_000_000)
-            return {
-                "run": self.snapshot(run_id),
-                "steps": steps,
-                "transitions": events,
-            }
+            return {"run": self.snapshot(run_id), "steps": steps, "transitions": events}
+
+    def _status_from_tasks(self, run_id: str) -> str:
+        states = [item["state"] for item in self.store.list_task_states(run_id)]
+        if not states:
+            return "READY"
+        if all(state == "SUCCEEDED" for state in states):
+            return "SUCCEEDED"
+        if any(state in ("RUNNING", "REVIEWING", "READY", "RETRYING", "WAITING_DEPENDENCY", "PENDING") for state in states):
+            return "RUNNING"
+        if "BLOCKED" in states:
+            return "BLOCKED"
+        return "FAILED"
 
     def _sync_run_status(self, run: dict[str, Any]) -> None:
-        states = [item["state"] for item in self.store.list_task_states(run["run_id"])]
-        if not states:
-            status = "READY"
-        elif all(state == "SUCCEEDED" for state in states):
-            status = "SUCCEEDED"
-        elif any(state in ("RUNNING", "REVIEWING", "READY", "RETRYING", "WAITING_DEPENDENCY", "PENDING") for state in states):
-            status = "RUNNING"
-        elif any(state == "FAILED" for state in states) and any(state == "BLOCKED" for state in states):
-            # 失败与阻断并存时以 BLOCKED 表达“需要人工介入解除阻断”。
-            status = "BLOCKED"
-        elif any(state == "BLOCKED" for state in states):
-            status = "BLOCKED"
-        else:
-            status = "FAILED"
-        if run["status"] != status:
-            self.store.set_run_status(run["run_id"], status)
-            run["status"] = status
-            # E-2：运行进入终态时记一条 run 级观测。
-            if status in ("SUCCEEDED", "FAILED", "BLOCKED"):
-                self._observe_run(run, "RUN_COMPLETED")
+        with self._control_lock:
+            run_id = run["run_id"]
+            current = self._require_run(run_id)["status"]
+            run["status"] = current
+            if current in RUN_CONTROLLED_STATES:
+                return
+            status = self._status_from_tasks(run_id)
+            if current != status:
+                self.store.set_run_status(run_id, status)
+                run["status"] = status
+                if status in RUN_FINISHED_STATES:
+                    self._observe_run(run, "RUN_COMPLETED")
 
     def _observe_run(self, run: dict[str, Any], event_type: str) -> None:
         """E-2：run 级观测钩子；失败不影响编排主链路。"""

@@ -11,6 +11,8 @@ assertions.
 from __future__ import annotations
 
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 import tempfile
 import unittest
 from pathlib import Path
@@ -472,6 +474,56 @@ class DispatchTests(OrchestratorTestCase):
 # --------------------------------------------------------------------------- #
 # 4. State machine
 # --------------------------------------------------------------------------- #
+
+
+class RunControlTests(OrchestratorTestCase):
+    def test_pause_drains_an_active_attempt_and_can_resume_after_reopening(self):
+        entered = threading.Event()
+        release = threading.Event()
+
+        def execute(request):
+            if request["task_id"] == "T01":
+                entered.set()
+                if not release.wait(10):
+                    raise AssertionError("test did not release the active executor")
+            return execution_result(request)
+
+        tasks = [make_task("T01"), make_task("T02", depends_on=("T01",))]
+        orchestrator, run = self.loaded_run(tasks, executor=execute)
+        run_id = run["run_id"]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            running = pool.submit(orchestrator.run, run_id)
+            try:
+                self.assertTrue(entered.wait(5))
+                paused = pool.submit(orchestrator.control_run, run_id, "pause").result(timeout=5)
+                self.assertEqual(paused["status"], "PAUSED")
+            finally:
+                release.set()
+            stopped = running.result(timeout=5)["run"]
+        self.assertEqual((stopped["status"], stopped["completed"]), ("PAUSED", 1))
+        self.assertEqual([event["task_id"] for event in self.events_of_type(run_id, "TASK_DISPATCHED")], ["T01"])
+        reopened = self.build()
+        self.assertEqual(reopened.run(run_id)["steps"], 0)
+        self.assertEqual(reopened.control_run(run_id, "resume")["status"], "RUNNING")
+        final = reopened.run(run_id)["run"]
+        self.assertEqual((final["status"], final["completed"]), ("SUCCEEDED", 2))
+        self.assertTrue(reopened.replay(run_id)["consistent"])
+
+    def test_abort_is_persistent_and_never_reopens_dispatch(self):
+        orchestrator, run = self.loaded_run([make_task("T01")])
+        run_id = run["run_id"]
+        orchestrator.control_run(run_id, "pause")
+        self.assertEqual(orchestrator.control_run(run_id, "abort")["status"], "ABORTED")
+        reopened = self.build()
+        self.assertEqual(reopened.control_run(run_id, "abort")["status"], "ABORTED")
+        self.assertEqual(reopened.ready_tasks(run_id), [])
+        self.assertEqual(reopened.step(run_id)["dispatched"], [])
+        self.assertEqual(reopened.run(run_id)["steps"], 0)
+        self.assertEqual(self.store.restore_run(run_id)["resumable_tasks"], [])
+        with self.assertRaisesRegex(TaskOrchestrationError, "ABORTED"):
+            reopened.control_run(run_id, "resume")
+        with self.assertRaisesRegex(TaskOrchestrationError, "ABORTED"):
+            reopened.dispatch(run_id, "T01")
 
 
 class TransitionTableTests(OrchestratorTestCase):

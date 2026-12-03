@@ -215,7 +215,10 @@ R1 与设计规格分别形成父链。
 | GET | `/api/task-runs` | 运行列表 |
 | GET | `/api/task-runs/{run_id}` | 运行快照 |
 | POST | `/api/task-runs/{run_id}/step` | 推进一个调度步 |
-| POST | `/api/task-runs/{run_id}/run` | 推进直到收敛或步数上限 |
+| POST | `/api/task-runs/{run_id}/run` | 推进直到收敛、暂停、中止或步数上限 |
+| POST | `/api/task-runs/{run_id}/pause` | 暂停新派发 |
+| POST | `/api/task-runs/{run_id}/resume` | 恢复派发资格，可继续调用 step 或 run |
+| POST | `/api/task-runs/{run_id}/abort` | 终止后续派发，保留已有任务、事件与产物 |
 | GET | `/api/task-runs/{run_id}/events` | 事件列表（`after`/`limit`） |
 | GET | `/api/task-runs/{run_id}/dag` | DAG 视图（节点+边） |
 | POST | `/api/task-runs/{run_id}/replay` | 事件回放并与快照比对 |
@@ -228,6 +231,11 @@ R1 与设计规格分别形成父链。
 | POST | `/api/runs/{run_id}/refine-design` | 方案整合者按每批至多两条需求细化契约，创建带父链的新设计基线并使旧评审失效 |
 | POST | `/api/runs/{run_id}/semantic-review` | 执行真实 agent 语义设计评审 |
 | GET | `/api/runs/{run_id}/visualization` | 读取观点/异议 diff、评分维度和澄清历史 |
+
+暂停、继续与中止返回 `{"run":{"run_id":"...","status":"..."}}`。控制命令在短暂的派发边界生效，
+已派发的任务可以提交执行和验收结果。运行级 `PAUSED`、`ABORTED` 持久化并记录观测，
+单任务仍使用九态。暂停和中止期间调用 step/run 不派发新任务。中止后继续返回 HTTP 409，
+断点恢复响应中的 `resumable_tasks` 为空，`run_status` 记录当前运行状态。
 
 `POST /api/task-plans/load` 请求：
 

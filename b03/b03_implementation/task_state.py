@@ -601,12 +601,16 @@ class TaskStateStore:
 
     def restore_run(self, run_id: str) -> dict[str, Any]:
         """断点恢复：返回可重新驱动的状态，不重复执行已完成任务。"""
+        run = self.get_run(run_id)
+        if run is None:
+            raise NotFound(run_id)
         checkpoint = self.load_run_checkpoint(run_id) or self.build_run_checkpoint(run_id)
         states = self.list_task_states(run_id)
         resumable = [
             task["task_id"]
             for task in states
-            if task["state"] in ("READY", "RETRYING", "WAITING_DEPENDENCY", "PENDING")
+            if run["status"] != "ABORTED"
+            and task["state"] in ("READY", "RETRYING", "WAITING_DEPENDENCY", "PENDING")
         ]
         completed = [task["task_id"] for task in states if task["state"] == "SUCCEEDED"]
         in_flight = [
@@ -616,6 +620,7 @@ class TaskStateStore:
         ]
         return {
             "checkpoint": checkpoint,
+            "run_status": run["status"],
             "resumable_tasks": resumable,
             "completed_tasks": completed,
             "in_flight_tasks": in_flight,

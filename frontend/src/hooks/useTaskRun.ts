@@ -11,12 +11,14 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  changeTaskRunControl,
   controlTaskRun,
   fetchTaskRun,
   replayTaskRun,
   restoreTaskRun,
   type RunEvent,
   type TaskApiResult,
+  type TaskRunControlAction,
 } from '../api/taskRunApi';
 import type { Task } from '../types/task';
 
@@ -55,6 +57,8 @@ export interface TaskRunState {
   reload: () => void;
   step: () => Promise<void>;
   runToCompletion: (maxSteps?: number) => Promise<void>;
+  controlPending: boolean;
+  changeControl: (action: TaskRunControlAction) => Promise<void>;
   replay: () => Promise<void>;
   restore: () => Promise<void>;
 }
@@ -82,7 +86,9 @@ export function useTaskRun(options: UseTaskRunOptions): TaskRunState {
   const [replayResult, setReplayResult] = useState<ReplayResult | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
 
+  const [controlPending, setControlPending] = useState(false);
   const controllerRef = useRef<AbortController | null>(null);
+  const controlRef = useRef<AbortController | null>(null);
   const cursorRef = useRef(0);
   const failuresRef = useRef(0);
 
@@ -194,6 +200,30 @@ export function useTaskRun(options: UseTaskRunOptions): TaskRunState {
     },
     [baseUrl, command, runId],
   );
+  useEffect(() => () => controlRef.current?.abort(), [baseUrl, enabled, runId]);
+
+  const changeControl = useCallback(async (action: TaskRunControlAction) => {
+    if (!enabled || !baseUrl || !runId || (controlRef.current && !controlRef.current.signal.aborted)) return;
+    const controller = new AbortController();
+    controlRef.current = controller;
+    setControlPending(true);
+    try {
+      const { run } = await changeTaskRunControl({ baseUrl, runId }, action, controller.signal);
+      if (controller.signal.aborted) return;
+      controllerRef.current?.abort();
+      setMeta((current) => current?.run_id === run.run_id ? { ...current, status: run.status } : current);
+      setError(null);
+      reload();
+    } catch (caught) {
+      if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      if (controlRef.current === controller) {
+        controlRef.current = null;
+        setControlPending(false);
+      }
+    }
+  }, [baseUrl, enabled, reload, runId]);
+
   const restore = useCallback(
     () => {
       setReplayResult(null);
@@ -237,6 +267,8 @@ export function useTaskRun(options: UseTaskRunOptions): TaskRunState {
     reload,
     step,
     runToCompletion,
+    controlPending,
+    changeControl,
     replay,
     restore,
   };
