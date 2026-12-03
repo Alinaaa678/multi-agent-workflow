@@ -393,6 +393,20 @@ class TaskApiTests(unittest.TestCase):
         self.assertEqual(f"{task_id}:attempt-1", messages[0]["applied_to"])
         self.assertEqual(409, self.call("POST", f"{base}/roundtable", {"task_id": task_id, "text": "补充"})[0])
 
+    def test_campus_extension_spec_reaches_the_team_dag(self):
+        status, result = self.call("POST", "/api/task-runs/from-spec", {
+            "spec_path": "b01-spec-planner/docs/fixtures/campus-lost-found-extension.spec.md",
+            "run_id": "TASK-RUN-FOUND-REVIEW",
+        })
+        self.assertEqual(201, status, result)
+        run = result["run"]
+        self.assertEqual("mock", run["execution_mode"])
+        self.assertTrue({"LR-06", "LR-07"} <= {ref for task in run["tasks"] for ref in task["req_refs"]})
+        base = "/api/task-runs/TASK-RUN-FOUND-REVIEW"
+        dag = self.call("GET", f"{base}/dag")[1]["dag"]
+        self.assertEqual(run["total"], len(dag["nodes"]))
+        self.assertTrue(dag["edges"])
+
     def test_run_lifecycle_and_replay(self):
         _, run = self._start_run("TASK-RUN-T01")
         roots = sum(1 for task in self.plan["tasks"] if not task["depends_on"])

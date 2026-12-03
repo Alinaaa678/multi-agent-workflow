@@ -19,6 +19,7 @@
 | 案例 | 规格文件 | 成熟度 | 输入 hash (`baseline.sha256` / `input_hash`) | 最近重跑 | 备注 |
 |---|---|---|---|---|---|
 | 校园失物招领 | `b01-spec-planner/docs/fixtures/campus-lost-found.spec.json` | **C1** | `spec_version=S1-v1.0`（无 baseline 字段，C0 手写升级） | 2026-11-29 | 闭环回归基线：`pipeline --spec` 通过；B01 动态计划默认输入 |
+| 校园失物招领拾物扩展 | `campus-lost-found-extension.spec.md` | **C1** | `3d2c4d5d91a87f6e7706083fc685e9e4ba20f6494816b076227683958bb9c495` | 2026-12-03 | B02 规格输入到 DAG；mock 11/11 任务通过，拾物与管理员审核另经实际 HTTP + SQLite 验证 |
 | 实验室设备借用 | `b01-spec-planner/docs/fixtures/lab-equipment-loan.spec.md` | **C1** | 待记录 | 待重跑 | md 格式规格，`pipeline --spec` 通过 |
 | 四则计算器（L1） | `calculator.spec.json` | **C1** | `1b0aaa576b49b7d9be33487b51d164a8f6fa114eb904a7cf07d8fb2c227ef0c0` | 2026-12-03 | 5 条需求，mock 16/16 任务通过且回放一致 |
 | 待办事项（L2） | `todo.spec.json` | **C1** | `59dec16349ea749dff4eef2649b98bdc302b3850f545c78c31c79352e485e606` | 2026-12-03 | 8 条需求，mock 23/23 任务通过且回放一致 |
@@ -36,6 +37,7 @@
 
 ```powershell
 python -m workflow_runtime pipeline --spec b01-spec-planner/docs/fixtures/campus-lost-found.spec.json
+python -m workflow_runtime pipeline --spec b01-spec-planner/docs/fixtures/campus-lost-found-extension.spec.md
 python -m workflow_runtime pipeline --spec b01-spec-planner/docs/fixtures/lab-equipment-loan.spec.md
 python -m workflow_runtime pipeline --spec b01-spec-planner/docs/fixtures/calculator.spec.json
 python -m workflow_runtime pipeline --spec b01-spec-planner/docs/fixtures/todo.spec.json

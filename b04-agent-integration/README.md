@@ -32,6 +32,15 @@ python examples/model_adapter_demo.py
 
 测试使用本地 mock、实际文件／SQLite／临时 Git，以及固定 Windows 进程助手，无真实模型服务或密钥。可选 Docker 隔离集成测试只使用显式配置的本地引擎和已有固定镜像，不启动 Docker、不拉取镜像。当前 Codex Windows 沙箱中 asyncio 的本机 socketpair 会挂起；测试在允许本机通信的环境运行。
 
+### 校园拾物与审核扩展
+
+使用 `python -m b04.reference_backend --database campus.db --found-items` 启用拾物接口。
+管理员身份由服务端通过可重复的 `--moderator-user-id <UUID>` 登记，使用已存在账号的用户 ID。
+审核员在待审核队列中批准或驳回。公开列表展示已批准记录，发布者可查看本人记录及审核结果。
+
+书面规格 [校园失物招领扩展](../b01-spec-planner/docs/fixtures/campus-lost-found-extension.spec.md)
+可作为工作台的设计规格输入。接口验证见 `tests/reference_backend/test_found_items.py`。
+
 ## 文件组织
 
 | 文件 | 内容 |

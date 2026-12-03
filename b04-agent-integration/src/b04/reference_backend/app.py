@@ -11,6 +11,7 @@ from .auth_profile import AuthProfile
 from .claims import Claims
 from .contracts import ApiError, query, utc_now
 from .lost import LostItems
+from .found import FoundItems
 from .repository import SQLiteRepository
 
 
@@ -59,7 +60,7 @@ def _reply(data, status=200):
     return jsonify(ok=True, data=data), status
 
 
-def create_app(*, database_path=':memory:', repository=None, clock=utc_now):
+def create_app(*, database_path=':memory:', repository=None, clock=utc_now, moderator_ids=None):
     app = C1Flask(__name__, static_folder=None)
     app.json.ensure_ascii = False
     app.config['MAX_CONTENT_LENGTH'] = 64 * 1024
@@ -156,5 +157,39 @@ def create_app(*, database_path=':memory:', repository=None, clock=utc_now):
         actor = identity()
         _query()
         return _reply(claims.create(actor, item_id, _json_body()), 201)
+
+    if moderator_ids is not None:
+        found = FoundItems(repo, auth, clock, moderator_ids)
+
+        @app.post('/api/v1/found-items')
+        def publish_found():
+            actor = identity()
+            _query()
+            return _reply(found.publish(actor, _json_body()), 201)
+
+        @app.get('/api/v1/found-items')
+        def list_found():
+            values = _query(('page', 'page_size')); _no_body()
+            return _reply(found.list_public(values))
+
+        @app.get('/api/v1/me/found-items')
+        def list_my_found():
+            actor = identity()
+            values = _query(('page', 'page_size')); _no_body()
+            return _reply(found.list_owned(actor, values))
+
+        @app.get('/api/v1/admin/found-items')
+        def moderation_queue():
+            actor = identity()
+            found.require_moderator(actor)
+            values = _query(('page', 'page_size')); _no_body()
+            return _reply(found.list_pending(actor, values))
+
+        @app.patch('/api/v1/admin/found-items/<item_id>/review')
+        def review_found(item_id):
+            actor = identity()
+            found.require_moderator(actor)
+            _query()
+            return _reply(found.review(actor, item_id, _json_body()))
 
     return app

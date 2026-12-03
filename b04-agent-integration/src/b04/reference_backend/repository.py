@@ -31,6 +31,10 @@ class UnitOfWork(Protocol):
     def lost(self, item_id: str) -> dict | None: ...
     def add_lost(self, row: dict) -> None: ...
     def list_lost(self, page: int, page_size: int, *, publisher_id=None, keyword='', location='') -> tuple[list, int]: ...
+    def found(self, item_id: str) -> dict | None: ...
+    def add_found(self, row: dict) -> None: ...
+    def list_found(self, page: int, page_size: int, *, status=None, publisher_id=None) -> tuple[list, int]: ...
+    def review_found(self, item_id: str, reviewer_id: str, decision: str, reason: str, reviewed_at: str) -> dict: ...
     def claim(self, item_id: str, applicant_id: str) -> dict | None: ...
     def add_claim(self, row: dict) -> None: ...
     def list_claims(self, applicant_id: str, page: int, page_size: int) -> tuple[list, int]: ...
@@ -60,6 +64,16 @@ CREATE TABLE IF NOT EXISTS claim_applications (
  status TEXT NOT NULL CHECK(status='pending'), created_at TEXT NOT NULL,
  UNIQUE(lost_item_id, applicant_id), CHECK(length(statement) BETWEEN 1 AND 500)
 );
+CREATE TABLE IF NOT EXISTS found_items (
+ id TEXT PRIMARY KEY, publisher_id TEXT NOT NULL REFERENCES users(id),
+ name TEXT NOT NULL, description TEXT NOT NULL, location TEXT NOT NULL,
+ found_at TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('pending','approved','rejected')),
+ created_at TEXT NOT NULL, reviewer_id TEXT REFERENCES users(id), review_reason TEXT, reviewed_at TEXT,
+ CHECK(length(name) BETWEEN 1 AND 80), CHECK(length(description) BETWEEN 1 AND 1000),
+ CHECK(length(location) BETWEEN 1 AND 120)
+);
+CREATE INDEX IF NOT EXISTS found_state ON found_items(status,created_at DESC,id DESC);
+CREATE INDEX IF NOT EXISTS found_publisher ON found_items(publisher_id,created_at DESC,id DESC);
 CREATE TABLE IF NOT EXISTS sessions (
  token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
  created_at TEXT NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT
@@ -172,6 +186,28 @@ class SQLiteUnitOfWork:
         if location:
             clauses.append('location=?'); args.append(location)
         return self._page('lost_items', ' AND '.join(clauses), tuple(args), page, page_size)
+
+    def found(self, item_id):
+        return self._one('SELECT * FROM found_items WHERE id=?', (item_id,))
+
+    def add_found(self, row):
+        self.db.execute(
+            'INSERT INTO found_items (id,publisher_id,name,description,location,found_at,status,created_at) '
+            'VALUES (:id,:publisher_id,:name,:description,:location,:found_at,:status,:created_at)', row,
+        )
+
+    def list_found(self, page, page_size, *, status=None, publisher_id=None):
+        if publisher_id is not None:
+            return self._page('found_items', 'publisher_id=?', (publisher_id,), page, page_size)
+        return self._page('found_items', 'status=?', (status,), page, page_size)
+
+    def review_found(self, item_id, reviewer_id, decision, reason, reviewed_at):
+        self.db.execute(
+            "UPDATE found_items SET status=?, reviewer_id=?, review_reason=?, reviewed_at=? "
+            "WHERE id=? AND status='pending'",
+            (decision, reviewer_id, reason, reviewed_at, item_id),
+        )
+        return self.found(item_id)
 
     def claim(self, item_id, applicant_id):
         return self._one('SELECT * FROM claim_applications WHERE lost_item_id=? AND applicant_id=?', (item_id, applicant_id))
