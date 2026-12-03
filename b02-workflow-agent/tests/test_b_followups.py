@@ -17,7 +17,7 @@ for candidate in (ROOT, REPO / "b03"):
 
 from backend.adapters import ROLES, LocalAgentGateway, RequirementGateway  # noqa: E402
 from backend.controller import DiscussionController  # noqa: E402
-from backend.errors import InvalidTransition  # noqa: E402
+from backend.errors import InvalidTransition, WorkflowError  # noqa: E402
 from backend.phase_bridge import apply_semantic_review, r1_to_design_spec  # noqa: E402
 from backend.store import BlackboardStore  # noqa: E402
 from b03_implementation.baseline_history import BaselineHistory  # noqa: E402
@@ -318,6 +318,59 @@ class BFollowUpTests(unittest.TestCase):
         self.assertEqual((len(before["requirements"]) + 1) // 2, len(refinement_calls))
         self.assertTrue(all(len(json.loads(call["user"])["requirements"]) <= 2 for call in refinement_calls))
         self.assertEqual(run["run_id"], refinement_calls[0]["context"]["run_id"])
+
+    def _disambiguated_run(self):
+        run = self.completed_run()
+        requirement = run["blackboard"]["r1"]["requirements"][0]
+        requirement["description"] = "任意成员可创建任务并按负责人查看，跨团队数据不可见。"
+        requirement["acceptance"] = ["未完成任务可按状态筛选", "标题不超过 80 字且必填"]
+        self.controller.store.save(run)
+        return run
+
+    def test_controller_override_decision_records_event_and_resets(self):
+        run = self._disambiguated_run()
+        before = r1_to_design_spec(run, self.history)
+        decision_id = before["design_decisions"][0]["decision_id"]
+
+        updated = self.controller.override_design_decision(run["run_id"], decision_id, {
+            "value": {"manage": "仅管理员", "status_switch": "仅负责人"},
+            "reason": "团队确认权限收窄",
+            "resolution": "permission_matrix",
+        })
+
+        decision = next(item for item in updated["design_decisions"] if item["decision_id"] == decision_id)
+        self.assertEqual("user:override", decision["source"])
+        self.assertEqual("confirmed", decision["confidence"])
+        self.assertEqual("团队确认权限收窄", decision["override_reason"])
+        self.assertNotEqual(before["baseline"]["sha256"], updated["baseline"]["sha256"])
+        self.assertEqual(2, updated["baseline"]["revision"])
+        stored = self.controller.store.get(run["run_id"])
+        self.assertNotIn("design_refinement", stored["blackboard"])
+        self.assertNotIn("semantic_review", stored["blackboard"])
+        self.assertEqual("DESIGN_DECISION_OVERRIDDEN", stored["events"][-1]["type"])
+
+        reset = self.controller.override_design_decision(run["run_id"], decision_id, {"reset": True})
+
+        reset_decision = next(item for item in reset["design_decisions"] if item["decision_id"] == decision_id)
+        self.assertTrue(reset_decision["source"].startswith("rule:"))
+        stored_after = self.controller.store.get(run["run_id"])
+        self.assertNotIn("design_decision_overrides", stored_after["blackboard"])
+        self.assertEqual("DESIGN_DECISION_RESET", stored_after["events"][-1]["type"])
+
+    def test_override_requires_reason_and_known_decision(self):
+        run = self._disambiguated_run()
+        before = r1_to_design_spec(run)
+        decision_id = before["design_decisions"][0]["decision_id"]
+
+        with self.assertRaises(WorkflowError) as missing_reason:
+            self.controller.override_design_decision(run["run_id"], decision_id, {"value": {}})
+        self.assertEqual(400, missing_reason.exception.status)
+
+        with self.assertRaises(WorkflowError) as unknown:
+            self.controller.override_design_decision(
+                run["run_id"], "DD-99", {"value": {}, "reason": "未知裁决"},
+            )
+        self.assertEqual(404, unknown.exception.status)
 
     def test_controller_feeds_previous_semantic_review_to_refinement_and_review(self):
         run = self.completed_run()

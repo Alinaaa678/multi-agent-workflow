@@ -328,6 +328,109 @@ class DiscussionController:
             })
             return updated
 
+    def override_design_decision(self, run_id: str, decision_id: str, payload: dict) -> dict:
+        """人工覆盖确定性消歧裁决；覆盖写入黑板并使旧细化/评审失效。"""
+        from .phase_bridge import r1_to_design_spec
+
+        if not isinstance(payload, dict):
+            raise WorkflowError("覆盖消歧裁决的请求体必须是对象。", 400)
+        with self._lock:
+            run = self.store.get(run_id)
+            board = run["blackboard"]
+            r1 = board.get("r1") or {}
+            if run.get("status") != "COMPLETED" or r1.get("status") != "CONFIRMED":
+                raise WorkflowError("只有已完成并发布 R1 的运行才能覆盖消歧裁决。", 409)
+
+            current = r1_to_design_spec(run)
+            decision = next(
+                (item for item in current.get("design_decisions") or []
+                 if item.get("decision_id") == decision_id),
+                None,
+            )
+            if decision is None:
+                raise WorkflowError(f"未找到消歧裁决 {decision_id}。", 404)
+            if not decision.get("overridable"):
+                raise WorkflowError(f"消歧裁决 {decision_id} 不允许人工覆盖。", 409)
+
+            overrides = board.get("design_decision_overrides")
+            if not isinstance(overrides, dict):
+                overrides = {}
+            previous_overrides = json.loads(json.dumps(overrides, ensure_ascii=False))
+            previous_refinement = board.get("design_refinement")
+            previous_review = board.get("semantic_review")
+            reset = bool(payload.get("reset"))
+
+            if reset:
+                if decision_id not in overrides:
+                    return current
+                removed = overrides.pop(decision_id)
+                if overrides:
+                    board["design_decision_overrides"] = overrides
+                else:
+                    board.pop("design_decision_overrides", None)
+                event_type = "DESIGN_DECISION_RESET"
+                event_payload = {
+                    "decision_id": decision_id,
+                    "category": decision.get("category"),
+                    "previous_reason": str((removed or {}).get("reason") or ""),
+                    "invalidated": ["design_refinement", "semantic_review"],
+                }
+            else:
+                if "value" not in payload:
+                    raise WorkflowError("覆盖消歧裁决必须提供 value。", 400)
+                reason = str(payload.get("reason") or "").strip()
+                if not reason:
+                    raise WorkflowError("覆盖消歧裁决必须提供 reason，便于追溯。", 400)
+                if len(reason) > 500:
+                    raise WorkflowError("覆盖理由不能超过 500 个字符。", 400)
+                resolution = str(payload.get("resolution") or "").strip()
+                overrides[decision_id] = {
+                    "value": payload.get("value"),
+                    "reason": reason,
+                    "resolution": resolution or None,
+                    "decided_by": "user",
+                    "decided_at": now_iso(),
+                    "previous": {
+                        "value": decision.get("value"),
+                        "source": decision.get("source"),
+                        "confidence": decision.get("confidence"),
+                        "resolution": decision.get("resolution"),
+                        "original_value": decision.get("original_value"),
+                        "original_source": decision.get("original_source"),
+                    },
+                }
+                board["design_decision_overrides"] = overrides
+                event_type = "DESIGN_DECISION_OVERRIDDEN"
+                event_payload = {
+                    "decision_id": decision_id,
+                    "category": decision.get("category"),
+                    "previous_value": decision.get("value"),
+                    "value": payload.get("value"),
+                    "reason": reason,
+                    "invalidated": ["design_refinement", "semantic_review"],
+                }
+
+            board.pop("design_refinement", None)
+            board.pop("semantic_review", None)
+            self._record(run, event_type, event_payload)
+            try:
+                return r1_to_design_spec(run, self.baseline_history)
+            except Exception:
+                if previous_overrides:
+                    board["design_decision_overrides"] = previous_overrides
+                else:
+                    board.pop("design_decision_overrides", None)
+                if previous_refinement is not None:
+                    board["design_refinement"] = previous_refinement
+                else:
+                    board.pop("design_refinement", None)
+                if previous_review is not None:
+                    board["semantic_review"] = previous_review
+                else:
+                    board.pop("semantic_review", None)
+                self.store.save(run)
+                raise
+
     def semantic_review(self, run_id: str) -> dict:
         """生成设计规格并调用真实 agent 语义评审；不修改 B01 的基线哈希。"""
         from .phase_bridge import apply_semantic_review, r1_to_design_spec

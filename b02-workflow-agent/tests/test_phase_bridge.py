@@ -14,8 +14,9 @@ from b03_implementation.baseline_history import BaselineHistory
 from backend.adapters import ROLES
 from backend.controller import DiscussionController
 from backend.errors import WorkflowError
-from backend.phase_bridge import normalize_priority, r1_to_design_spec
+from backend.phase_bridge import apply_semantic_review, normalize_priority, r1_to_design_spec
 from backend.store import BlackboardStore
+from workflow_runtime.canonical import design_review_hash
 
 
 class PhaseBridgeTests(unittest.TestCase):
@@ -171,6 +172,85 @@ class PhaseBridgeTests(unittest.TestCase):
             {item["category"] for item in decisions},
         )
         self.assertEqual(len(decisions), spec["disambiguation"]["summary"]["decisions"])
+
+    def _disambiguated_run(self):
+        run = self.confirmed_run()
+        requirement = run["blackboard"]["r1"]["requirements"][0]
+        requirement["description"] = "任意成员可创建任务并按负责人查看，跨团队数据不可见。"
+        requirement["acceptance"] = ["未完成任务可按状态筛选", "标题不超过 80 字且必填"]
+        return run
+
+    def test_user_override_changes_decision_and_baseline_hash(self):
+        run = self._disambiguated_run()
+        before = r1_to_design_spec(run, self.history)
+        decision_id = before["design_decisions"][0]["decision_id"]
+        run["blackboard"]["design_decision_overrides"] = {
+            decision_id: {
+                "value": {"manage": "仅管理员"},
+                "reason": "团队确认权限收窄",
+                "resolution": "permission_matrix",
+                "decided_by": "user",
+                "decided_at": "2026-12-03T00:00:00+08:00",
+            },
+        }
+
+        after = r1_to_design_spec(run, self.history)
+
+        decision = next(item for item in after["design_decisions"] if item["decision_id"] == decision_id)
+        self.assertEqual("user:override", decision["source"])
+        self.assertEqual("confirmed", decision["confidence"])
+        self.assertEqual("团队确认权限收窄", decision["override_reason"])
+        self.assertEqual("仅管理员", decision["value"]["manage"])
+        self.assertIn("original_value", decision)
+        self.assertNotEqual(before["baseline"]["sha256"], after["baseline"]["sha256"])
+        self.assertEqual(2, after["baseline"]["revision"])
+        self.assertEqual(1, after["disambiguation"]["summary"]["overrides"])
+        self.assertIn(decision_id, after["disambiguation"]["overrides"])
+
+    def test_empty_override_map_keeps_baseline_hash(self):
+        run = self._disambiguated_run()
+        before = r1_to_design_spec(run)
+        run["blackboard"]["design_decision_overrides"] = {}
+
+        after = r1_to_design_spec(run)
+
+        self.assertEqual(before["baseline"]["sha256"], after["baseline"]["sha256"])
+
+    def test_override_is_bound_into_semantic_review_hash(self):
+        run = self._disambiguated_run()
+        baseline = r1_to_design_spec(run)
+        decision_id = baseline["design_decisions"][0]["decision_id"]
+        run["blackboard"]["design_decision_overrides"] = {
+            decision_id: {
+                "value": {"manage": "仅管理员"},
+                "reason": "团队确认权限收窄",
+                "decided_by": "user",
+                "decided_at": "2026-12-03T00:00:00+08:00",
+            },
+        }
+        overridden = r1_to_design_spec(run)
+        self.assertEqual("PASSED", overridden["design_review"]["structural_status"])
+        review = {
+            "semantic_status": "PASSED",
+            "status": "PASSED",
+            "review_source": "llm",
+            "reviewed_sha256": design_review_hash(
+                overridden["requirements"],
+                overridden["design_entries"],
+                overridden["contract"],
+                overridden["disambiguation"]["overrides"],
+            ),
+            "signoffs": [
+                {"role": role, "stance": "Agree", "reason": f"{role} 已核对覆盖后的契约。"}
+                for role in ROLES
+            ],
+        }
+
+        passed = apply_semantic_review(overridden, review)
+        stale = apply_semantic_review(baseline, review)
+
+        self.assertEqual("PASSED", passed["design_review"]["semantic_status"])
+        self.assertEqual("PENDING_AGENT_REVIEW", stale["design_review"]["semantic_status"])
 
     def test_design_review_separates_structure_from_agent_semantics(self):
         spec = r1_to_design_spec(self.confirmed_run())

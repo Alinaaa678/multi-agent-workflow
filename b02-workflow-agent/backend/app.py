@@ -378,6 +378,14 @@ class RequestHandler(BaseHTTPRequestHandler):
                 run = self.service.controller.update_prd(parts[2], self._payload())
                 self._json({"run": run, "prd": build_prd_document(run)})
                 return
+            if len(parts) == 5 and parts[:2] == ["api", "runs"] and parts[3] == "design-decisions":
+                updated = self.service.controller.override_design_decision(
+                    unquote(parts[2]),
+                    unquote(parts[4]),
+                    self._payload(),
+                )
+                self._json({"design_spec": updated, "baseline": updated.get("baseline")})
+                return
             if len(parts) == 3 and parts[:2] == ["api", "task-plans"]:
                 self._json(self.service.task_api.edit_plan(unquote(parts[2]), self._payload()))
                 return

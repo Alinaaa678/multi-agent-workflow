@@ -19,7 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from workflow_runtime.canonical import canonical_hash
+from workflow_runtime.canonical import canonical_hash, decision_override_payload, design_review_hash
 
 from .adapters import ROLES, r1_content_hash, specification_texts
 from .errors import WorkflowError
@@ -348,11 +348,12 @@ def apply_semantic_review(design_spec: dict[str, Any], review: dict[str, Any]) -
     if semantic == "PASSED":
         signoffs = review_copy.get("signoffs") or []
         roles = {item.get("role") for item in signoffs if isinstance(item, dict)}
-        expected_sha256 = canonical_hash({
-            "requirements": result.get("requirements", []),
-            "design_entries": result.get("design_entries", []),
-            "contract": result.get("contract", {}),
-        })
+        expected_sha256 = design_review_hash(
+            result.get("requirements", []),
+            result.get("design_entries", []),
+            result.get("contract", {}),
+            (result.get("disambiguation") or {}).get("overrides"),
+        )
         valid = (
             isinstance(signoffs, list)
             and len(signoffs) == len(ROLES)
@@ -375,6 +376,33 @@ def apply_semantic_review(design_spec: dict[str, Any], review: dict[str, Any]) -
     result["design_review"]["semantic_status"] = semantic
     result["design_review"]["semantic_review"] = review_copy
     return result
+
+
+def _apply_decision_overrides(
+    decisions: list[dict[str, Any]],
+    overrides: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """把人工覆盖应用到确定性裁决；保留默认值以便追溯和恢复。"""
+    applied: list[dict[str, Any]] = []
+    for decision in decisions:
+        item = json.loads(json.dumps(decision, ensure_ascii=False))
+        override = overrides.get(item.get("decision_id"))
+        if isinstance(override, dict) and "value" in override:
+            item["original_value"] = item.get("value")
+            item["original_source"] = item.get("source")
+            item["original_confidence"] = item.get("confidence")
+            item["value"] = override.get("value")
+            resolution = str(override.get("resolution") or "").strip()
+            if resolution:
+                item["resolution"] = resolution
+            item["source"] = "user:override"
+            item["confidence"] = "confirmed"
+            item["decided_by"] = str(override.get("decided_by") or "user")
+            item["override_reason"] = str(override.get("reason") or "")
+            item["overridden_at"] = override.get("decided_at")
+            item["overridden"] = True
+        applied.append(item)
+    return applied
 
 
 def r1_to_design_spec(run: dict[str, Any], baseline_history: Any = None) -> dict[str, Any]:
@@ -420,8 +448,16 @@ def r1_to_design_spec(run: dict[str, Any], baseline_history: Any = None) -> dict
                 requirement[key] = item[key]
         requirements.append(requirement)
 
-    # 消歧裁决是 requirements 的确定性投影，不单独计入内容哈希；人工覆盖需要新的哈希策略。
+    overrides = board.get("design_decision_overrides")
+    if not isinstance(overrides, dict):
+        overrides = {}
     disambiguation = disambiguate(requirements, str(run.get("constraints") or ""))
+    decisions = _apply_decision_overrides(disambiguation["decisions"], overrides)
+    disambiguation_summary = {
+        **disambiguation["summary"],
+        "overrides": len(overrides),
+        "overridden_decisions": sorted(overrides),
+    }
     r1_sha256 = r1_content_hash(r1)
     refinement = board.get("design_refinement") or {}
     refinement_used = (
@@ -483,13 +519,17 @@ def r1_to_design_spec(run: dict[str, Any], baseline_history: Any = None) -> dict
             design_review["structural_status"] = "FAILED"
             design_review["summary"] = "契约细化仍含泛化字段或不完整边界，已拒绝登记为新基线。"
 
-    content_hash = canonical_hash({
+    hash_payload = {
         "r1_sha256": r1_sha256,
         "requirements": requirements,
         "design_entries": design_entries,
         "contract": contract,
         "design_review": design_review,
-    })
+    }
+    normalized_overrides = decision_override_payload(overrides)
+    if normalized_overrides:
+        hash_payload["design_decision_overrides"] = normalized_overrides
+    content_hash = canonical_hash(hash_payload)
     history = baseline_history.record(run["run_id"], content_hash) if baseline_history is not None else {
         "revision": 1, "baseline_id": f"BL-{run['run_id']}", "parent_baseline_id": None,
     }
@@ -523,10 +563,11 @@ def r1_to_design_spec(run: dict[str, Any], baseline_history: Any = None) -> dict
         "requirements": requirements,
         "design_entries": design_entries,
         "contract": {**contract, "contract_version": contract_version},
-        "design_decisions": disambiguation["decisions"],
+        "design_decisions": decisions,
         "disambiguation": {
             "unresolved": disambiguation["unresolved"],
-            "summary": disambiguation["summary"],
+            "summary": disambiguation_summary,
+            "overrides": overrides,
         },
         "design_review": design_review,
         "design_refinement": {

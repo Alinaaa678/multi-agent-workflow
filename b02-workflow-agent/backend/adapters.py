@@ -12,7 +12,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from workflow_runtime.canonical import canonical_hash
+from workflow_runtime.canonical import canonical_hash, design_review_hash
 
 from .errors import AgentExecutionError, WorkflowError
 from .llm import OpenAICompatibleClient
@@ -967,11 +967,12 @@ class LocalAgentGateway:
 
     def semantic_review(self, design_spec: dict, extra_context: list[str] | None = None) -> dict:
         """四角色分别执行真实语义评审；失败会抛出，未配置模型则明确保持待审。"""
-        reviewed_sha256 = canonical_hash({
-            "requirements": design_spec.get("requirements", []),
-            "design_entries": design_spec.get("design_entries", []),
-            "contract": design_spec.get("contract", {}),
-        })
+        reviewed_sha256 = design_review_hash(
+            design_spec.get("requirements", []),
+            design_spec.get("design_entries", []),
+            design_spec.get("contract", {}),
+            (design_spec.get("disambiguation") or {}).get("overrides"),
+        )
         if self.llm_client.enabled():
             run_id = str((design_spec.get("phase1_source") or {}).get("run_id") or "")
 
