@@ -1091,6 +1091,16 @@ code, .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, mono
 .design-review-panel .source-note { margin-bottom: 12px; }
 .design-review-panel .plain-list { margin-top: 16px; }
 .design-review-panel .plain-list li { margin-bottom: 10px; font-size: 14px; line-height: 1.7; }
+.disambiguation-panel { margin-bottom: var(--space-4); }
+.disambiguation-panel .card-head { align-items: flex-start; gap: var(--space-3); flex-wrap: wrap; }
+.disambiguation-panel .card-head p { margin: 4px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.disambiguation-panel .alert { margin-top: var(--space-3); }
+.decision-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--space-3); margin-top: var(--space-3); }
+.decision-card { padding: var(--space-3); background: var(--surface-muted); border: 1px solid var(--line-soft); border-radius: var(--radius); }
+.decision-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2); }
+.decision-head strong { font-size: 13px; line-height: 1.5; }
+.decision-card p { margin: 0 0 var(--space-2); font-size: 13px; line-height: 1.7; }
+.decision-value { margin: 0 0 var(--space-2); padding: var(--space-2); background: var(--surface); border: 1px solid var(--line-soft); border-radius: var(--radius-sm); font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .raw-spec { margin-top: 20px; }
 .raw-spec summary, .design-review-panel details summary { min-height: 44px; font-size: 14px; }
 

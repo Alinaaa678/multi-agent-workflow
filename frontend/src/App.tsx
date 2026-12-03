@@ -914,6 +914,7 @@ function App() {
                 apiBase={apiBase}
                 source={source}
                 selectedRunId={discussionRunId}
+                designSpec={designSpec}
                 onSelectRun={handleSelectSpecificationRun}
                 onCreateTaskRun={(runId) => void handleBridgeDiscussion(runId)}
               />

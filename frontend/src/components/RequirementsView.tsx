@@ -19,12 +19,14 @@ import {
 } from '../constants/naturalLanguage';
 import type { DataSource } from '../types/task';
 import { downloadSpecification } from '../utils/export';
+import { DisambiguationPanel } from './DisambiguationPanel';
 import { SpecificationBlocks, SpecificationDocumentView } from './SpecificationDocumentView';
 
 interface Props {
   apiBase: string;
   source: DataSource;
   selectedRunId: string;
+  designSpec: Record<string, unknown> | null;
   onSelectRun: (runId: string) => void;
   onCreateTaskRun: (runId: string) => void;
 }
@@ -152,6 +154,7 @@ export function RequirementsView({
   apiBase,
   source,
   selectedRunId,
+  designSpec,
   onSelectRun,
   onCreateTaskRun,
 }: Props) {
@@ -570,6 +573,7 @@ export function RequirementsView({
 
           {activeTab === 'design' && (
             <div className="prd-secondary-view">
+              <DisambiguationPanel designSpec={designSpec} />
               {specification?.design ? (
                 <>
                   <div className="btn-row design-review-panel">
