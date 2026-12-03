@@ -7,8 +7,12 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint src",
+    "preview": "vite preview",
     "test": "vitest run",
-    "preview": "vite preview"
+    "test:unit": "vitest run",
+    "test:ui": "node tests/ui_smoke.mjs http://localhost:4321",
+    "test:perf": "node tests/ui_perf.mjs",
+    "ui_layout": "node tests/ui_smoke.mjs http://localhost:4321 --layout-only"
   },
   "dependencies": {
     "@dagrejs/dagre": "^3.1.3",

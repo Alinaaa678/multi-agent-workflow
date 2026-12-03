@@ -53,3 +53,6 @@ python -m workflow_runtime pipeline --scenario success
 - [集成运行与回归测试](docs/INTEGRATION.md)
 - [大模型 API 接入](docs/LLM_INTEGRATION.md)
 - [GitHub 协作与分支流程](docs/BRANCHING.md)
+- [课程作业与当前能力](docs/HOMEWORK_SCOPE.md)
+- [案例成熟度与验收记录](docs/CASES.md)
+- [观测数据与回溯契约](docs/OBSERVATION.md)

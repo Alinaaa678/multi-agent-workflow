@@ -16,12 +16,19 @@
 from __future__ import annotations
 
 import re
+import sys
 import threading
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Callable, Iterable
 from uuid import uuid4
 
 from .errors import WorkflowError
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+from workflow_runtime.canonical import plan_input_hash  # noqa: E402
 
 TASK_STATES = (
     "PENDING",
@@ -44,7 +51,7 @@ ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
     "REVIEWING": frozenset({"SUCCEEDED", "FAILED", "RETRYING", "BLOCKED"}),
     "RETRYING": frozenset({"READY", "FAILED", "BLOCKED"}),
     "FAILED": frozenset({"BLOCKED", "READY"}),
-    "BLOCKED": frozenset({"READY"}),
+    "BLOCKED": frozenset({"READY", "WAITING_DEPENDENCY"}),
     "SUCCEEDED": frozenset(),
 }
 
@@ -178,16 +185,24 @@ def _assert_acyclic(tasks: Iterable[dict[str, Any]]) -> None:
 class TaskOrchestrator:
     """基于 B03 `TaskStateStore` 的任务编排状态机。"""
 
+    # E-2：这些关键状态事件在 task_run_events 之外再写一条"观测视角"记录，
+    # 只引用 event_seq，不复制事件全文（同一事实一条记录）。
+    OBSERVED_EVENTS = frozenset(
+        {"TASK_DISPATCHED", "TASK_ACCEPTED", "TASK_REJECTED", "TASK_BLOCKED", "TASK_COMPLETED", "TASK_FAILED"}
+    )
+
     def __init__(
         self,
         store,
         *,
         executor: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
         reviewer: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+        on_observation: Callable[[dict[str, Any]], None] | None = None,
     ):
         self.store = store
         self.executor = executor or _default_executor
         self.reviewer = reviewer or _default_reviewer
+        self.on_observation = on_observation
         self._lock = threading.RLock()
 
     # ---------- 计划与运行 ----------
@@ -195,6 +210,10 @@ class TaskOrchestrator:
     def load_plan(self, plan: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
             validate_plan_document(plan)
+            # C-2：每个登记的计划都带 revision 与内容哈希，哈希不含 plan_id/时间戳。
+            plan = dict(plan)
+            plan.setdefault("revision", 1)
+            plan["input_hash"] = plan_input_hash(plan)
             plan_id = str(plan.get("plan_id") or plan["plan_version"])
             self.store.register_plan(plan_id, plan)
             stored = self.store.get_plan(plan_id)
@@ -207,6 +226,13 @@ class TaskOrchestrator:
             if plan is None:
                 raise TaskOrchestrationError(f"未知计划: {plan_id}", 404)
             validate_plan_document(plan)
+            expected = plan.get("input_hash")
+            if expected:
+                actual = plan_input_hash(plan)
+                if actual != expected:
+                    raise TaskOrchestrationError(
+                        f"计划内容已被篡改：input_hash {expected} != {actual}", 409
+                    )
             identifier = run_id or "TASK-RUN-" + uuid4().hex[:8].upper()
             if not identifier.startswith("TASK-RUN-"):
                 raise TaskOrchestrationError("run_id 必须以 TASK-RUN- 开头。")
@@ -225,6 +251,8 @@ class TaskOrchestrator:
             tasks = self._task_map(plan)
             self._refresh_dependencies(run, plan, tasks)
             self._sync_run_status(run)
+            # E-2：运行创建作为 run 级观测的起点。
+            self._observe_run(run, "RUN_CREATED")
             return self.snapshot(identifier)
 
     def _require_run(self, run_id: str) -> dict[str, Any]:
@@ -269,7 +297,30 @@ class TaskOrchestrator:
             "payload": payload or {},
             "occurred_at": now_iso(),
         }
-        return self.store.append_run_event(event)
+        stored = self.store.append_run_event(event)
+        # E-2：把关键状态转折投影为一条观测，payload 只带 event_seq 引用。
+        # 钩子失败不影响编排主链路（观测是派生视图，不是事实本体）。
+        if event_type in self.OBSERVED_EVENTS and self.on_observation is not None:
+            try:
+                self.on_observation(
+                    {
+                        "run_id": run["run_id"],
+                        "subject_type": "task",
+                        "subject_id": task_id or run["run_id"],
+                        "obs_type": "state_change",
+                        "occurred_at": stored["occurred_at"],
+                        "stage": "execute",
+                        "context": {
+                            "plan_version": run["plan_version"],
+                            "input_snapshot": run["input_snapshot"],
+                            "attempt_id": attempt_id,
+                        },
+                        "payload": {"event_seq": stored["sequence"], "event_type": event_type},
+                    }
+                )
+            except Exception:
+                pass
+        return stored
 
     def _transition(
         self,
@@ -311,6 +362,44 @@ class TaskOrchestrator:
 
     # ---------- 依赖与就绪 ----------
 
+    def _complete_semantic(
+        self,
+        run: dict[str, Any],
+        task_id: str,
+        payload: dict[str, Any],
+    ) -> None:
+        """图语义节点直接完成：只发状态事件，不派发、不写执行结果。"""
+        record = self.store.get_task_state(run["run_id"], task_id)
+        if record is None:
+            return
+        if record["state"] == "PENDING":
+            updated = self.store.update_task_state(
+                run["run_id"], task_id, state="READY", expected_rev=record["rev"]
+            )
+            self._emit(run, "TASK_READY", task_id, payload={"node_type": payload.get("node_type")})
+            record = updated
+        if record["state"] == "READY":
+            updated = self.store.update_task_state(
+                run["run_id"], task_id, state="SUCCEEDED", expected_rev=record["rev"],
+                finished_at=now_iso(),
+            )
+            self._emit(run, "TASK_COMPLETED", task_id, payload=payload)
+
+    def _block_branch(self, run: dict[str, Any], task_ids: list[str], states: dict[str, dict[str, Any]]) -> None:
+        for task_id in task_ids:
+            record = states.get(task_id)
+            if not record or record["state"] in ("SUCCEEDED", "FAILED", "BLOCKED", "RUNNING", "REVIEWING"):
+                continue
+            self._transition(
+                run,
+                task_id,
+                "BLOCKED",
+                event_type="TASK_BLOCKED",
+                payload={"reason": "decision_route_not_taken"},
+                blocked_reason="decision_route_not_taken",
+            )
+            states[task_id]["state"] = "BLOCKED"
+
     def _refresh_dependencies(
         self,
         run: dict[str, Any],
@@ -338,21 +427,69 @@ class TaskOrchestrator:
         for task_id in order:
             task = tasks[task_id]
             record = states[task_id]
+            if task.get("removed"):
+                if record["state"] not in ("BLOCKED", "SUCCEEDED", "FAILED"):
+                    self._transition(
+                        run, task_id, "BLOCKED", event_type="TASK_BLOCKED",
+                        payload={"reason": "requirement_removed"},
+                        blocked_reason="requirement_removed",
+                    )
+                    states[task_id]["state"] = "BLOCKED"
+                continue
             if record["state"] not in ("PENDING", "WAITING_DEPENDENCY"):
                 continue
-            dependency_states = [states[dep]["state"] for dep in task.get("depends_on") or []]
-            failed = [dep for dep in task.get("depends_on") or [] if states[dep]["state"] in FAILURE_STATES]
+            depends = list(task.get("depends_on") or [])
+            dependency_states = [states[dep]["state"] for dep in depends if dep in states]
+            failed = [dep for dep in depends if dep in states and states[dep]["state"] in FAILURE_STATES]
+            node_type = task.get("node_type", "task")
+
+            if node_type == "decision":
+                if not all(state in ("SUCCEEDED", "FAILED", "BLOCKED") for state in dependency_states):
+                    continue
+                route = task.get("route") or {}
+                upstream = depends[0] if depends else ""
+                upstream_state = states.get(upstream, {}).get("state", "PENDING")
+                branch = "pass" if upstream_state == "SUCCEEDED" else "fail"
+                self._complete_semantic(run, task_id, {
+                    "node_type": "decision", "branch": branch, "on": route.get("on", upstream),
+                })
+                states[task_id]["state"] = "SUCCEEDED"
+                if branch == "pass":
+                    self._block_branch(run, list(route.get("fail") or []), states)
+                else:
+                    self._block_branch(run, list(route.get("pass") or []), states)
+                continue
+
+            if node_type == "checkpoint":
+                if not all(state == "SUCCEEDED" for state in dependency_states):
+                    continue
+                self.store.write_run_checkpoint(run["run_id"], {
+                    "plan_version": run["plan_version"],
+                    "checkpoint": task_id,
+                    "states": {key: value["state"] for key, value in states.items()},
+                })
+                self._complete_semantic(run, task_id, {"node_type": "checkpoint"})
+                states[task_id]["state"] = "SUCCEEDED"
+                continue
+
+            if node_type == "join":
+                if failed or not all(state == "SUCCEEDED" for state in dependency_states):
+                    continue
+                self._complete_semantic(run, task_id, {"node_type": "join", "joined": depends})
+                states[task_id]["state"] = "SUCCEEDED"
+                continue
+
             if failed:
-                if record["state"] != "BLOCKED":
-                    reason = "upstream_failed:" + ",".join(sorted(failed))
-                    self._transition(
-                        run,
-                        task_id,
-                        "BLOCKED",
-                        event_type="TASK_BLOCKED",
-                        payload={"reason": reason, "blocked_by": sorted(failed)},
-                        blocked_reason=reason,
-                    )
+                reason = "upstream_failed:" + ",".join(sorted(failed))
+                self._transition(
+                    run,
+                    task_id,
+                    "BLOCKED",
+                    event_type="TASK_BLOCKED",
+                    payload={"reason": reason, "blocked_by": sorted(failed)},
+                    blocked_reason=reason,
+                )
+                states[task_id]["state"] = "BLOCKED"
                 continue
             if all(state == "SUCCEEDED" for state in dependency_states):
                 self._transition(
@@ -360,13 +497,12 @@ class TaskOrchestrator:
                     task_id,
                     "READY",
                     event_type="TASK_READY",
-                    payload={"depends_on": list(task.get("depends_on") or [])},
+                    payload={"depends_on": depends},
                 )
+                states[task_id]["state"] = "READY"
                 ready.append(task_id)
             elif record["state"] == "PENDING":
-                waiting_on = sorted(
-                    dep for dep in (task.get("depends_on") or []) if states[dep]["state"] != "SUCCEEDED"
-                )
+                waiting_on = sorted(dep for dep in depends if states[dep]["state"] != "SUCCEEDED")
                 self._transition(
                     run,
                     task_id,
@@ -374,6 +510,7 @@ class TaskOrchestrator:
                     event_type="TASK_WAITING_DEPENDENCY",
                     payload={"waiting_on": waiting_on},
                 )
+                states[task_id]["state"] = "WAITING_DEPENDENCY"
         return ready
 
     def ready_tasks(self, run_id: str) -> list[str]:
@@ -395,6 +532,8 @@ class TaskOrchestrator:
             for task_id in order:
                 state = states.get(task_id)
                 if state not in candidates:
+                    continue
+                if tasks[task_id].get("node_type", "task") != "task":
                     continue
                 depends = list(tasks[task_id].get("depends_on") or [])
                 dependency_states = [states.get(dep, "PENDING") for dep in depends]
@@ -557,6 +696,8 @@ class TaskOrchestrator:
                 "artifacts": result.get("artifacts") or [],
                 "logs": result.get("logs") or [],
                 "test_results": result.get("test_results") or [],
+                "execution_mode": result.get("execution_mode") or "unknown",
+                "simulated": bool(result.get("simulated", True)),
             },
         )
         self._emit(
@@ -864,6 +1005,167 @@ class TaskOrchestrator:
 
     # ---------- 单步 / 整体推进 ----------
 
+    def recover_interrupted(self, run_id: str) -> dict[str, Any]:
+        """仅在新进程启动或显式恢复时回收上次进程遗留的活动任务。
+
+        进程中断不是业务失败，因此不消耗 ``retry_count``；下一次派发仍通过
+        ``attempt_id + 1`` 生成新尝试。已完成任务与普通的 READY/PENDING 任务
+        保持原样。不能把该逻辑放进 ``step``，否则同步执行中的任务会被误回收。
+        """
+        with self._lock:
+            run = self._require_run(run_id)
+            plan = self._plan_of(run)
+            tasks = self._task_map(plan)
+            recovered: list[dict[str, Any]] = []
+            for record in self.store.list_task_states(run_id):
+                if record["state"] not in ("RUNNING", "REVIEWING"):
+                    continue
+                task_id = record["task_id"]
+                previous_state = record["state"]
+                finished = now_iso()
+                self.store.record_attempt(
+                    run_id,
+                    task_id,
+                    attempt_id=record["attempt_id"],
+                    retry_count=record["retry_count"],
+                    state="INTERRUPTED",
+                    started_at=record.get("started_at"),
+                    finished_at=finished,
+                    reason="process_restart",
+                    candidate_commit=record.get("candidate_commit"),
+                )
+                self._transition(
+                    run,
+                    task_id,
+                    "RETRYING",
+                    event_type="TASK_RETRY_SCHEDULED",
+                    payload={
+                        "reason": "process_restart",
+                        "previous_state": previous_state,
+                        "retry_count": record["retry_count"],
+                        "retry_budget": int(tasks[task_id].get("retry_budget", 0) or 0),
+                        "recovered": True,
+                    },
+                    finished_at=finished,
+                    duration_seconds=_duration_seconds(record.get("started_at"), finished),
+                    error="process_restart",
+                    candidate_commit=None,
+                    artifacts=[],
+                    evidence_refs=[],
+                    known_issues=[],
+                    result=None,
+                    review=None,
+                )
+                self._transition(
+                    run,
+                    task_id,
+                    "READY",
+                    event_type="TASK_READY",
+                    payload={
+                        "depends_on": list(tasks[task_id].get("depends_on") or []),
+                        "recovered_from": previous_state,
+                        "retry_count": record["retry_count"],
+                    },
+                )
+                recovered.append({
+                    "task_id": task_id,
+                    "previous_state": previous_state,
+                    "attempt_id": record["attempt_id"],
+                    "next_attempt_id": record["attempt_id"] + 1,
+                    "retry_count": record["retry_count"],
+                })
+            self._refresh_dependencies(run, plan, tasks)
+            self._sync_run_status(run)
+            return {
+                "run_id": run_id,
+                "recovered_tasks": recovered,
+                "restore": self.store.restore_run(run_id),
+            }
+
+    def recover_technical_failure(self, run_id: str, task_id: str) -> dict[str, Any]:
+        """显式重开已耗尽的模型网络/输出预算故障，不允许绕过业务或质量失败。
+
+        原 FAILED 尝试、retry_count 与事件全部保留；下游仅在其阻断原因属于
+        该任务的依赖传播链时回到 WAITING_DEPENDENCY，之后仍由正常依赖调度放行。
+        """
+        with self._lock:
+            run = self._require_run(run_id)
+            plan = self._plan_of(run)
+            tasks = self._task_map(plan)
+            if task_id not in tasks:
+                raise TaskOrchestrationError(f"运行中没有任务 {task_id}", 404)
+            record = self.store.get_task_state(run_id, task_id)
+            if record is None or record["state"] != "FAILED":
+                raise TaskOrchestrationError(f"{task_id} 不是可恢复的 FAILED 任务。", 409)
+            reason = str(record.get("error") or "")
+            technical_markers = (
+                "大模型 api 连接失败", "the read operation timed out",
+                "model api timeout", "model_api_timeout",
+                "大模型输出达到 max_tokens 上限",
+            )
+            if not any(marker in reason.lower() for marker in technical_markers):
+                raise TaskOrchestrationError(f"{task_id} 不是可识别的模型技术故障，拒绝恢复。", 409)
+
+            finished = now_iso()
+            self.store.record_attempt(
+                run_id, task_id,
+                attempt_id=record["attempt_id"], retry_count=record["retry_count"],
+                state="TECHNICAL_RECOVERY", started_at=record.get("started_at"),
+                finished_at=finished, reason=f"technical_recovery:{reason}",
+                candidate_commit=record.get("candidate_commit"),
+            )
+            self._transition(
+                run, task_id, "READY", event_type="TASK_READY",
+                payload={
+                    "depends_on": list(tasks[task_id].get("depends_on") or []),
+                    "technical_recovery": True, "previous_state": "FAILED",
+                    "previous_error": reason, "retry_count": record["retry_count"],
+                    "retry_budget": int(tasks[task_id].get("retry_budget", 0) or 0),
+                },
+                started_at=None, finished_at=None, duration_seconds=None, error=None,
+                candidate_commit=None, artifacts=[], evidence_refs=[], known_issues=[],
+                result=None, review=None,
+            )
+
+            descendants: set[str] = set()
+            frontier = {task_id}
+            while frontier:
+                next_frontier = {
+                    candidate_id for candidate_id, candidate in tasks.items()
+                    if candidate_id not in descendants and frontier.intersection(candidate.get("depends_on") or [])
+                }
+                descendants.update(next_frontier)
+                frontier = next_frontier
+            resumed: list[str] = []
+            order = plan.get("topological_order") or list(tasks)
+            states = {item["task_id"]: item for item in self.store.list_task_states(run_id)}
+            for candidate_id in order:
+                state = states.get(candidate_id)
+                if (
+                    candidate_id in descendants and state and state["state"] == "BLOCKED"
+                    and str(state.get("blocked_reason") or "").startswith("upstream_failed:")
+                ):
+                    self._transition(
+                        run, candidate_id, "WAITING_DEPENDENCY",
+                        event_type="TASK_WAITING_DEPENDENCY",
+                        payload={
+                            "technical_recovery_for": task_id,
+                            "recovered_from": "BLOCKED",
+                            "waiting_on": list(tasks[candidate_id].get("depends_on") or []),
+                        },
+                        blocked_reason=None, error=None, finished_at=None,
+                    )
+                    resumed.append(candidate_id)
+            self._sync_run_status(run)
+            return {
+                "run_id": run_id, "task_id": task_id,
+                "recovered_task": {"task_id": task_id, "previous_error": reason},
+                "resumed_downstream": resumed,
+                "retry_count": record["retry_count"],
+                "next_attempt_id": record["attempt_id"] + 1,
+                "run": self.snapshot(run_id),
+            }
+
     def step(self, run_id: str) -> dict[str, Any]:
         """推进一个调度步：刷新依赖 + 派发一个 READY 任务。"""
         with self._lock:
@@ -933,6 +1235,32 @@ class TaskOrchestrator:
         if run["status"] != status:
             self.store.set_run_status(run["run_id"], status)
             run["status"] = status
+            # E-2：运行进入终态时记一条 run 级观测。
+            if status in ("SUCCEEDED", "FAILED", "BLOCKED"):
+                self._observe_run(run, "RUN_COMPLETED")
+
+    def _observe_run(self, run: dict[str, Any], event_type: str) -> None:
+        """E-2：run 级观测钩子；失败不影响编排主链路。"""
+        if self.on_observation is None:
+            return
+        try:
+            self.on_observation(
+                {
+                    "run_id": run["run_id"],
+                    "subject_type": "run",
+                    "subject_id": run["run_id"],
+                    "obs_type": "state_change",
+                    "occurred_at": now_iso(),
+                    "stage": "orchestrate",
+                    "context": {
+                        "plan_version": run["plan_version"],
+                        "input_snapshot": run["input_snapshot"],
+                    },
+                    "payload": {"event_type": event_type, "status": run["status"]},
+                }
+            )
+        except Exception:
+            pass
 
     # ---------- 快照 / DAG ----------
 
@@ -940,9 +1268,16 @@ class TaskOrchestrator:
         with self._lock:
             run = self._require_run(run_id)
             plan = self._plan_of(run)
-            tasks = self._task_map(plan)
+            phase1 = plan.get("phase1_source")
+            source_discussion = phase1.get("run_id") if isinstance(phase1, dict) else None
             records = {item["task_id"]: item for item in self.store.list_task_states(run_id)}
             attempts = self.store.list_attempts(run_id)
+            events = self.store.list_run_events(run_id, limit=1_000_000)
+            test_results_by_attempt = {
+                (event["task_id"], event["attempt_id"]): event["payload"].get("test_results") or []
+                for event in events
+                if event["type"] == "TASK_OUTPUT_SUBMITTED"
+            }
             attempts_by_task: dict[str, list[dict[str, Any]]] = {}
             for attempt in attempts:
                 attempts_by_task.setdefault(attempt["task_id"], []).append(attempt)
@@ -959,6 +1294,10 @@ class TaskOrchestrator:
                         "capability": plan_task.get("capability"),
                         "priority": plan_task.get("priority"),
                         "depends_on": list(plan_task.get("depends_on") or []),
+                        "node_type": plan_task.get("node_type", "task"),
+                        "edge_type": plan_task.get("edge_type", "dep"),
+                        "route": plan_task.get("route"),
+                        "removed": bool(plan_task.get("removed", False)),
                         "req_refs": list(plan_task.get("req_refs") or []),
                         "design_refs": list(plan_task.get("design_refs") or []),
                         "outputs": list(plan_task.get("outputs") or []),
@@ -973,6 +1312,7 @@ class TaskOrchestrator:
                         "retry_count": record["retry_count"],
                         "candidate_commit": record["candidate_commit"],
                         "evidence_refs": record["evidence_refs"],
+                        "test_results": test_results_by_attempt.get((task_id, record["attempt_id"]), []),
                         "known_issues": record["known_issues"],
                         "blocked_reason": record["blocked_reason"],
                         "error": record["error"],
@@ -993,6 +1333,7 @@ class TaskOrchestrator:
                 "plan_version": run["plan_version"],
                 "input_snapshot": run["input_snapshot"],
                 "project_id": run["project_id"],
+                "source_discussion_run_id": source_discussion if isinstance(source_discussion, str) else None,
                 "spec_version": run["spec_version"],
                 "contract_version": run["contract_version"],
                 "status": run["status"],
@@ -1001,7 +1342,7 @@ class TaskOrchestrator:
                 "counts": counts,
                 "completed": counts.get("SUCCEEDED", 0),
                 "total": len(view),
-                "events_count": len(self.store.list_run_events(run_id, limit=1_000_000)),
+                "events_count": len(events),
                 "tasks": view,
                 "topological_order": list(plan.get("topological_order") or []),
             }
@@ -1024,14 +1365,21 @@ class TaskOrchestrator:
                 "acceptance": task["acceptance"],
                 "required_test_ids": task["required_test_ids"],
                 "candidate_commit": task["candidate_commit"],
+                "node_type": task["node_type"],
+                "edge_type": task["edge_type"],
+                "route": task["route"],
             }
             for task in snapshot["tasks"]
         ]
-        edges = [
-            {"from": dep, "to": task["task_id"], "revalidation": False}
-            for task in snapshot["tasks"]
-            for dep in task["depends_on"]
-        ]
+        edges = []
+        for task in snapshot["tasks"]:
+            for dep in task["depends_on"]:
+                edges.append({
+                    "from": dep,
+                    "to": task["task_id"],
+                    "revalidation": False,
+                    "type": task["edge_type"] if task["edge_type"] != "dep" else "dep",
+                })
         return {
             "run_id": run_id,
             "plan_version": snapshot["plan_version"],

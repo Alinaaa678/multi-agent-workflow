@@ -19,16 +19,16 @@ interface Props {
 
 export function VersionChain({ meta, sourceLabel }: Props) {
   if (!meta) {
-    return <div className="version-chain muted">尚未加载运行，版本链不可用</div>;
+    return <div className="version-chain muted">还没有运行记录，暂时看不到版本链</div>;
   }
 
   const nodes = [
     { label: '项目', value: meta.project_id },
-    { label: '规格', value: meta.spec_version },
-    { label: '契约', value: meta.contract_version },
-    { label: '计划', value: meta.plan_version },
-    { label: '运行', value: meta.run_id },
-    { label: '输入快照', value: meta.input_snapshot ? meta.input_snapshot.slice(0, 12) : null },
+    { label: '需求规格', value: meta.spec_version },
+    { label: '设计规格', value: meta.contract_version },
+    { label: '开发计划', value: meta.plan_version },
+    { label: '本次运行', value: meta.run_id },
+    { label: '版本存档', value: meta.input_snapshot ? meta.input_snapshot.slice(0, 12) : null },
   ];
 
   return (

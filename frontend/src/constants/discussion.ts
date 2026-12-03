@@ -3,14 +3,14 @@
  */
 
 export const DISCUSSION_PHASES = [
-  { code: 'A', name: '框定' },
-  { code: 'B', name: '独立发散' },
-  { code: 'C', name: '聚类整合' },
-  { code: 'D', name: '结构化批判' },
-  { code: 'E', name: '共识评价' },
-  { code: 'F', name: '方案审阅' },
-  { code: 'G', name: '需求确认' },
-  { code: 'H', name: '设计规格' },
+  { code: 'A', name: '理解需求' },
+  { code: 'B', name: '提出想法' },
+  { code: 'C', name: '归类整理' },
+  { code: 'D', name: '互相质疑' },
+  { code: 'E', name: '收敛分歧' },
+  { code: 'F', name: '审阅方案' },
+  { code: 'G', name: '确认需求' },
+  { code: 'H', name: '细化设计' },
 ];
 
 /** 后端 stage 名 → 八阶段代号（STOPPED/COMPLETED 等控制态另行处理） */
@@ -35,8 +35,8 @@ export function phaseIndexForStage(stage: string | undefined): { current: number
 }
 
 export const SEATS = [
-  { id: 'pm', name: '产品经理', color: '#2756d2', hint: '用户价值 · 范围 · 优先级' },
-  { id: 'ux', name: '用户研究员', color: '#0b6b8f', hint: '场景 · 可用性' },
-  { id: 'arch', name: '技术架构师', color: '#5b21b6', hint: '边界 · 非功能约束' },
-  { id: 'critic', name: '质疑者', color: '#b42318', hint: '风险 · 反例 · 举证' },
+  { id: 'pm', name: '产品经理', color: 'var(--seat-pm)', hint: '用户价值 · 范围 · 优先级' },
+  { id: 'ux', name: '用户研究员', color: 'var(--seat-ux)', hint: '场景 · 可用性' },
+  { id: 'arch', name: '技术架构师', color: 'var(--seat-arch)', hint: '边界 · 非功能约束' },
+  { id: 'critic', name: '质疑者', color: 'var(--seat-critic)', hint: '风险 · 反例 · 举证' },
 ];

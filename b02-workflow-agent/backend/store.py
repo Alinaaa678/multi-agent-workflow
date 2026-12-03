@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 from pathlib import Path
 
 from .errors import WorkflowError
@@ -26,7 +27,16 @@ class BlackboardStore:
             path = self._path(run["run_id"])
             temporary = path.with_suffix(".tmp")
             temporary.write_text(json.dumps(run, ensure_ascii=False, indent=2), encoding="utf-8")
-            os.replace(temporary, path)
+            # Windows 的搜索索引或杀毒软件可能短暂持有刚写入的文件。
+            # 只做有限次重试；持续失败仍向上抛出并阻断，不能报告已持久化。
+            for attempt in range(5):
+                try:
+                    os.replace(temporary, path)
+                    return
+                except PermissionError:
+                    if attempt == 4:
+                        raise
+                    time.sleep(0.02 * (attempt + 1))
 
     def get(self, run_id: str) -> dict:
         path = self._path(run_id)

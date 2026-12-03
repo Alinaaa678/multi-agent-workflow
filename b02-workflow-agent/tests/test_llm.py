@@ -9,8 +9,11 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT.parent))
 
+from workflow_runtime.canonical import canonical_hash
 from backend.adapters import RequirementGateway
+from backend.errors import AgentExecutionError
 from backend.llm import LLMConfig, OpenAICompatibleClient
 
 
@@ -35,6 +38,17 @@ class LlmAdapterTests(unittest.TestCase):
         with patch("backend.llm.urlopen", return_value=FakeResponse(payload)):
             self.assertEqual({"requirements": []}, client.complete_json(system="system", user="user"))
 
+    def test_length_finish_reason_reports_truncation_before_json_parse(self):
+        client = OpenAICompatibleClient(LLMConfig(
+            base_url="https://example.test", model="demo", api_key="secret", enabled=True
+        ))
+        payload = {"choices": [{
+            "message": {"content": '{"requirements": ['}, "finish_reason": "length",
+        }]}
+        with patch("backend.llm.urlopen", return_value=FakeResponse(payload)):
+            with self.assertRaisesRegex(AgentExecutionError, "max_tokens.*JSON 不完整"):
+                client.complete_json(system="system", user="user")
+
     def test_public_config_never_exposes_api_key(self):
         client = OpenAICompatibleClient(LLMConfig(api_key="secret", enabled=True))
         public = client.config.public()
@@ -53,6 +67,104 @@ class LlmAdapterTests(unittest.TestCase):
         self.assertNotEqual(len(chat["requirements"]), len(lost["requirements"]))
         self.assertEqual("local-heuristic", chat["generation_source"])
         self.assertEqual("local-heuristic", lost["generation_source"])
+
+    def test_local_fallback_preserves_explicit_checks_and_platform_is_not_the_domain(self):
+        gateway = RequirementGateway(OpenAICompatibleClient(LLMConfig(enabled=False)))
+        cases = (
+            ("微信小程序中的原创翻牌小游戏。", "验收：翻牌匹配后增加1分。", "开始与重开游戏", "翻牌匹配后增加1分"),
+            ("微信小程序会议室预约工具。", "验收：提交重复预约时提示冲突。", "查找时段并预约", "提交重复预约时提示冲突"),
+            ("单人待办清单。输入标题新增待办。", "", "用户指定的业务行为", "输入标题新增待办"),
+        )
+        for idea, constraints, title, check in cases:
+            with self.subTest(idea=idea):
+                draft = gateway.prepare_draft({"idea": idea, "constraints": constraints, "decisions": []})
+                self.assertIn(title, [item["title"] for item in draft["requirements"]])
+                self.assertIn(check, [value for item in draft["requirements"] for value in item["acceptance"]])
+
+    def test_local_fallback_keeps_accepted_feedback_without_turning_questions_into_checks(self):
+        gateway = RequirementGateway(OpenAICompatibleClient(LLMConfig(enabled=False)))
+        draft = gateway.prepare_draft({
+            "idea": "即时通讯工具",
+            "decisions": [],
+            "feedback_writebacks": [
+                {"content": "发送纯空格时提示“请输入内容并重试”，保留输入草稿。"},
+                {"content": "如果没有账号，会显示注册入口吗？"},
+            ],
+        })
+        checks = [check for item in draft["requirements"] for check in item["acceptance"]]
+        self.assertIn("发送纯空格时提示“请输入内容并重试”，保留输入草稿", checks)
+        self.assertFalse(any("注册入口吗" in check for check in checks))
+
+    def test_normalize_requirements_keeps_string_constraints_whole(self):
+        raw = [{
+            "req_id": "REQ-01",
+            "description": "用户可以登录。",
+            "acceptance": ["登录成功后生成会话"],
+            "constraints": "必须复用统一登录\n不得公开手机号",
+        }, {
+            "req_id": "REQ-02",
+            "description": "用户可以发布信息。",
+            "acceptance": ["发布成功后立即可见"],
+            "constraints": ["仅校内实名用户"],
+        }]
+        normalized = RequirementGateway._normalize_requirements(raw)
+        self.assertEqual(["必须复用统一登录", "不得公开手机号"], normalized[0]["constraints"])
+        self.assertEqual(["仅校内实名用户"], normalized[1]["constraints"])
+
+    def test_normalize_requirements_accepts_list_constraints(self):
+        raw = [{
+            "req_id": "REQ-01",
+            "description": "用户可以登录。",
+            "acceptance": ["登录成功后生成会话"],
+            "constraints": ["仅校内实名用户", "控制成本"],
+        }, {
+            "req_id": "REQ-02",
+            "description": "用户可以发布信息。",
+            "acceptance": ["发布成功后立即可见"],
+            "constraints": [],
+        }]
+        normalized = RequirementGateway._normalize_requirements(raw)
+        self.assertEqual(["仅校内实名用户", "控制成本"], normalized[0]["constraints"])
+        self.assertEqual([], normalized[1]["constraints"])
+
+    def test_complete_json_records_stable_model_call_artifact(self):
+        records = []
+        client = OpenAICompatibleClient(
+            LLMConfig(base_url="https://example.test", model="demo", api_key="secret", enabled=True),
+            model_call_recorder=records.append,
+        )
+        payload = {
+            "choices": [{"message": {"content": '{"requirements": []}'}}],
+            "usage": {"prompt_tokens": 12, "completion_tokens": 5},
+        }
+        context = {"run_id": "RUN-LLM-1", "node_id": "PROPOSAL_REVIEW", "role": "产品经理"}
+        with patch("backend.llm.urlopen", return_value=FakeResponse(payload)):
+            first = client.complete_json(system="system", user="user", context=context)
+            second = client.complete_json(system="system", user="user", context=context)
+        self.assertEqual(first, second)
+        self.assertEqual(2, len(records))
+        self.assertEqual(records[0]["input_hash"], records[1]["input_hash"])
+        self.assertEqual(records[0]["output_hash"], records[1]["output_hash"])
+        self.assertEqual(canonical_hash({"system": "system", "user": "user"}), records[0]["input_hash"])
+        self.assertEqual(canonical_hash(first), records[0]["output_hash"])
+        self.assertEqual({"input_tokens": 12, "output_tokens": 5}, records[0]["usage"])
+        self.assertGreaterEqual(records[0]["latency_ms"], 0)
+        self.assertEqual("success", records[0]["status"])
+        self.assertEqual("RUN-LLM-1", records[0]["run_id"])
+
+    def test_failed_call_is_recorded_and_original_exception_reraised(self):
+        records = []
+        client = OpenAICompatibleClient(
+            LLMConfig(enabled=False),
+            model_call_recorder=records.append,
+        )
+        with self.assertRaisesRegex(AgentExecutionError, "未启用或缺少 API Key"):
+            client.complete_json(system="system", user="user", context={"run_id": "RUN-LLM-2"})
+        self.assertEqual(1, len(records))
+        self.assertEqual("failed", records[0]["status"])
+        self.assertEqual("AgentExecutionError", records[0]["error_code"])
+        self.assertIsNone(records[0]["output_hash"])
+        self.assertRegex(records[0]["input_hash"], r"^[0-9a-f]{64}$")
 
 
 if __name__ == "__main__":

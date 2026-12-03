@@ -57,7 +57,7 @@ RUNNING        -> REVIEWING | FAILED | RETRYING | BLOCKED
 REVIEWING      -> SUCCEEDED | FAILED | RETRYING | BLOCKED
 RETRYING       -> READY | FAILED | BLOCKED
 FAILED         -> BLOCKED | READY
-BLOCKED        -> READY（仅显式解除阻断时）
+BLOCKED        -> READY | WAITING_DEPENDENCY（后者仅用于技术恢复后的依赖下游）
 SUCCEEDED      -> （终态，不再迁移）
 ```
 
@@ -129,14 +129,65 @@ priority timeout retry_budget escalation_target
      "test_refs": ["..."], "rule": "..."}
   ],
   "contract": {
-    "contract_version": "...",
-    "operations": [{"name": "...", "method": "...", "path": "...", "authenticated": true,
-                    "required": ["..."], "status": 200, "data": "..."}],
-    "errors": {"CODE": 400},
-    "field_bounds": {}
+    "contract_version": "C1-...",
+    "operations": [
+      {"op_id": "OP-001", "name": "createLostItem", "method": "POST", "path": "/api/lost-items",
+       "authenticated": true, "req_refs": ["R-001"],
+       "request_fields": [{"name": "title", "type": "string", "required": true, "bounds": "length:1..80"}],
+       "response_fields": [{"name": "id", "type": "string"}], "status": 201}
+    ],
+    "errors": {"ITEM_NOT_FOUND": 404, "TITLE_TOO_LONG": 400},
+    "field_bounds": {"title": {"type": "string", "min_length": 1, "max_length": 80, "required": true}},
+    "response_envelope": {"data": "object|null", "error": {"code": "string", "message": "string"}, "meta": "object"},
+    "data_model": [{"entity": "LostItem", "fields": [{"name": "id", "type": "string", "pk": true}],
+                    "relations": ["Claim.lost_item_id -> LostItem.id"], "indexes": ["id"]}],
+    "nonfunctional": ["响应时间 p95 < 500ms", "所有写接口需鉴权"]
+  },
+  "design_review": {
+    "structural_status": "PASSED|FAILED",
+    "semantic_status": "PENDING_AGENT_REVIEW",
+    "checks": [{"check_id": "REQUIREMENT_OPERATION_COVERAGE", "status": "PASS", "detail": "..."}],
+    "failed_checks": [],
+    "assumptions": [{"field": "payload", "source": "default", "detail": "..."}],
+    "summary": "结构审查不代表业务合理性已经通过"
+  },
+  "baseline": {
+    "baseline_id": "BL-RUN-...", "revision": 1, "parent_baseline_id": null,
+    "r1_version": "R1", "r1_id": "R1-<hash12>", "r1_revision": 1,
+    "parent_r1_id": null, "r1_sha256": "<64hex>", "sha256": "<64hex>",
+    "confirmed_by": ["产品经理", "用户研究员", "技术架构师", "质疑者"],
+    "generation_source": "llm|rules|handwritten"
   }
 }
 ```
+
+`contract` 六块为 `operations / errors / field_bounds / response_envelope / data_model / nonfunctional`。
+由 B02 `phase_bridge` 生成，字段缺省值见 `b01.spec.v1`。桥接只按固定关键词与验收文本做确定性
+结构化转换；无法抽取的边界使用 `source: "default"` 的保守值，不调用模型补写精确约束。
+真实 `refine-design` 会按每批至多两条需求调用方案整合者，并把请求边界规范为
+`op_id.request.<field>`，在请求字段写入对应 `bound_ref` 与 `operation_ref`。因此同名字段可在发布
+操作中必填、在查询筛选中可选；不得以全局同名覆盖方式丢掉任一操作的 `required` 语义。计划外泛化字段、
+未关联请求字段的边界、重复 `op_id`、冲突错误码与响应信封均拒绝登记新基线。
+
+R1 发布时新增 `r1_id / revision / parent_r1_id / sha256`：哈希覆盖版本、已确认需求、来源与
+`decision_refs`，不随角色签名排列变化。设计基线通过 `r1_sha256` 绑定 R1 当前内容；若 R1 内容
+事后漂移，重新桥接必须得到不同的 `r1_id / r1_sha256`，不得沿用旧哈希。`BaselineHistory.record_r1`
+按讨论运行持久化 R1 的 `r1_revision / parent_r1_id`，同一内容重复读取不新增版本，内容变化时
+R1 与设计规格分别形成父链。
+
+`design_review` 是六项机器结构审查，覆盖需求→接口、设计→契约、错误响应、字段边界、数据模型和
+非功能约束。`structural_status=PASSED` 只表示结构完整；`semantic_status=PENDING_AGENT_REVIEW`
+明确表示业务合理性仍需 agent 评审。外部手写规格可以没有 `design_review / baseline`。
+
+模型未配置时，讨论可以使用明确标记为 `local-offline-fallback` / `local-heuristic` 的离线规则；
+模型已配置并启用后，网络错误、超时或结构校验失败必须使当前阶段 `BLOCKED`，不得静默回退并
+冒充真实模型结果。独立发散、结构化批判、Proposal 审阅和语义评审均按四个角色分别调用并记录
+`run_id / node_id / role`；独立发散的输入不包含其他角色答案。Proposal 起草由方案整合者单次完成。
+
+语义评审只有四角色分别给出带理由的 Agree/Conditional、来源为 `llm`、结构审查已通过且
+`reviewed_sha256` 与当前需求、设计条目和契约的重算哈希一致时才可标记 `PASSED`。规格内容变化后，
+旧评审自动失效为 `PENDING_AGENT_REVIEW`。前端直接展示真实 diff、评分、澄清历史、用户回应和
+写回目标；没有记录的字段保持空态，不用演示数据补齐。
 
 校园失物招领仅作为 fixture（`b01-spec-planner/docs/fixtures/campus-lost-found.*`），
 不得写死为核心流程的唯一输入。
@@ -158,6 +209,8 @@ priority timeout retry_budget escalation_target
 | POST | `/api/task-runs/from-discussion` | 已确认 R1 → 设计规格 → 创建任务运行 |
 | GET | `/api/task-plans` | 已载入计划列表 |
 | GET | `/api/task-plans/{plan_id}` | 计划详情（含 DAG） |
+| PATCH | `/api/task-plans/{plan_id}` | 校验完整任务列表并保存为新计划版本 |
+| POST | `/api/task-plans/{plan_id}/rederive` | 按新规格重算受影响任务，保留未变化的任务编号 |
 | POST | `/api/task-runs` | 由计划创建任务运行 |
 | GET | `/api/task-runs` | 运行列表 |
 | GET | `/api/task-runs/{run_id}` | 运行快照 |
@@ -166,12 +219,27 @@ priority timeout retry_budget escalation_target
 | GET | `/api/task-runs/{run_id}/events` | 事件列表（`after`/`limit`） |
 | GET | `/api/task-runs/{run_id}/dag` | DAG 视图（节点+边） |
 | POST | `/api/task-runs/{run_id}/replay` | 事件回放并与快照比对 |
+| POST | `/api/task-runs/{run_id}/recover` | 按 `task_id` 显式恢复已耗尽的模型网络/输出预算故障；普通 JSON 语法、业务/质量失败返回 409 |
+| POST | `/api/runs/{run_id}/messages` | 追加用户插话，返回 202 |
+| GET | `/api/runs/{run_id}/messages` | 查看消息及 `consumed_at`/`applied_to` |
+| POST | `/api/runs/{run_id}/clarify` | 基于想法与回答生成下一轮针对性追问 |
+| POST | `/api/runs/{run_id}/roundtable` | 追加圆桌指令，返回 202 |
+| POST | `/api/runs/{run_id}/confirm` | agent 四角色共识确认，body 可空 |
+| POST | `/api/runs/{run_id}/refine-design` | 方案整合者按每批至多两条需求细化契约，创建带父链的新设计基线并使旧评审失效 |
+| POST | `/api/runs/{run_id}/semantic-review` | 执行真实 agent 语义设计评审 |
+| GET | `/api/runs/{run_id}/visualization` | 读取观点/异议 diff、评分维度和澄清历史 |
 
 `POST /api/task-plans/load` 请求：
 
 ```json
 {"plan": { ... }}            // 或 {"plan_path": "b01-spec-planner/docs/plan.json"}
 ```
+
+`PATCH /api/task-plans/{plan_id}` 接收 `expected_revision` 和完整的 `tasks` 列表。
+`POST /api/task-plans/{plan_id}/rederive` 接收 `spec` 对象和可选的 `expected_revision`。
+两者成功时返回新 `plan`、`previous_plan_id` 和 `revision`，已有运行继续使用原计划。
+版本过期时返回 HTTP 409。 `error.code` 为 `REVISION_CONFLICT`，`error.current_revision` 为当前修订号。`GET /api/task-plans/{plan_id}?latest=true` 读取同一谱系的最新计划，供保留草稿并重新编辑。
+计划校验失败时返回 HTTP 422，`error.code` 为 `VALIDATION_FAILED`，校验细节位于 `error.details.findings`。
 
 `POST /api/task-runs/from-spec` 支持 `spec_path`、`spec_text` 或内嵌 `spec` 对象。
 `POST /api/task-runs/from-discussion` 接收 `discussion_run_id`，只允许状态为 `COMPLETED`
@@ -269,6 +337,138 @@ TASK_ACCEPTED TASK_REJECTED TASK_RETRY_SCHEDULED TASK_BLOCKED TASK_COMPLETED TAS
 }
 ```
 
+### 3.4 阶段边界消息与圆桌指令（A-3/A-5）
+
+用户插话与圆桌指令都只写入 `conversation_messages`，返回 202，不推进阶段、不产生等待态。
+消息在下一阶段执行开头被消费（`_consume_user_messages`），写入 `consumed_at` 和
+`applied_to`，并把内容注入 `extra_context` 供角色适配器使用。
+
+追加用户插话：
+
+```json
+POST /api/runs/{run_id}/messages
+{"content": "首期优先隐私与可控成本。"}
+
+202 {"message": {"message_id": "MSG-...", "kind": "user", "content": "...", "consumed_at": null}}
+```
+
+追加圆桌指令：
+
+```json
+POST /api/runs/{run_id}/roundtable
+{"action": "call_on", "target_role": "技术架构师", "text": "请说明失败路径边界。", "role": "user"}
+
+202 {"queued": true, "message_id": "MSG-...", "pending_count": 1, "message": {"message_id": "MSG-...", "kind": "roundtable", "action": "call_on", "target_role": "技术架构师"}}
+```
+
+`action` 仅允许四种：
+
+| action | 目标 | 阶段边界行为 |
+| --- | --- | --- |
+| `call_on` | `target_role` | 指定角色以 `Conditional` 立场发言，写入 `stances` |
+| `follow_up` | `target_role`、可选 `ref_id` | 追问写入 `open_questions`，标记 `[圆桌追问->角色]` |
+| `demand_evidence` | `target_role`、可选 `ref_id` | 对引用观点写入 `category=fact, severity=high` 的开放异议 |
+| `debate` | `target_role`、可选 `opponent_role` | 两个角色分别回应。旧请求省略 `opponent_role` 时由目标角色回应 |
+
+`ref_id` 引用当前黑板的 `claim_id`。`opponent_role` 必须与目标角色不同。
+消费后，`ROUNDTABLE_*` 事件按 `payload.message_id` 关联请求与 `payload.responses`，每条回复记录角色与来源，调用失败会保留错误。
+
+正文也支持前缀 `[圆桌:action]`，后端会解析前缀并去掉它，避免前端必须显式传 `action`。
+
+消费后查询：
+
+```json
+GET /api/runs/{run_id}/messages
+{"messages": [{"message_id": "...", "consumed_at": "...", "applied_to": "INTAKE"}]}
+```
+
+约束：四种指令都不改变 `stage/status`；`demand_evidence` 产生的高影响异议仍走
+`AUTO_DEBATE` 或有限修订路径，不恢复人工审批门。
+
+### 3.5 运行模式（A-4）
+
+`POST /api/runs` 支持可选 `mode`，缺省 `full`：
+
+```json
+{"idea": "构建一个可验证的协作流程", "constraints": "...", "mode": "simplified"}
+```
+
+| mode | 跳过的阶段 | 结果 |
+| --- | --- | --- |
+| `full` | 无 | 完整四角色共识并发布 R1 |
+| `simplified` | `PROPOSAL_REVIEW`、`HUMAN_CONFIRMATION` | EVALUATE 后进入 COMPLETED；自动生成并发布 R1 和生成源证据 |
+| `minimal` | `CRITIQUE`、`EVALUATE`、`PROPOSAL_REVIEW`、`HUMAN_CONFIRMATION` | CLUSTER 后 3 步内进入 COMPLETED；仍发布 R1，可生成设计规格 |
+
+跳阶段只记录 `STAGE_SKIPPED` 事件，不把跳过阶段伪装成已执行：
+
+```json
+{
+  "type": "STAGE_SKIPPED",
+  "payload": {
+    "from": "EVALUATE",
+    "skipped": ["PROPOSAL_REVIEW", "HUMAN_CONFIRMATION"],
+    "to": "COMPLETED",
+    "mode": "simplified"
+  }
+}
+```
+
+`run.mode` 会持久化到运行快照。非法 mode 返回 400。按 B 的新要求，简化/极简模式只跳过
+中间讨论阶段，不跳终态产物：`_finalize_fast_mode_r1()` 在 COMPLETED 前准备需求草案、
+补齐四角色 signoff 并发布 `CONFIRMED` R1，因此 `GET /api/runs/{id}/design-spec` 仍可生成
+设计规格。
+
+### 3.6 动态澄清、语义评审与可视化证据
+
+动态澄清：
+
+```json
+POST /api/runs/{run_id}/clarify
+{"answer": "首期只允许校内实名用户使用。"}
+
+{
+  "questions": ["第 2 轮：请确认隐私边界与失败处理要求。"],
+  "history": [{"round": 1, "generation_source": "llm"}]
+}
+```
+
+问题由想法、约束和已回答内容生成；未配置模型时使用离线规则并在
+`generation_sources.clarification` 标记为 `local-offline-fallback`。
+
+用户意见消费后，`decisions[]` 同时包含 `response`、`writeback` 和 `applied_to`；
+`applied_to` 为 `R1-{hash}` 或 `BL-{run_id}`，不再写阶段名。`conversation_messages`
+也同步该 ID，便于前端按产物追踪。
+
+语义评审：
+
+```json
+POST /api/runs/{run_id}/semantic-review
+{"design_spec": {"design_review": {
+  "structural_status": "PASSED",
+  "semantic_status": "PASSED",
+  "semantic_review": {"review_source": "llm", "reviewed_sha256": "..."}
+}}}
+```
+
+`semantic_status` 只有在模型启用、四个角色均给出 Agree/Conditional 且理由完整时才允许
+从 `PENDING_AGENT_REVIEW` 改为 `PASSED`。结构审查 `structural_status=PASSED` 不能替代语义评审。
+
+可视化证据：
+
+```json
+GET /api/runs/{run_id}/visualization
+{
+  "visual_history": [{
+    "change_id": "V001", "action": "claims_added",
+    "added_claims": ["C001"], "removed_claims": [],
+    "added_objections": [], "removed_objections": [],
+    "before": {...}, "after": {...}
+  }],
+  "scorecard": [{"dimension": "证据充分性", "score": 4, "reason": "..."}],
+  "clarification_history": [{"round": 1, "questions": [...]}]
+}
+```
+
 ## 4. B03 状态持久化（D18/D19）
 
 新增/扩展的持久化能力，全部落在黑板库（`BLACKBOARD_DB`）：
@@ -279,6 +479,16 @@ TASK_ACCEPTED TASK_REJECTED TASK_RETRY_SCHEDULED TASK_BLOCKED TASK_COMPLETED TAS
 - `artifacts` / `test_evidence` / `issues_decisions`：已存在，保持只追加。
 - 断点恢复：`write_checkpoint`/`load_checkpoint` 保存 `plan_version`、各任务状态、
   已处理事件序号、产物清单；恢复后不得重复执行已完成任务。
+- 进程恢复：`ApplicationService` 启动时及显式调用 `TaskOrchestrator.recover_interrupted(run_id)` 时，
+  只回收旧进程遗留的 `RUNNING`/`REVIEWING`，经 `RETRYING -> READY` 恢复；原 attempt 记录为
+  `INTERRUPTED`，不增加 `retry_count`，下次派发使用单调递增的新 `attempt_id`。普通 `step`
+  不执行此回收，避免误伤正在同步执行的任务；`SUCCEEDED` 任务绝不重跑。
+- 技术故障恢复：模型读取超时、连接失败或达到 `max_tokens` 输出上限并耗尽普通重试后，必须显式调用
+  `POST /api/task-runs/{run_id}/recover`，body 为 `{"task_id":"T21"}`。仅 `FAILED` 且错误
+  可识别为上述模型技术故障时允许恢复；普通 JSON 语法错误不在允许范围内。原 FAILED 尝试与 `retry_count` 保留，新增
+  `TECHNICAL_RECOVERY` 尝试记录和 `TASK_READY` 事件，下一次使用新的 `attempt_id`。该任务的
+  下游若因 `upstream_failed` 被阻断，则回到 `WAITING_DEPENDENCY`，仍须等待正常依赖成功；
+  业务失败、质量驳回、条件分支未路径和人工阻断均不得借此恢复。
 - 事件回放：按 `occurred_at, event_id` 稳定排序；重复事件幂等；过期 attempt 事件标记 `stale`。
 
 ## 5. B04 统一执行 Gateway（D21/D22/D23）
@@ -323,6 +533,11 @@ B04 输出（`TaskExecutionResult`）：
 - `status=SUCCEEDED` 只代表“执行完成并自检通过”，不代表验收通过。
 - 每次调用必须返回与请求相同的 `task_id`/`attempt_id`；不一致时 B02 拒绝该结果。
 - 网关需支持 `mock`（确定性模拟，可注入失败/超时）与真实 runner 适配两种模式。
+- runner 由 `b04.gateway_runner.ModelFileRunner` 调用真实模型；模型只返回 `files` 与声明式 `checks`，本地代码负责路径授权、语法检查、规定测试覆盖、SHA-256、原子写入与失败回滚。任何失败都返回空 artifacts，禁止回退 mock。
+- 同一 `required_test_id` 可拆成多条正向/负向声明，本地逐条执行并按 AND 聚合；任一失败即失败。计划外 `test_id`、缺失规定编号、空检查仍明确拒绝，不得以去重或忽略额外检查的方式放行。
+- 启动参数 `--execution-mode runner` 必须注入可用模型；若 B04 或 runner 模块缺失，服务明确报错，不得使用编排器的 simulated 占位实现。
+- 真实产物落在 `work/deliverables/<run_id>/`，通过同一 7100 服务的 `/preview/<run_id>/` 安全预览；运行快照与 `TASK_OUTPUT_SUBMITTED` 分别记录 `deliverable_url`、`execution_mode` 和 `simulated`。
+- `TC-WEB-PREVIEW-01` 的本地静态检查通过不等于核心交互通过；只有浏览器实际操作验证后，案例才能登记为 C3。
 
 ## 6. B06 质量门（D27/D28/D29/D30）
 
@@ -401,3 +616,25 @@ TASK_ACCEPTED TASK_REJECTED TASK_REVALIDATION_REQUIRED DEFECT_CREATED DEFECT_CLO
 ```
 
 并覆盖：失败→有限重试→阻断缺陷→后续任务 BLOCKED 的场景。
+
+## 9. 观测接口（E-1 冻结）
+
+全过程观测的统一定义见 [`OBSERVATION.md`](OBSERVATION.md) 与机器可读
+[`contracts/observation.schema.json`](contracts/observation.schema.json)。
+讨论侧与任务侧事件进同一 schema，靠 `subject_type` 区分；模型调用是一等主体。
+三条只读接口由 B02 单端口提供（E-2 实装）：
+
+```text
+GET /api/task-runs/{id}/observations?subject=<subject_type>&after=<seq>&limit=200
+GET /api/task-runs/{id}/model-calls?after=<seq>&limit=200&output_hash=<sha256>
+GET /api/runs/{id}/observations?subject=<subject_type>&after=<seq>&limit=200
+```
+
+- `after` 是 observation 的 `seq` 增量游标；`subject` 按 `subject_type` 过滤。
+- `output_hash` 过滤用于因果级回溯（产物 → 调用 → 输入版本）。
+- mock 运行不产生 `model_calls` 记录，接口返回空数组，不伪造数据。
+- 字段名 `plan_version / input_snapshot / attempt_id` 与 §2/§3 完全一致；
+  `baseline_sha256` 与 B-2 基线对象同源。
+
+E-1 已完成冻结：改动本节任一字段名须拉 B/C/D 开小会，并同步 Schema、文档与
+`workflow_runtime/check_schemas.py`。

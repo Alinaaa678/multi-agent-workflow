@@ -42,6 +42,7 @@
 | `b04-agent-integration/src/b04/gateway.py` | 执行 Gateway（mock / 真实 runner 注入位） | 组 2 |
 | `b06-quality-consensus/multiagent_quality/task_gate.py` | 九项必查质量门、缺陷登记 | 组 2 / 组 3 |
 | `frontend/src/` | 工作台（`App.tsx` + `components/` + `constants/` + `api/`） | 组 1 / 组 3 |
+| [`docs/UI_GUIDELINES.md`](UI_GUIDELINES.md) | 工作台色彩、布局、组件与可达性规范 | 组 3 / F |
 | `workflow_runtime/` | 装配、`verify_contracts.py`、`run_all_checks.py`、四场景 pipeline | 全体（CI 门禁） |
 | `docs/` | 全部设计文档 | 改哪份由对应任务卡指定 |
 
@@ -98,6 +99,13 @@
 | 共享 | `integration` | 11-27 | 集成分支：所有 PR 先进这里 |
 | 已并入 main（8 个） | `b06-quality-consensus`、`feat/b02-b05-single-port`、`feat/llm-adaptive-workbench`、`feat/second-stage-closed-loop`、`feat/unify-b05-and-fix-bridge`、`feat/workbench-gantt-export`、`feature/b03-platform-store`、（`integration` 本身） | 11-16 ~ 11-27 | 确认无本地依赖后**删除远端** |
 | 未并入 main（5 个） | `b01-spec-planner`(11-18)、`feat/b02-discussion-controller`(11-17)、`feature/b03-blackboard`(11-17)、`feat/b05-frontend-viz`(11-18)、`b04-agent-integration-task-delivery`(11-18) | 均早于闭环完成 | 指定人逐个评审：有价值内容 cherry-pick 或写明放弃理由，然后删除 |
+
+F-6 于 2026-12-01 对照 `origin/integration` 的 `acf9533` 评审了以下两条旧分支。
+
+| 旧分支 | 对照范围 | 结论 |
+|---|---|---|
+| `feat/b05-frontend-viz` | `91832ba`、`2415b7c`、`87aa328` | 无需 cherry-pick。三份 TypeScript 配置一致。现有导出覆盖旧分支的格式，Vite 配置保留 React 插件并增加 B02 代理，源代码 lint 已保留。旧 mock 服务与手工数据已由同源 B02 API 和编排器快照接替。 |
+| `feat/b02-discussion-controller` | `f09c1c2`、`eaa0331` | 无需 cherry-pick。`browser_smoke.mjs` 的 Git blob 一致，旧静态样式与 WebSocket 测试一致，现有控制器测试已跟进现行讨论阶段。`eaa0331` 的补丁已等效进入集成分支。 |
 
 ### 2.2 治理任务（0-2，合计约 6h，一周内完成）
 
@@ -325,6 +333,8 @@
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-01 | A/B 作业 1 已在 `feat/p1-ab-integration` 集成：A-1—A-5 与 B-1—B-5 均有实现和回归证据。B 侧补齐真实契约细化、基线父链与哈希、讨论前端、模型调用工件及真实 C2 案例；本轮修复控制器未把黑板旧语义意见传给细化与复审的断点，增加逐条修订、操作 / 数据模型两段式生成、共享实体合并、有限状态约束与输出预算恢复。真实结论仍以最新 evidence 为准。第一节的 2026-11-27 缺口表是历史起点，不代表当前仍未完成。 |
+| 2026-11-29 | A-1—A-5 实现完成：拆除三处 WAITING_HUMAN 人工门、`publish()` 改为四 agent 角色 sign-off 共识、新增独立对话记忆表与阶段边界消费、圆桌四指令（202）、full/simplified/minimal 三种运行模式；API 契约写入 `docs/TASK_ORCHESTRATION.md` §3.4/§3.5。A-6 已生成 48h 分支治理公示文案与执行记录 `docs/team/A-06_分支治理公示与执行记录.md`，尚未执行远端删除。 |
 | 2026-11-27 | v2 重写：按 main `01f88cd` 实况核对完成/未完成清单；分支模型从"一人一块一分支"改为"一人多分支 + 阶段功能分支"；加入三组调研吸收项（CAS、基线哈希、模型调用工件、真实执行闭环、图语义、性能基准）；加入旧分支治理任务与开工仪式。v1（老师对话记录）见 git 历史。 |
 | 2026-11-27 | v2.2：按「阶段 2 需有用户可修改节点 + 任务分解模块」的要求：① C-1 拆为 C-1a（前端可编辑，第 1 周末可演示，不依赖后端）+ C-1b（PATCH 回写）；② 新增 **C-7 设计规格任务分解模块**（rule 确定性骨架 + hybrid 模型补充，12h），C-5 改为依赖 C-7 的增量重算（8→6h）；③ 缺口表加 G15（现有分解只是查表，`build_tasks_from_spec` 无分解逻辑）；④ C 工时 54→66h，给出两种均衡方案。此前 |
 | 2026-11-27 | v2.1 细化：拆出 6 份个人文档 `docs/team/A—F`。每份含：本人分支表与联调对象、代码地图（文件→现状行号→要动的部分）、任务卡（步骤到行号级、测试用例名、红线、验收数字）、每周节奏、验收命令速查。总纲第四节改为索引 + 33 张卡总表 + 跨人依赖图 + **同文件对撞点表**（`app.py` 路由段四人同改等 7 处）。补齐 v2 遗漏：C-3 应先于 C-1（冻结会需要）、0-3 由 E 主持、各块测试基线数字（B01 44 / B02 113 / B03 46 / B04 664+1 / B06 75 / 前端 20）。 |

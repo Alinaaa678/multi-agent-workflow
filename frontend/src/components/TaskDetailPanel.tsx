@@ -85,7 +85,7 @@ export function TaskDetailPanel({
     );
   }
 
-  const color = statusColors[task.status] || '#94a3b8';
+  const color = statusColors[task.status] || statusColors.PENDING;
   const findings = (task.review?.findings ?? []).filter((item) => item.severity === 'blocking');
   const isReal = dataSource === 'real';
   const needsAttention = task.status === 'FAILED' || task.status === 'BLOCKED';

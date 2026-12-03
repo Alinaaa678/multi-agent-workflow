@@ -12,6 +12,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 BLACKBOARD_DB = BASE_DIR / "blackboard.db"
 CAMPUS_DB = BASE_DIR / "campus.db"
+CONVERSATION_DB = BASE_DIR / "conversation.db"
 CHECKPOINT_JSON = BASE_DIR / "checkpoint.json"
 
 MIGRATIONS_DIR = BASE_DIR / "migrations"

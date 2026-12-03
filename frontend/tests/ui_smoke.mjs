@@ -10,16 +10,21 @@
  *  6. 02 项目主理人页含想法输入、agent 共识确认、模型 API 状态；03 需求讨论 / 09 观测与回溯占位页渲染。
  *  7. 04 规格与计划页含模型 API 配置、设计规格查看、从设计规格启动。
  *  8. 切换到「真实接口」且后端不可达时显示错误，且不展示模拟数据。
+ *  9. C-1a：拖动后重渲染位置保留、拖线新增依赖、草稿徽标出现。
  *
- * 运行：node tests/ui_smoke.mjs [http://127.0.0.1:7100]
+ * 运行：node tests/ui_smoke.mjs [http://localhost:4321] [--layout-only | --task-f | --task-f-integration]
  */
 
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { verifyTaskF } from './ui_task_f.mjs';
 
-const BASE = process.argv[2] || 'http://127.0.0.1:4321';
+const BASE = process.argv.slice(2).find((arg) => !arg.startsWith('--')) || 'http://127.0.0.1:4321';
+const LAYOUT_ONLY = process.argv.includes('--layout-only');
+const TASK_F_INTEGRATION = process.argv.includes('--task-f-integration');
+const TASK_F_ONLY = TASK_F_INTEGRATION || process.argv.includes('--task-f');
 const CHROME_CANDIDATES = [
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
   'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
@@ -103,7 +108,7 @@ async function connect() {
   return new Cdp(socket);
 }
 
-async function openPage(cdp, url) {
+async function openPage(cdp, url, beforeScript) {
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
   const page = {
@@ -113,6 +118,7 @@ async function openPage(cdp, url) {
   };
   await page.send('Page.enable');
   await page.send('Runtime.enable');
+  if (beforeScript) await page.send('Page.addScriptToEvaluateOnNewDocument', { source: beforeScript });
   await page.send('Page.navigate', { url });
   await sleep(2500);
   return page;
@@ -171,14 +177,24 @@ async function main() {
 
   try {
     const cdp = await connect();
-    await verifyStages(cdp);
-    await verifySuccess(cdp);
-    await verifyPlanViews(cdp);
-    await verifyFailure(cdp);
-    await verifyDetailPanel(cdp);
-    await verifyWorkbench(cdp);
-    await verifySpecPage(cdp);
-    await verifyRealError(cdp);
+    if (!TASK_F_ONLY && LAYOUT_ONLY) {
+      await verifyPlanEditing(cdp);
+    } else if (!TASK_F_ONLY) {
+      await verifyStages(cdp);
+      await verifySuccess(cdp);
+      await verifyPlanViews(cdp);
+      await verifyFailure(cdp);
+      await verifyDetailPanel(cdp);
+      await verifyWorkbench(cdp);
+      await verifySpecPage(cdp);
+      await verifyRealError(cdp);
+      await verifyPlanEditing(cdp);
+    }
+    if (!LAYOUT_ONLY) {
+      await verifyTaskF({
+        cdp, base: BASE, openPage, openStage, dragPointer, check, integration: TASK_F_INTEGRATION,
+      });
+    }
     cdp.socket.close();
   } finally {
     child.kill();
@@ -199,7 +215,7 @@ async function verifyStages(cdp) {
   const labels = [
     ['项目总览', '项目总览'],
     ['项目主理人', '项目主理人'],
-    ['需求讨论', '需求讨论 · 八阶段看板'],
+    ['需求讨论', '需求讨论 · 见证想法变成需求'],
     ['需求与方案', '需求与方案'],
     ['规格与计划', '规格与计划'],
     ['Agent 执行', 'Agent'],
@@ -342,11 +358,13 @@ async function verifyWorkbench(cdp) {
 
   check(text.includes('提交想法'), '想法提交卡片渲染');
   check(text.includes('用户想法'), '第一阶段输入入口渲染');
-  check(text.includes('agent 共识确认'), 'agent 共识确认入口渲染（替代六人确认）');
+  check(text.includes('评审达成一致'), '评审达成一致入口渲染（替代六人确认）');
   check(!text.includes('六人确认'), '不再出现六人确认');
-  check(text.includes('进入第二阶段'), '阶段桥接入口渲染');
-  check(text.includes('本地规则兜底') || text.includes('模型已连接'), '模型状态徽标渲染');
-  check(text.includes('由已有讨论结果创建任务运行'), '讨论结果桥接入口渲染');
+  check(text.includes('进入开发阶段'), '阶段桥接入口渲染');
+  check(text.includes('离线演示') || text.includes('模型已连接'), '模型状态徽标渲染');
+  check(text.includes('继续已有项目'), '讨论结果桥接入口渲染');
+  check(text.includes('你的补充'), '主理人页含你的补充区');
+  check(text.includes('暂无补充记录') || text.includes('待下一阶段边界应用'), '补充区显示真实空态或待消费状态');
 
   const ideaInput = await page.evaluate(`Boolean(document.querySelector('textarea[aria-label="用户想法"]'))`);
   check(ideaInput, '想法输入框可用');
@@ -354,7 +372,8 @@ async function verifyWorkbench(cdp) {
   // 圆桌页占位
   await openStage(page, '需求讨论');
   const round = await page.evaluate('document.body.innerText');
-  check(round.includes('圆桌 · 多 agent 与用户同场'), '圆桌交互占位渲染');
+  check(round.includes('讨论圆桌'), '圆桌交互渲染');
+  check(round.includes('规格完成度') && (round.includes('待补全') || /功能 \/ 出错提示\s*\d+ 项/.test(round)), '规格完成度卡显示待补全或真实数量');
   const phaseSteps = await page.evaluate(`document.querySelectorAll('.phase-rail-step').length`);
   check(phaseSteps === 8, `八阶段进度条渲染（实际 ${phaseSteps}）`);
   const seats = await page.evaluate(`document.querySelectorAll('.seat').length`);
@@ -362,12 +381,13 @@ async function verifyWorkbench(cdp) {
   const chatBox = await page.evaluate(`Boolean(document.querySelector('textarea[aria-label="圆桌插话"]'))`);
   check(chatBox, '圆桌插话输入框可用');
 
-  // 观测页占位
+  // 观测页（E-3 真实化：无真实运行时显示空态，不伪造行）
   await openStage(page, '观测与回溯');
   const obs = await page.evaluate('document.body.innerText');
-  check(obs.includes('跨阶段时间轴'), '跨阶段时间轴占位渲染');
-  check(obs.includes('模型调用工件'), '模型调用工件表占位渲染');
-  check(obs.includes('事后回溯'), '事后回溯占位渲染');
+  check(obs.includes('跨阶段时间轴'), '跨阶段时间轴渲染');
+  check(obs.includes('模型调用工件'), '模型调用工件表渲染');
+  check(obs.includes('事后回溯'), '事后回溯渲染');
+  check(obs.includes('尚无记录') || obs.includes('模型调用'), '模型调用空态/真实数据不伪造');
 }
 
 async function verifySpecPage(cdp) {
@@ -376,15 +396,15 @@ async function verifySpecPage(cdp) {
   await openStage(page, '规格与计划');
   const text = await page.evaluate('document.body.innerText');
 
-  check(text.includes('设计规格基线'), '基线卡渲染');
-  check(text.includes('baseline_id'), '基线字段渲染');
-  check(text.includes('sha256'), '基线哈希字段渲染');
-  check(text.includes('模型 API 配置'), '模型 API 配置入口渲染');
+  check(text.includes('设计规格定稿'), '规格定稿卡渲染');
+  check(text.includes('还没有规格定稿') || text.includes('规格编号'), '规格卡显示空态或已加载内容');
+  check(text.includes('模型设置'), '模型设置入口渲染');
   const modelValue = await page.evaluate(`document.querySelector('input[aria-label="模型名称"]')?.value ?? ''`);
   check(modelValue.includes('deepseek'), `默认模型名称已填入（实际 ${modelValue || '空'}）`);
   check(text.includes('设计规格查看'), '设计规格查看入口渲染');
-  check(text.includes('第二阶段入口：设计规格 → PM Agent → 编排器'), '第二阶段入口渲染');
-  check(text.includes('从设计规格启动'), '从设计规格启动按钮渲染');
+  check(text.includes('导入已有规格生成计划'), '已有规格入口默认折叠');
+  await page.evaluate(`document.querySelector('.spec-import').open = true`);
+  check(await page.evaluate(`document.querySelector('.spec-import').innerText.includes('从设计规格启动')`), '展开后保留已有规格启动入口');
 
   const specInput = await page.evaluate(`Boolean(document.querySelector('input[aria-label="设计规格路径"]'))`);
   check(specInput, '设计规格路径输入框可用');
@@ -421,6 +441,118 @@ async function verifyRealError(cdp) {
   const nodeCount = await page.evaluate(`document.querySelectorAll('.react-flow__node').length`);
   check(nodeCount === 0, `真实接口失败时不渲染任何（模拟）节点（实际 ${nodeCount}）`);
   check(/无法读取真实任务运行|连接失败/.test(text), '显示真实接口错误提示');
+}
+
+async function dragPointer(page, from, to) {
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', clickCount: 1 });
+  for (let step = 1; step <= 6; step += 1) {
+    await page.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: from.x + ((to.x - from.x) * step) / 6,
+      y: from.y + ((to.y - from.y) * step) / 6,
+      button: 'left',
+      buttons: 1,
+    });
+  }
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: to.x, y: to.y, button: 'left', clickCount: 1 });
+}
+
+async function verifyPlanEditing(cdp) {
+  console.log('\n[C-1a 计划编辑]');
+  const page = await openPage(cdp, BASE);
+  // DAG 纵向很长，放大无头视口才能把节点与连接点暴露给鼠标事件。
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 3000, height: 3600, deviceScaleFactor: 1, mobile: false });
+  await sleep(600);
+  const first = await page.evaluate(`
+    (() => {
+      const node = document.querySelector('.react-flow__node');
+      if (!node) return null;
+      const rect = node.getBoundingClientRect();
+      return { id: node.getAttribute('data-id'), x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, transform: node.style.transform };
+    })()
+  `);
+  check(Boolean(first && first.id), '取得首个任务节点');
+
+  await dragPointer(page, first, { x: first.x + 90, y: first.y + 55 });
+  await sleep(400);
+  const afterDrag = await page.evaluate(`
+    (() => {
+      const node = document.querySelector('.react-flow__node[data-id="${first.id}"]');
+      return node ? node.style.transform : null;
+    })()
+  `);
+  check(Boolean(afterDrag) && afterDrag !== first.transform, `拖动改变节点位置（${first.transform} → ${afterDrag}）`);
+
+  await page.evaluate(`
+    (() => {
+      const other = Array.from(document.querySelectorAll('.react-flow__node')).find((node) => node.getAttribute('data-id') !== '${first.id}');
+      other?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    })()
+  `);
+  await sleep(500);
+  const afterRerender = await page.evaluate(`
+    (() => {
+      const node = document.querySelector('.react-flow__node[data-id="${first.id}"]');
+      return node ? node.style.transform : null;
+    })()
+  `);
+  check(afterRerender === afterDrag, '切换选中后拖动位置保留');
+  const saved = await page.evaluate(`Object.keys(localStorage).some((key) => key.startsWith('dag-layout:'))`);
+  check(saved, '布局写入 localStorage');
+
+  const pair = await page.evaluate(`
+    (() => {
+      const nodes = Array.from(document.querySelectorAll('.react-flow__node')).map((node) => node.getAttribute('data-id'));
+      const adj = {};
+      Array.from(document.querySelectorAll('.react-flow__edge')).forEach((edge) => {
+        const match = (edge.getAttribute('data-id') || '').match(/reactflow__edge-([^-]+)-([^-]+)/);
+        if (match) (adj[match[1]] ||= []).push(match[2]);
+      });
+      const reach = (start) => {
+        const seen = new Set(); const stack = [start];
+        while (stack.length) {
+          const id = stack.pop();
+          if (seen.has(id)) continue;
+          seen.add(id);
+          (adj[id] || []).forEach((next) => stack.push(next));
+        }
+        return seen;
+      };
+      for (const source of nodes) {
+        for (const target of nodes) {
+          if (source !== target && !reach(target).has(source) && !(adj[source] || []).includes(target)) return { source, target };
+        }
+      }
+      return null;
+    })()
+  `);
+  check(Boolean(pair), '找到可安全连线的任务对');
+  if (pair) {
+    const edgesBefore = await page.evaluate(`document.querySelectorAll('.react-flow__edge').length`);
+    const handles = await page.evaluate(`
+      (() => {
+        const rect = (selector) => {
+          const element = document.querySelector(selector);
+          if (!element) return null;
+          const box = element.getBoundingClientRect();
+          return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+        };
+        return {
+          from: rect('.react-flow__node[data-id="${pair.source}"] .react-flow__handle-right'),
+          to: rect('.react-flow__node[data-id="${pair.target}"] .react-flow__handle-left'),
+        };
+      })()
+    `);
+    check(Boolean(handles.from && handles.to), `取得 ${pair.source} → ${pair.target} 的连接点`);
+    if (handles.from && handles.to) {
+      await dragPointer(page, handles.from, handles.to);
+      await sleep(600);
+      const edgesAfter = await page.evaluate(`document.querySelectorAll('.react-flow__edge').length`);
+      check(edgesAfter === edgesBefore + 1, `连线后边数 +1（${edgesBefore} → ${edgesAfter}）`);
+      const text = await page.evaluate('document.body.innerText');
+      check(text.includes('有未保存的修改'), '出现未保存修改徽标');
+    }
+  }
 }
 
 try {

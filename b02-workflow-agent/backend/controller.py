@@ -1,12 +1,19 @@
 from __future__ import annotations
 
+import json
+import re
 import threading
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from .adapters import ConsensusEvaluator, LocalAgentGateway, RequirementGateway, ROLES
+from .adapters import ROLES, ConsensusEvaluator, LocalAgentGateway, RequirementGateway, r1_content_hash, specification_texts
+from .contract_consistency import find_issues, repair
 from .errors import AgentExecutionError, InvalidTransition, WorkflowError
+from .prd import current_prd_revision, prd_snapshot
 from .store import BlackboardStore
+
+ROUNDTABLE_ACTIONS = ("call_on", "follow_up", "demand_evidence", "debate")
+MAX_CRITIQUE_ROUNDS = 5
 
 
 def now_iso() -> str:
@@ -16,12 +23,23 @@ def now_iso() -> str:
 class DiscussionController:
     """B02 WorkflowAgent: the only component allowed to advance discussion stages."""
 
-    def __init__(self, store: BlackboardStore, agents=None, evaluator=None, requirements=None, on_event=None):
+    def __init__(
+        self,
+        store: BlackboardStore,
+        agents=None,
+        evaluator=None,
+        requirements=None,
+        on_event=None,
+        conversation=None,
+        baseline_history=None,
+    ):
         self.store = store
         self.agents = agents or LocalAgentGateway()
         self.evaluator = evaluator or ConsensusEvaluator()
         self.requirements = requirements or RequirementGateway()
         self.on_event = on_event
+        self.conversation = conversation
+        self.baseline_history = baseline_history
         self._lock = threading.RLock()
 
     def _record(self, run: dict, event_type: str, payload: dict | None = None) -> dict:
@@ -37,28 +55,41 @@ class DiscussionController:
             self.on_event(run, event)
         return event
 
-    def create_run(self, idea: str, constraints: str = "", scenario: str = "normal", max_rounds: int = 2) -> dict:
+    def create_run(
+        self,
+        idea: str,
+        constraints: str = "",
+        scenario: str = "normal",
+        max_rounds: int = 2,
+        mode: str = "full",
+    ) -> dict:
         idea = idea.strip()
         if len(idea) < 3:
             raise WorkflowError("请输入至少 3 个字符的项目想法。")
         if scenario not in ("normal", "value_conflict", "budget_exhaustion", "agent_failure"):
             raise WorkflowError("未知演示场景。")
         max_rounds = int(max_rounds)
-        if not 1 <= max_rounds <= 5:
+        if not 1 <= max_rounds <= MAX_CRITIQUE_ROUNDS:
             raise WorkflowError("最大批判轮数必须在 1—5 之间。")
+        if mode not in ("full", "simplified", "minimal"):
+            raise WorkflowError("mode 必须是 full、simplified 或 minimal。")
         run = {
             "run_id": "RUN-" + uuid4().hex[:10].upper(), "idea": idea, "constraints": constraints.strip(),
-            "scenario": scenario, "max_rounds": max_rounds, "round": 0,
+            "scenario": scenario, "mode": mode, "max_rounds": max_rounds, "round": 0,
+            "revision_attempts": 0,
             "stage": "INTAKE", "status": "READY", "pause_requested": False,
             "created_at": now_iso(), "updated_at": now_iso(), "events": [],
             "blackboard": {
                 "idea": idea, "constraints": constraints.strip(), "problem": "", "assumptions": [],
                 "claims": [], "clusters": [], "objections": [], "stances": [], "decisions": [],
                 "open_questions": [], "proposal_draft": "", "signoffs": [],
-                "requirements_draft": None, "r1": None,
+                "user_context": [], "requirements_draft": None, "r1": None,
+                "visual_history": [], "scorecard": [], "clarification_history": [],
             },
             "latest_consensus": None, "failure": None,
         }
+        # 模型调用工件需要能追溯到讨论运行；该元数据不参与业务决策。
+        run["blackboard"]["run_id"] = run["run_id"]
         self._record(run, "RUN_CREATED", {"scenario": scenario, "max_rounds": max_rounds})
         return run
 
@@ -95,18 +126,34 @@ class DiscussionController:
         raise WorkflowError("自动控制预算已用尽，请检查事件日志。")
 
     def _execute_current_stage(self, run: dict) -> None:
+        self._consume_user_messages(run)
         stage = run["stage"]
         board = run["blackboard"]
+        extra_context = list(board.get("user_context") or [])
         if stage == "INTAKE":
-            framed = self.agents.frame(run["idea"], run["constraints"])
+            framed = self.agents.frame(
+                run["idea"], run["constraints"], extra_context, run_id=run["run_id"]
+            )
+            boundary_questions = list(board.get("open_questions") or [])
+            board.setdefault("generation_sources", {})["request_framing"] = framed.get(
+                "generation_source", "unknown"
+            )
             board.update(framed)
+            board["open_questions"] = boundary_questions + [
+                item for item in board.get("open_questions", []) if item not in boundary_questions
+            ]
+            board["user_context"] = extra_context
             self._complete(run, "IDEA_FRAMED", "DIVERGE", {"assumptions": len(board["assumptions"])})
         elif stage == "DIVERGE":
-            claims = self.agents.independent(run["idea"], run["constraints"], run["scenario"])
+            before = self._visual_snapshot(board)
+            claims = self.agents.independent(
+                run["idea"], run["constraints"], run["scenario"], extra_context, run_id=run["run_id"]
+            )
             self._validate_claims(claims)
             board["claims"] = []
             for claim in claims:
                 board["claims"].append({**claim, "claim_id": f"C{len(board['claims']) + 1:03d}", "round": 1})
+            self._record_visual_change(run, "claims_added", before, "四角色独立发散完成，禁止互相读取答案。")
             self._complete(run, "INDEPENDENT_DIVERGENCE_COMPLETED", "CLUSTER", {"roles": list(ROLES), "isolated": True})
         elif stage == "CLUSTER":
             board["clusters"] = [{"cluster_id": f"CL-{index:02d}", "theme": claim["role"], "claim_ids": [claim["claim_id"]]} for index, claim in enumerate(board["claims"], 1)]
@@ -114,9 +161,11 @@ class DiscussionController:
             run["round"] = 1
             self._record(run, "ROUND_STARTED", {"round": 1})
         elif stage == "CRITIQUE":
-            result = self.agents.critique(board, run["round"], run["scenario"])
+            before = self._visual_snapshot(board)
+            result = self.agents.critique(board, run["round"], run["scenario"], extra_context)
             self._apply_critique(run, result)
-            self._complete(run, "CRITIQUE_COMPLETED", "EVALUATE", {"new_objections": len(result.get("objections", []))})
+            self._record_visual_change(run, "critique_applied", before, f"第 {run['round']} 轮结构化批判已写入。")
+            self._complete(run, "CRITIQUE_COMPLETED", "EVALUATE", {"new_objections": len(board["objections"]) - len(before["objections"])})
         elif stage == "EVALUATE":
             self._evaluate_discussion(run)
         elif stage == "PROPOSAL_REVIEW":
@@ -124,11 +173,464 @@ class DiscussionController:
         else:
             raise InvalidTransition(f"阶段 {stage} 没有自动执行器。")
 
+    def add_message(self, run_id: str, content: str) -> dict:
+        if self.conversation is None:
+            raise WorkflowError("对话记忆存储未配置。")
+        content = str(content or "").strip()
+        if not content:
+            raise WorkflowError("插话内容不能为空。")
+        run = self.store.get(run_id)
+        if run["status"] in ("COMPLETED", "STOPPED", "BLOCKED"):
+            raise InvalidTransition("当前运行已结束，不能继续插入消息。")
+        return self.conversation.append(run_id=run_id, content=content, role="user", kind="user")
+
+    def add_roundtable_message(
+        self,
+        run_id: str,
+        action: str,
+        content: str,
+        target_role: str | None = None,
+        role: str = "产品经理",
+        *,
+        opponent_role: str | None = None,
+        ref_id: str | None = None,
+    ) -> dict:
+        if self.conversation is None:
+            raise WorkflowError("对话记忆存储未配置。")
+        if action not in ROUNDTABLE_ACTIONS:
+            raise WorkflowError(f"未知圆桌指令：{action}")
+        if target_role and target_role not in ROLES:
+            raise WorkflowError("圆桌指定角色必须是四个 agent 角色之一。")
+        if opponent_role and (action != "debate" or opponent_role not in ROLES or opponent_role == (target_role or "质疑者")):
+            raise WorkflowError("辩论需要两个不同的 agent 角色。")
+        content = str(content or "").strip()
+        if not content:
+            raise WorkflowError("圆桌指令内容不能为空。")
+        run = self.store.get(run_id)
+        if run["status"] in ("COMPLETED", "STOPPED", "BLOCKED"):
+            raise InvalidTransition("当前运行已结束，不能继续插入圆桌指令。")
+        if ref_id and not any(item["claim_id"] == ref_id for item in run["blackboard"]["claims"]):
+            raise WorkflowError("指定观点不存在于当前讨论。")
+        return self.conversation.append(
+            run_id=run_id,
+            content=content,
+            role=role,
+            kind="roundtable",
+            action=action,
+            target_role=target_role,
+            opponent_role=opponent_role,
+            ref_id=ref_id,
+        )
+
+    def clarify(self, run_id: str, answer: str | None = None) -> dict:
+        """动态澄清：基于想法和已回答内容生成下一轮针对性问题，不改变阶段。"""
+        run = self.store.get(run_id)
+        if run["status"] in ("COMPLETED", "STOPPED", "BLOCKED"):
+            raise InvalidTransition("当前运行已结束，不能继续澄清。")
+        board = run["blackboard"]
+        context = list(board.get("user_context") or [])
+        answer = str(answer or "").strip()
+        if answer:
+            decision_id = f"D{len(board['decisions']) + 1:03d}"
+            response = self._response_to_feedback(answer)
+            board["decisions"].append({
+                "decision_id": decision_id,
+                "content": answer,
+                "response": response,
+                "writeback": self._writeback_feedback(run, answer, decision_id)["writeback"],
+                "applied_to": self._artifact_target(run),
+                "time": now_iso(),
+                "decided_by": "user:clarification",
+            })
+            context.append(answer)
+            board["user_context"] = context
+        framed = self.agents.frame(
+            run["idea"], run["constraints"], context, run_id=run["run_id"]
+        )
+        board.setdefault("generation_sources", {})["clarification"] = framed.get(
+            "generation_source", "unknown"
+        )
+        board["open_questions"] = list(framed.get("open_questions") or [])
+        board["clarification_history"].append({
+            "round": len(board["clarification_history"]) + 1,
+            "answer": answer or None,
+            "questions": list(board["open_questions"]),
+            "generation_source": framed.get("generation_source", "unknown"),
+            "time": now_iso(),
+        })
+        self._record(run, "CLARIFICATION_UPDATED", {
+            "round": len(board["clarification_history"]),
+            "answer": answer or None,
+            "questions": list(board["open_questions"]),
+            "generation_source": framed.get("generation_source", "unknown"),
+        })
+        return run
+
+    def refine_design(self, run_id: str) -> dict:
+        """用真实模型细化契约，结构门通过后才登记新设计基线并使旧评审失效。"""
+        from .phase_bridge import r1_to_design_spec
+
+        with self._lock:
+            run = self.store.get(run_id)
+            board = run["blackboard"]
+            current = r1_to_design_spec(run, self.baseline_history)
+            previous_review = board.get("semantic_review")
+            if isinstance(previous_review, dict) and previous_review:
+                # 桥接层只重建结构审查；把上一轮真实语义意见作为修订输入补回，
+                # 但不把它登记进新基线，也不沿用旧签核作为通过依据。
+                current["design_review"]["semantic_review"] = previous_review
+                current["design_review"]["semantic_status"] = str(
+                    previous_review.get("semantic_status")
+                    or previous_review.get("status")
+                    or "PENDING_AGENT_REVIEW"
+                )
+            refinement = self.agents.refine_design(
+                current, list(board.get("user_context") or [])
+            )
+            candidate_refinement = {
+                **refinement,
+                "r1_sha256": current["baseline"]["r1_sha256"],
+            }
+            # 确定性一致性修复：机械问题（未登记错误码、状态码不一致）就地闭合，
+            # 不依赖模型再生成，避免细化→复审反复震荡。语义结论仍由四角色评审给出。
+            contract = candidate_refinement.get("contract")
+            if isinstance(contract, dict):
+                issues = find_issues(contract)
+                if issues:
+                    fixed, count = repair(contract)
+                    if count:
+                        candidate_refinement["contract"] = fixed
+            previous = board.get("design_refinement")
+            board["design_refinement"] = candidate_refinement
+            try:
+                candidate = r1_to_design_spec(run)
+                if candidate["design_review"]["structural_status"] != "PASSED":
+                    failed = ", ".join(candidate["design_review"]["failed_checks"])
+                    raise AgentExecutionError(f"设计契约细化未通过结构校验：{failed}")
+                updated = r1_to_design_spec(run, self.baseline_history)
+            except Exception:
+                if previous is None:
+                    board.pop("design_refinement", None)
+                else:
+                    board["design_refinement"] = previous
+                raise
+            board.pop("semantic_review", None)
+            self._record(run, "DESIGN_REFINED", {
+                "baseline_id": updated["baseline"]["baseline_id"],
+                "revision": updated["baseline"]["revision"],
+                "parent_baseline_id": updated["baseline"]["parent_baseline_id"],
+                "sha256": updated["baseline"]["sha256"],
+                "generation_source": refinement["generation_source"],
+            })
+            return updated
+
+    def semantic_review(self, run_id: str) -> dict:
+        """生成设计规格并调用真实 agent 语义评审；不修改 B01 的基线哈希。"""
+        from .phase_bridge import apply_semantic_review, r1_to_design_spec
+
+        with self._lock:
+            run = self.store.get(run_id)
+            board = run["blackboard"]
+            design_spec = r1_to_design_spec(run, self.baseline_history)
+            previous_review = board.get("semantic_review")
+            if isinstance(previous_review, dict) and previous_review:
+                # 新一轮评审必须能看到上一轮风险，逐项判断是否真正关闭。
+                design_spec["design_review"]["semantic_review"] = previous_review
+                design_spec["design_review"]["semantic_status"] = str(
+                    previous_review.get("semantic_status")
+                    or previous_review.get("status")
+                    or "PENDING_AGENT_REVIEW"
+                )
+            review = self.agents.semantic_review(
+                design_spec, list(board.get("user_context") or [])
+            )
+            updated = apply_semantic_review(design_spec, review)
+            run["blackboard"]["semantic_review"] = review
+            self._record(run, "DESIGN_SEMANTIC_REVIEWED", {
+                "semantic_status": updated["design_review"]["semantic_status"],
+                "review_source": review.get("review_source"),
+            })
+            return updated
+
+    def list_messages(self, run_id: str) -> list[dict]:
+        if self.conversation is None:
+            return []
+        return self.conversation.list(run_id)
+
+    @staticmethod
+    def _visual_snapshot(board: dict) -> dict:
+        return {
+            "claims": [dict(item) for item in board.get("claims", [])],
+            "objections": [dict(item) for item in board.get("objections", [])],
+            "stances": [dict(item) for item in board.get("stances", [])],
+        }
+
+    def _record_visual_change(self, run: dict, action: str, before: dict, reason: str) -> None:
+        board = run["blackboard"]
+        after = self._visual_snapshot(board)
+        entry = {
+            "change_id": f"V{len(board['visual_history']) + 1:03d}",
+            "sequence": len(run["events"]) + 1,
+            "action": action,
+            "time": now_iso(),
+            "reason": reason,
+            "before": before,
+            "after": after,
+            "added_claims": [item["claim_id"] for item in after["claims"] if item["claim_id"] not in {x["claim_id"] for x in before["claims"]}],
+            "removed_claims": [item["claim_id"] for item in before["claims"] if item["claim_id"] not in {x["claim_id"] for x in after["claims"]}],
+            "added_objections": [item["objection_id"] for item in after["objections"] if item["objection_id"] not in {x["objection_id"] for x in before["objections"]}],
+            "removed_objections": [item["objection_id"] for item in before["objections"] if item["objection_id"] not in {x["objection_id"] for x in after["objections"]}],
+        }
+        board["visual_history"].append(entry)
+        self._record(run, "VISUAL_DIFF_RECORDED", {
+            "change_id": entry["change_id"], "action": action,
+            "added_claims": entry["added_claims"], "removed_claims": entry["removed_claims"],
+            "added_objections": entry["added_objections"], "removed_objections": entry["removed_objections"],
+            "reason": reason,
+        })
+
+    def _record_scorecard(self, run: dict, stage: str, verdict: dict) -> None:
+        board = run["blackboard"]
+        open_count = int(verdict.get("open_count") or 0)
+        high_count = int(verdict.get("high_count") or 0)
+        evidence = [
+            f"开放异议 {open_count} 项",
+            f"高影响异议 {high_count} 项",
+            f"立场分布 {verdict.get('stance_counts', {})}",
+        ]
+        scorecard = [
+            {"dimension": "证据充分性", "score": max(0, 5 - high_count), "reason": "；".join(evidence), "stage": stage},
+            {"dimension": "角色共识", "score": 5 if verdict.get("can_proceed") else max(1, 3 - open_count), "reason": str(verdict.get("reason") or ""), "stage": stage},
+            {"dimension": "风险处理", "score": 5 if open_count == 0 else max(1, 4 - open_count), "reason": "开放异议 entered、responded、resolved 状态均可追溯。", "stage": stage},
+        ]
+        board["scorecard"].extend(scorecard)
+        self._record(run, "SCORECARD_RECORDED", {"stage": stage, "dimensions": [item["dimension"] for item in scorecard]})
+
+    @staticmethod
+    def _record_observation(name: str, payload: dict) -> None:
+        try:
+            from b03_implementation.observation import record  # type: ignore
+            record(name, payload)
+        except ImportError:
+            pass
+
+    def _apply_roundtable_message(self, run: dict, message: dict) -> None:
+        """在阶段边界应用圆桌指令；只写黑板，不推进状态。"""
+        board = run["blackboard"]
+        content = str(message.get("content") or "").strip()
+        action = str(message.get("action") or "")
+        prefix = re.match(r"^\[圆桌:([a-z_]+)\]\s*", content)
+        if prefix:
+            action = prefix.group(1)
+            content = content[prefix.end():].strip()
+        if action not in ROUNDTABLE_ACTIONS:
+            raise WorkflowError(f"未知圆桌指令：{action}")
+        target = str(message.get("target_role") or "质疑者")
+        if target not in ROLES:
+            target = "质疑者"
+        ref_id = message.get("ref_id")
+        claim = next((item for item in board["claims"] if item["claim_id"] == ref_id), None)
+        claim_id = ref_id or (board["claims"][0]["claim_id"] if board["claims"] else "")
+        opponent = message.get("opponent_role") if action == "debate" else None
+
+        def reply(role: str, other: dict | None = None) -> dict:
+            try:
+                return self.agents.roundtable_reply(
+                    board, role, action=action, content=content, claim=claim, opponent_reply=other
+                )
+            except WorkflowError as error:
+                return {"role": role, "error": str(error)}
+
+        responses = [reply(target)]
+        if opponent:
+            first_reply = responses[0] if "reply" in responses[0] else None
+            responses.append(reply(opponent, first_reply))
+
+        if action == "call_on":
+            board["stances"].append({
+                "role": target,
+                "stance": "Conditional",
+                "reason": f"圆桌点名发言：{content}",
+            })
+            event_type = "ROUNDTABLE_CALL_ON"
+        elif action == "follow_up":
+            board["open_questions"].append(f"[圆桌追问->{target}] {content}")
+            event_type = "ROUNDTABLE_FOLLOW_UP"
+        elif action == "demand_evidence":
+            board["objections"].append({
+                "objection_id": f"O{len(board['objections']) + 1:03d}",
+                "raised_by": target,
+                "target_id": claim_id,
+                "category": "fact",
+                "content": f"圆桌索取证据：{content}",
+                "severity": "high",
+                "evidence": "证据尚未提供，不能视为已验证。",
+                "status": "open",
+                "round": run["round"],
+                "response": None,
+                "resolution_ref": None,
+            })
+            event_type = "ROUNDTABLE_DEMAND_EVIDENCE"
+        else:
+            open_objection = next(
+                (item for item in board["objections"] if item["status"] == "open"),
+                None,
+            )
+            board["stances"].append({
+                "role": target,
+                "stance": "Disagree",
+                "reason": f"圆桌辩论：{content}",
+                "objection_ref": open_objection["objection_id"] if open_objection else None,
+            })
+            if opponent:
+                board["stances"].append({
+                    "role": opponent,
+                    "stance": "Conditional",
+                    "reason": f"圆桌辩论回应：{responses[1].get('reply', '回复失败')}",
+                    "objection_ref": open_objection["objection_id"] if open_objection else None,
+                })
+            event_type = "ROUNDTABLE_DEBATE"
+
+        self._record(run, event_type, {
+            "message_id": message.get("message_id"),
+            "action": action,
+            "target_role": target,
+            "opponent_role": opponent,
+            "ref_id": ref_id,
+            "content": content,
+            "responses": responses,
+        })
+        self._record_observation("roundtable_applied", {
+            "run_id": run["run_id"], "action": action, "target_role": target,
+        })
+
+    def _artifact_target(self, run: dict) -> str:
+        board = run["blackboard"]
+        r1 = board.get("r1") or {}
+        if r1.get("r1_id"):
+            return str(r1["r1_id"])
+        return f"BL-{run['run_id']}"
+
+    def _writeback_feedback(self, run: dict, content: str, decision_id: str) -> dict:
+        board = run["blackboard"]
+        draft = board.get("requirements_draft")
+        change = {
+            "decision_id": decision_id,
+            "content": content,
+            "applied_to": self._artifact_target(run),
+            "applied_at": now_iso(),
+        }
+        if isinstance(draft, dict):
+            constraints = list(draft.get("constraints") or [])
+            constraints.append(f"用户意见写回：{content}（{decision_id}）")
+            draft["constraints"] = constraints
+            change["writeback"] = "requirements_draft.constraints"
+        else:
+            change["writeback"] = "blackboard.user_context"
+        board.setdefault("feedback_writebacks", []).append(change)
+        return change
+
+    @staticmethod
+    def _response_to_feedback(content: str) -> str:
+        return (
+            f"已收到用户意见“{content}”。该意见已写入阶段边界上下文，"
+            "相关异议仍由 Agent 根据方案与验证条件复核。"
+        )
+
+    def _consume_user_messages(self, run: dict) -> None:
+        if self.conversation is None:
+            return
+        pending = self.conversation.pending(run["run_id"])
+        if not pending:
+            return
+        board = run["blackboard"]
+        context = list(board.get("user_context") or [])
+        board["user_context"] = context
+        consumed = []
+        applied_target = self._artifact_target(run)
+        for message in pending:
+            kind = message.get("kind")
+            if kind == "user":
+                content = str(message.get("content") or "").strip()
+                if not content:
+                    continue
+                decision_id = f"D{len(board['decisions']) + 1:03d}"
+                response = self._response_to_feedback(content)
+                writeback = self._writeback_feedback(run, content, decision_id)
+                board["decisions"].append({
+                    "decision_id": decision_id,
+                    "content": content,
+                    "response": response,
+                    "writeback": writeback["writeback"],
+                    "applied_to": applied_target,
+                    "time": now_iso(),
+                    "decided_by": "user:insert",
+                    "source_message_id": message["message_id"],
+                })
+                context.append(content)
+            elif kind == "roundtable":
+                self._apply_roundtable_message(run, message)
+                context.append(str(message.get("content") or ""))
+            self.conversation.mark_consumed(message["message_id"], applied_target)
+            consumed.append(message["message_id"])
+        self._record(run, "MESSAGES_CONSUMED", {
+            "message_ids": consumed,
+            "applied_to": applied_target,
+            "stage": run["stage"],
+        })
+        self._record_observation("messages_consumed", {"run_id": run["run_id"], "message_ids": consumed})
+
+    @staticmethod
+    def _skip_target(stage: str, mode: str) -> str | None:
+        if mode == "simplified":
+            if stage == "PROPOSAL_REVIEW":
+                return "HUMAN_CONFIRMATION"
+            if stage == "HUMAN_CONFIRMATION":
+                return "COMPLETED"
+        if mode == "minimal":
+            if stage == "CRITIQUE":
+                return "EVALUATE"
+            if stage == "EVALUATE":
+                return "PROPOSAL_REVIEW"
+            if stage == "PROPOSAL_REVIEW":
+                return "HUMAN_CONFIRMATION"
+            if stage == "HUMAN_CONFIRMATION":
+                return "COMPLETED"
+        return None
+
+    def _finalize_fast_mode_r1(self, run: dict) -> None:
+        """简化/极简模式跳过讨论阶段，但终态仍必须发布可被阶段二消费的 R1。"""
+        board = run["blackboard"]
+        if board.get("r1"):
+            return
+        if not board.get("requirements_draft"):
+            board["requirements_draft"] = self.requirements.prepare_draft(board)
+        if not self._signoffs_valid(board.get("signoffs") or []):
+            board["signoffs"] = self.agents.review_proposal(
+                board, list(board.get("user_context") or [])
+            )
+        self._consensus_confirm(run, list(ROLES))
+
     def _complete(self, run: dict, event: str, next_stage: str, payload: dict) -> None:
         previous = run["stage"]
-        run["stage"] = next_stage
-        run["status"] = "READY"
-        self._record(run, event, {**payload, "from": previous, "to": next_stage})
+        mode = run.get("mode", "full")
+        target = next_stage
+        skipped: list[str] = []
+        while True:
+            following = self._skip_target(target, mode)
+            if not following:
+                break
+            skipped.append(target)
+            target = following
+        if skipped:
+            self._record(run, "STAGE_SKIPPED", {
+                "from": previous, "skipped": skipped, "to": target, "mode": mode,
+            })
+        if target == "COMPLETED" and mode != "full":
+            self._finalize_fast_mode_r1(run)
+        run["stage"] = target
+        run["status"] = "COMPLETED" if target == "COMPLETED" else "READY"
+        self._record(run, event, {**payload, "from": previous, "to": target})
 
     @staticmethod
     def _validate_claims(claims: list) -> None:
@@ -141,6 +643,11 @@ class DiscussionController:
     def _apply_critique(self, run: dict, result: dict) -> None:
         board = run["blackboard"]
         claims = {item["claim_id"] for item in board["claims"]}
+
+        def objection_key(item: dict) -> tuple:
+            return (item["raised_by"], item["target_id"], item["category"], item["severity"], "".join(item["content"].split()))
+
+        seen = {objection_key(item) for item in board["objections"] if item["status"] in ("open", "responded")}
         for objection in result.get("objections", []):
             if not all(objection.get(field) for field in ("raised_by", "target_id", "category", "content", "severity", "evidence", "status")):
                 raise AgentExecutionError("批判结果缺少异议对象、理由、证据或状态。")
@@ -148,15 +655,20 @@ class DiscussionController:
                 raise AgentExecutionError("异议指向了不存在的观点。")
             if objection["severity"] not in ("low", "medium", "high") or objection["category"] not in ("fact", "value", "tradeoff"):
                 raise AgentExecutionError("异议分类或严重级别不合法。")
+            key = objection_key(objection)
+            if key in seen:
+                continue
+            seen.add(key)
             board["objections"].append({
                 **objection, "objection_id": f"O{len(board['objections']) + 1:03d}",
                 "round": run["round"], "response": None, "resolution_ref": None,
             })
+        reasons = result.get("resolution_reasons", {})
         for objection_id in result.get("resolved_ids", []):
             target = next((item for item in board["objections"] if item["objection_id"] == objection_id), None)
             if target:
                 target["status"] = "resolved"
-                target["response"] = "已补充适用范围、验证方式与责任边界。"
+                target["response"] = reasons.get(objection_id) or "本地规则已完成本轮演示复核。"
         board["stances"] = result.get("stances", [])
         if {item.get("role") for item in board["stances"]} != set(ROLES):
             raise AgentExecutionError("本轮立场记录未覆盖四个角色。")
@@ -165,10 +677,15 @@ class DiscussionController:
         board = run["blackboard"]
         verdict = self.evaluator.evaluate_discussion(board, run["round"])
         run["latest_consensus"] = verdict
+        self._record_scorecard(run, "DISCUSSION", verdict)
         self._record(run, "CONSENSUS_EVALUATED", verdict)
-        if verdict["needs_human"]:
-            run["status"] = "WAITING_HUMAN"
-            self._record(run, "HUMAN_DECISION_REQUIRED", {"reason": verdict["reason"], "stage": "EVALUATE"})
+        if run["scenario"] == "normal" and verdict["open_count"]:
+            self._prepare_objection_guidance(run)
+        if verdict["needs_human"] and run["scenario"] == "value_conflict" and all(
+            item.get("generation_source") == "local-offline-fallback" and item["category"] == "value"
+            for item in board["objections"] if item["status"] == "open"
+        ):
+            self._auto_debate(run)
         elif verdict["open_count"] > 0 and run["round"] < run["max_rounds"]:
             run["round"] += 1
             run["stage"] = "CRITIQUE"
@@ -180,20 +697,113 @@ class DiscussionController:
         else:
             self._complete(run, "DISCUSSION_CONVERGED", "PROPOSAL_REVIEW", {"reason": verdict["reason"]})
 
+    def _prepare_objection_guidance(self, run: dict, *, refresh: bool = False) -> None:
+        board = run["blackboard"]
+        objections = [
+            item for item in board["objections"]
+            if item["status"] == "open" and (refresh or not item.get("guidance"))
+        ]
+        if not objections:
+            return
+        objections.sort(key=lambda item: item["severity"] != "high")
+        critic_replies = [
+            reply["reply"] for event in reversed(run["events"])
+            if event["type"].startswith("ROUNDTABLE_")
+            for reply in event["payload"].get("responses", [])
+            if reply.get("role") == "质疑者" and reply.get("reply")
+        ][:3]
+        for start in range(0, len(objections), 8):
+            batch = objections[start:start + 8]
+            suggestions = self.agents.suggest_objection_responses(board, batch, critic_replies)
+            for item in batch:
+                item["guidance"] = suggestions[item["objection_id"]]
+        self._record(run, "OBJECTION_GUIDANCE_PREPARED", {
+            "suggestions": [
+                {"objection_id": item["objection_id"], **item["guidance"]} for item in objections
+            ],
+        })
+
+    def _auto_debate(self, run: dict) -> None:
+        """高影响分歧由非提出者角色辩论并显式记录取舍，不等待人工裁决。"""
+        board = run["blackboard"]
+        high_items = [
+            item for item in board["objections"]
+            if item["status"] == "open" and item["severity"] == "high"
+        ]
+        if not high_items:
+            self._complete(run, "DISCUSSION_CONVERGED", "PROPOSAL_REVIEW", {"reason": "高影响异议已回应。"})
+            return
+
+        decision_id = "DEC-" + uuid4().hex[:8].upper()
+        for item in high_items:
+            responders = [role for role in ROLES if role != item["raised_by"]][:2]
+            for role in responders:
+                stance = "Conditional" if item["category"] == "value" else "Agree"
+                reason = (
+                    f"针对 {item['raised_by']} 提出的高影响{item['category']}异议，"
+                    f"{role} 给出 {stance} 立场：保留取舍并进入可执行需求。"
+                )
+                board["stances"].append({
+                    "role": role,
+                    "stance": stance,
+                    "reason": reason,
+                    "objection_ref": item["objection_id"],
+                })
+            item["status"] = "responded"
+            item["response"] = "非提出者角色已自动辩论并回应；取舍写入 decisions。"
+            item["resolution_ref"] = decision_id
+
+        board["decisions"].append({
+            "decision_id": decision_id,
+            "kind": "tradeoff",
+            "content": "高影响分歧未由人工裁决；agent 角色已辩论并显式记录取舍。",
+            "decided_by": "agent:auto",
+            "round": run["round"],
+        })
+        self._record(run, "AUTO_DEBATE", {
+            "decision_id": decision_id,
+            "objection_ids": [item["objection_id"] for item in high_items],
+        })
+        self._complete(
+            run,
+            "DISCUSSION_CONVERGED",
+            "PROPOSAL_REVIEW",
+            {"reason": "高影响分歧已由角色自动辩论并记录取舍。"},
+        )
+
     def _review_proposal(self, run: dict) -> None:
         board = run["blackboard"]
+        extra_context = list(board.get("user_context") or [])
         if not board["proposal_draft"]:
-            board["proposal_draft"] = self.agents.draft_proposal(board)
+            board["proposal_draft"] = self.agents.draft_proposal(board, extra_context)
             self._record(run, "PROPOSAL_DRAFTED", {"length": len(board["proposal_draft"])})
-        board["signoffs"] = self.agents.review_proposal(board)
+        draft = board.get("requirements_draft") or {}
+        if draft.get("generation_source") != "user-edit":
+            board["requirements_draft"] = self.requirements.prepare_draft(board)
+        board["signoffs"] = self.agents.review_proposal(board, extra_context)
         if {item.get("role") for item in board["signoffs"]} != set(ROLES):
             raise AgentExecutionError("Proposal 审阅未覆盖四个角色。")
         verdict = self.evaluator.evaluate_proposal(board)
         run["latest_consensus"] = verdict
+        self._record_scorecard(run, "PROPOSAL_REVIEW", verdict)
         self._record(run, "PROPOSAL_REVIEW_EVALUATED", verdict)
         if verdict["needs_human"]:
-            run["status"] = "WAITING_HUMAN"
-            self._record(run, "HUMAN_DECISION_REQUIRED", {"reason": verdict["reason"], "stage": "PROPOSAL_REVIEW"})
+            run["revision_attempts"] = int(run.get("revision_attempts", 0)) + 1
+            if run["revision_attempts"] > 3:
+                run["status"] = "STOPPED"
+                self._record(run, "REVIEW_STOPPED", {
+                    "reason": "proposal_rejected_3_times",
+                    "revision_attempts": run["revision_attempts"],
+                })
+                return
+            board["proposal_draft"] = self.agents.draft_proposal(board, extra_context)
+            self._record(run, "PROPOSAL_AUTO_REVISION", {
+                "attempt": run["revision_attempts"],
+                "reason": verdict["reason"],
+            })
+            run["round"] += 1
+            run["stage"] = "CRITIQUE"
+            run["status"] = "READY"
         elif not verdict["can_proceed"] and run["round"] < run["max_rounds"]:
             run["round"] += 1
             run["stage"] = "CRITIQUE"
@@ -203,43 +813,213 @@ class DiscussionController:
             run["status"] = "STOPPED"
             self._record(run, "REVIEW_STOPPED", {"reason": "Proposal 未通过且修订预算已用尽。"})
         else:
-            board["requirements_draft"] = self.requirements.prepare_draft(board)
-            run["stage"] = "HUMAN_CONFIRMATION"
-            run["status"] = "WAITING_HUMAN"
-            self._record(run, "REQUIREMENTS_CONFIRMATION_REQUIRED", {"from": "PROPOSAL_REVIEW", "to": "HUMAN_CONFIRMATION", "requirement_count": len(board["requirements_draft"]["requirements"])})
+            self._consensus_confirm(run)
 
     def resolve_human_decision(self, run_id: str, decision: str) -> dict:
-        decision = decision.strip()
-        if len(decision) < 3:
-            raise WorkflowError("请填写人类裁决内容及理由。")
+        """兼容入口：外部文本只追加为一条阶段边界消息，不改变状态。"""
+        message = self.add_message(run_id, decision)
+        self._record_observation("legacy_human_decision_as_message", {"message_id": message["message_id"]})
+        return self.store.get(run_id)
+
+    @staticmethod
+    def _signoffs_valid(signoffs: list) -> bool:
+        if not isinstance(signoffs, list):
+            return False
+        items = [item for item in signoffs if isinstance(item, dict)]
+        if len(items) != len(signoffs) or {item.get("role") for item in items} != set(ROLES):
+            return False
+        return all(
+            item.get("stance") in ("Agree", "Conditional")
+            and bool(str(item.get("reason") or "").strip())
+            for item in items
+        )
+
+    def _consensus_confirm(self, run: dict, roles: list[str] | None = None) -> None:
+        selected = list(roles) if roles else list(ROLES)
+        if set(selected) != set(ROLES):
+            raise WorkflowError("R1 共识确认必须覆盖全部四个 agent 角色。")
+        board = run["blackboard"]
+        extra_context = list(board.get("user_context") or [])
+        signoffs = board.get("signoffs") or []
+        if not self._signoffs_valid(signoffs):
+            board["signoffs"] = self.agents.review_proposal(board, extra_context)
+            self._record(run, "R1_CONSENSUS_REVIEW", {"roles": list(ROLES)})
+        if not self._signoffs_valid(board["signoffs"]):
+            raise AgentExecutionError("四个角色未能形成可发布共识；未决分歧不得伪装为通过。")
+        draft = {**board["requirements_draft"], "signoffs": board["signoffs"]}
+        board["r1"] = self.requirements.publish(draft, selected)
+        if board.get("prd_revision"):
+            board["prd_revision"] = int(board["prd_revision"]) + 1
+        run["stage"] = "COMPLETED"
+        run["status"] = "COMPLETED"
+        self._record(run, "R1_PUBLISHED", {"version": "R1", "confirmed_by": selected})
+
+    @staticmethod
+    def _text_list(value, field_name: str) -> list[str]:
+        if value is None:
+            return []
+        if not isinstance(value, (str, list)) or (isinstance(value, list) and any(not isinstance(item, str) for item in value)):
+            raise WorkflowError(f"{field_name} 必须是文本或文本列表。")
+        return specification_texts(value)
+
+    def update_prd(self, run_id: str, payload: dict) -> dict:
+        """用户编辑生成新 PRD 版本；expected_revision 防止静默覆盖他人的修改。"""
         with self._lock:
             run = self.store.get(run_id)
-            if run["status"] != "WAITING_HUMAN" or run["stage"] not in ("EVALUATE", "PROPOSAL_REVIEW"):
-                raise InvalidTransition("当前没有可处理的分歧裁决入口。")
             board = run["blackboard"]
-            decision_id = f"D{len(board['decisions']) + 1:03d}"
-            board["decisions"].append({"decision_id": decision_id, "content": decision, "time": now_iso(), "decided_by": "人类团队"})
-            resolved = []
-            for objection in board["objections"]:
-                if objection["status"] == "open" and objection["severity"] == "high":
-                    objection["status"] = "resolved"
-                    objection["resolution_ref"] = decision_id
-                    objection["response"] = decision
-                    resolved.append(objection["objection_id"])
-            run["status"] = "READY"
-            self._record(run, "HUMAN_DECISION_RECORDED", {"decision_id": decision_id, "resolved_objections": resolved})
+            current_revision = current_prd_revision(run)
+            try:
+                expected_revision = int(payload.get("expected_revision"))
+            except (TypeError, ValueError) as error:
+                raise WorkflowError("保存 PRD 必须携带 expected_revision。") from error
+            if expected_revision != current_revision:
+                raise WorkflowError(
+                    f"PRD 已更新为 r{current_revision}，请刷新后重新合并修改。",
+                    409,
+                )
+
+            overview = payload.get("overview") or {}
+            if not isinstance(overview, dict):
+                raise WorkflowError("PRD overview 必须是对象。")
+            title = str(payload.get("title") or "").strip()
+            if len(title) < 3:
+                raise WorkflowError("项目名称或想法至少需要 3 个字符。")
+            requirements = payload.get("requirements")
+            if not isinstance(requirements, list) or not requirements:
+                raise WorkflowError("PRD 至少需要一条需求。")
+
+            previous_r1 = board.get("r1") or {}
+            previous_draft = board.get("requirements_draft") or {}
+            existing_requirements = {
+                entry["req_id"]: entry for entry in (previous_r1 or previous_draft).get("requirements", [])
+            }
+            normalized = []
+            seen_ids = set()
+            for index, item in enumerate(requirements, 1):
+                if not isinstance(item, dict):
+                    raise WorkflowError(f"第 {index} 条需求格式不正确。")
+                req_id = str(item.get("req_id") or "").strip()
+                description = str(item.get("description") or "").strip()
+                acceptance = self._text_list(item.get("acceptance"), "验收条件")
+                if not req_id or req_id in seen_ids:
+                    raise WorkflowError("需求编号不能为空或重复。")
+                if not description:
+                    raise WorkflowError(f"{req_id} 缺少需求描述。")
+                if not acceptance:
+                    raise WorkflowError(f"{req_id} 至少需要一条验收条件。")
+                seen_ids.add(req_id)
+                details = RequirementGateway.normalize_requirement_details({**existing_requirements.get(req_id, {}), **item})
+                normalized.append({
+                    "req_id": req_id,
+                    "description": description,
+                    "priority": str(item.get("priority") or "P1").strip(),
+                    "acceptance": acceptance,
+                    "constraints": self._text_list(item.get("constraints"), "需求约束"),
+                    "status": str(item.get("status") or ("CONFIRMED" if board.get("r1") else "IN_REVIEW")),
+                    **details,
+                })
+
+            if previous_r1 and self.baseline_history is not None:
+                from .phase_bridge import r1_to_design_spec
+
+                r1_to_design_spec(run, self.baseline_history)
+
+            # 首次编辑旧运行时，先补上编辑前快照，再追加新版本。
+            history = board.setdefault("prd_versions", [])
+            before = prd_snapshot(run)
+            if not any(
+                int(item.get("revision") or 0) == current_revision
+                and item.get("r1_id") == before.get("r1_id")
+                for item in history
+            ):
+                history.append(before)
+
+            edited_at = now_iso()
+            decision_id = f"D{len(board.get('decisions') or []) + 1:03d}"
+            note = str(payload.get("note") or "用户在 PRD 编辑器中保存").strip()[:500]
+            board.setdefault("decisions", []).append({
+                "decision_id": decision_id,
+                "content": note or "保存 PRD 修订",
+                "decided_by": "user:prd-editor",
+                "writeback": "blackboard.r1" if board.get("r1") else "blackboard.requirements_draft",
+                "applied_to": f"PRD-r{current_revision + 1}",
+                "time": edited_at,
+            })
+            run["idea"] = title
+            run["constraints"] = str(overview.get("constraints") or "").strip()
+            board["idea"] = title
+            board["constraints"] = run["constraints"]
+            board["problem"] = str(overview.get("problem") or "").strip()
+            board["assumptions"] = self._text_list(overview.get("assumptions"), "关键假设")
+            proposal = payload.get("proposal")
+            board["proposal_draft"] = (
+                json.dumps(proposal, ensure_ascii=False) if isinstance(proposal, dict) else str(proposal or "").strip()
+            )
+            if "open_questions" in payload:
+                board["open_questions"] = self._text_list(payload.get("open_questions"), "开放问题")
+
+            scope = dict((previous_r1 or previous_draft).get("scope") or {})
+            if "open_questions" in payload:
+                scope["open_questions"] = list(board["open_questions"])
+            decision_refs = list(previous_r1.get("decision_refs") or previous_draft.get("decision_refs") or [])
+            decision_refs.append(decision_id)
+            board["prd_revision"] = current_revision + 1
+            if previous_r1:
+                confirmed = [{**item, "status": "CONFIRMED"} for item in normalized]
+                r1_content = {
+                    "version": "R1",
+                    "requirements": confirmed,
+                    "generation_source": "user-edit",
+                    "decision_refs": decision_refs,
+                }
+                if scope:
+                    r1_content["scope"] = scope
+                r1_sha256 = r1_content_hash(r1_content)
+                board["r1"] = {
+                    **r1_content,
+                    "r1_id": f"R1-{r1_sha256[:12]}",
+                    "revision": int(previous_r1.get("revision") or 1) + 1,
+                    "parent_r1_id": previous_r1.get("r1_id"),
+                    "sha256": r1_sha256,
+                    "status": "CONFIRMED",
+                    "agent_generation_source": previous_r1.get("agent_generation_source") or previous_r1.get("generation_source"),
+                    "confirmed_by": ["user"],
+                    "agent_confirmed_by": list(previous_r1.get("agent_confirmed_by") or previous_r1.get("confirmed_by") or []),
+                    "edited_at": edited_at,
+                    "edit_note": note,
+                }
+                board["requirements_draft"] = {
+                    "version": "R-draft", "status": "CONFIRMED", "generation_source": "user-edit",
+                    "requirements": confirmed, "decision_refs": decision_refs, "scope": scope,
+                }
+            else:
+                board["requirements_draft"] = {
+                    "version": "R-draft", "status": "IN_REVIEW", "generation_source": "user-edit",
+                    "revision": current_revision + 1, "requirements": normalized,
+                    "decision_refs": decision_refs, "scope": scope,
+                }
+
+            # 内容变化后，旧设计细化与语义签核不能继续冒充当前版本证据。
+            board.pop("design_refinement", None)
+            board.pop("semantic_review", None)
+            history.append(prd_snapshot(run, note=note, edited_at=edited_at))
+            self._record(run, "PRD_USER_EDITED", {
+                "from_revision": current_revision,
+                "to_revision": current_revision + 1,
+                "decision_id": decision_id,
+                "r1_id": (board.get("r1") or {}).get("r1_id"),
+            })
             return run
 
-    def confirm_requirements(self, run_id: str, members: list[str]) -> dict:
+    def confirm_requirements(self, run_id: str, roles: list[str] | None = None) -> dict:
         with self._lock:
             run = self.store.get(run_id)
-            if run["stage"] != "HUMAN_CONFIRMATION" or run["status"] != "WAITING_HUMAN":
-                raise InvalidTransition("需求确认门槛不可跳过：当前尚未进入六人确认阶段。")
             board = run["blackboard"]
-            board["r1"] = self.requirements.publish(board["requirements_draft"], members)
-            run["stage"] = "COMPLETED"
-            run["status"] = "COMPLETED"
-            self._record(run, "R1_PUBLISHED", {"version": "R1", "confirmed_by": members})
+            if run["status"] == "COMPLETED" and board.get("r1"):
+                return run
+            if run["stage"] != "HUMAN_CONFIRMATION" or run["status"] != "READY":
+                raise InvalidTransition("需求确认门槛不可跳过：当前尚未进入 agent 共识确认阶段。")
+            self._consensus_confirm(run, roles)
             return run
 
     def pause(self, run_id: str) -> dict:
@@ -261,6 +1041,29 @@ class DiscussionController:
             run["status"] = "READY"
             self._record(run, "RUN_RESUMED", {"checkpoint": run["stage"]})
             return run
+
+    def recover(self, run_id: str, expected_event_id: str) -> dict:
+        with self._lock:
+            run = self.store.get(run_id)
+            if expected_event_id != run["events"][-1]["event_id"]:
+                raise InvalidTransition("讨论状态已更新，请重新查看后再试。", 409)
+            if run["scenario"] != "normal" or run["blackboard"].get("r1"):
+                raise InvalidTransition("当前讨论不能恢复。", 409)
+            if run["status"] == "BLOCKED":
+                run["status"] = "READY"
+                failure = run["failure"]
+                run["failure"] = None
+                self._record(run, "DISCUSSION_STAGE_RETRIED", {"previous_failure": failure})
+                return self.step(run_id)
+            if run["status"] != "STOPPED" or run["stage"] != "EVALUATE" or run["round"] >= MAX_CRITIQUE_ROUNDS:
+                raise InvalidTransition("当前阶段没有可用的复议轮次。", 409)
+            self._prepare_objection_guidance(run, refresh=True)
+            run["round"] += 1
+            run["max_rounds"] = max(run["max_rounds"], run["round"])
+            run["status"] = "READY"
+            run["stage"] = "CRITIQUE"
+            self._record(run, "DISCUSSION_RECONSIDERED", {"round": run["round"], "max_rounds": run["max_rounds"]})
+            return self.run_until_control_point(run_id)
 
     def replay(self, run_id: str) -> dict:
         run = self.store.get(run_id)

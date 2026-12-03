@@ -16,11 +16,18 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import hashlib
 import heapq
 import json
+import sys
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Iterable
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from workflow_runtime.canonical import canonical_hash
 
 from .spec_input import SpecDocument
 
@@ -68,9 +75,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def canonical_hash(value: Any) -> str:
-    body = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha256(body).hexdigest()
+# canonical_hash 由 workflow_runtime 统一提供，供 B01 计划与 B02 基线复用。
 
 
 def topological_sort(tasks: Iterable[dict[str, Any]]) -> list[str]:
@@ -339,11 +344,11 @@ def _integration_and_delivery(
             req_refs=requirement_ids,
             design_refs=spec.design_ids(),
             inputs=["集成报告", "全部任务产物", "追溯表"],
-            outputs=[f"delivery-package-{_slug(spec.project_id)}"],
+            outputs=[f"delivery-package-{_slug(spec.project_id)}", "runnable-web-preview"],
             depends_on=[integration_id],
-            write_scope=[f"docs/delivery-{_slug(spec.project_id)}.md"],
-            acceptance=["必需文件齐全", "可按说明复现", "版本对应已验收快照"],
-            required_test_ids=["TC-DELIVERY-01"],
+            write_scope=[f"docs/delivery-{_slug(spec.project_id)}.md", "index.html"],
+            acceptance=["必需文件齐全", "可按说明复现", "版本对应已验收快照", "index.html 可打开且核心交互可用"],
+            required_test_ids=["TC-DELIVERY-01", "TC-WEB-PREVIEW-01"],
             spec=spec,
             priority="P0",
             escalation_target="B01 SpecPlannerAgent",
@@ -408,16 +413,20 @@ def build_plan_from_spec(
     previous_plan_version: str | None = None,
     generated_by: str = "B01 SpecPlannerAgent dynamic planner",
     generated_at: str | None = None,
+    decomposition_mode: str = "base",
 ) -> dict[str, Any]:
     """生成符合 docs/TASK_ORCHESTRATION.md §2 的计划文档。
 
     `generated_at` 可显式传入，使**同一规格 + 同一版本**的计划可逐字节复现；
     CLI 生成入库 fixture 时应带上它，避免每次运行都产生仅时间戳不同的 diff。
     """
-    tasks = build_tasks_from_spec(spec)
+    from .decomposer import decompose
+
+    result = decompose(spec, mode=decomposition_mode)
+    tasks = result.tasks
     order = topological_sort(tasks)
     version = plan_version or next_plan_version(previous_plan_version, spec.project_id)
-    return {
+    plan = {
         "schema_version": PLAN_SCHEMA_VERSION,
         "project_id": spec.project_id,
         "title": spec.title,
@@ -431,6 +440,89 @@ def build_plan_from_spec(
         "topological_order": order,
         "input_snapshot": spec_input_snapshot(spec),
     }
+    if decomposition_mode != "base":
+        plan["decomposition_meta"] = result.decomposition_meta
+    return plan
+
+
+def augment_graph_semantics(plan: dict[str, Any]) -> dict[str, Any]:
+    """C-4：在已有计划上追加 decision / checkpoint / join 语义节点。
+
+    缺省 `build_plan_from_spec` 不调用它，旧计划与 fixture 输出逐字节不变；
+    需要图语义的演示显式调用本函数。节点直接复制模板任务字段，满足 §2 全字段要求。
+    """
+    result = copy.deepcopy(plan)
+    tasks = result["tasks"]
+    for task in tasks:
+        task.setdefault("node_type", "task")
+        task.setdefault("edge_type", "dep")
+    template = tasks[0]
+
+    def semantic(task_id: str, *, node_type: str, goal: str, depends: list[str],
+                 edge_type: str = "dep", route: dict[str, Any] | None = None,
+                 write_scope: list[str] | None = None) -> dict[str, Any]:
+        item = copy.deepcopy(template)
+        item.update({
+            "task_id": task_id,
+            "node_type": node_type,
+            "edge_type": edge_type,
+            "goal": goal,
+            "depends_on": list(depends),
+            "outputs": [f"artifact-{task_id}"],
+            "write_scope": write_scope or [],
+            "acceptance": [f"{goal} 后质量门通过"],
+            "required_test_ids": [f"TC-{task_id.upper().replace('-', '_')}"],
+            "retry_budget": 0,
+        })
+        if route is not None:
+            item["route"] = route
+        return item
+
+    added: list[dict[str, Any]] = []
+    for task in list(tasks):
+        if task.get("goal", "").startswith("验收需求") and len(task.get("acceptance") or []) >= 3:
+            tid = task["task_id"]
+            decision_id = f"D-{tid}"
+            fix_id = f"{tid}-fix"
+            pass_id = f"P-{tid}"
+            added.append(semantic(
+                decision_id, node_type="decision",
+                goal=f"根据 {tid} 的验收结果选择分支",
+                depends=[tid],
+                route={"on": f"{tid}.status", "pass": [pass_id], "fail": [fix_id]},
+            ))
+            added.append(semantic(
+                pass_id, node_type="checkpoint", edge_type="pass",
+                goal=f"{tid} 验收通过的检查点", depends=[decision_id],
+            ))
+            added.append(semantic(
+                fix_id, node_type="task", edge_type="fail",
+                goal=f"修复 {tid} 暴露的验收缺陷", depends=[decision_id],
+                write_scope=[f"work/deliverables/{fix_id}/"],
+            ))
+
+    blocks: dict[str, list[dict[str, Any]]] = {}
+    for task in tasks:
+        blocks.setdefault(task.get("block_id", "B00"), []).append(task)
+    for block_id, members in blocks.items():
+        tail = max(members, key=lambda item: item["task_id"])
+        added.append(semantic(
+            f"CP-{block_id}", node_type="checkpoint",
+            goal=f"{block_id} 阶段检查点", depends=[tail["task_id"]],
+        ))
+
+    for task in list(tasks) + list(added):
+        depends = task.get("depends_on") or []
+        if task.get("node_type", "task") == "task" and len(depends) >= 3:
+            join_id = f"J-{task['task_id']}"
+            added.append(semantic(
+                join_id, node_type="join", goal=f"汇合 {task['task_id']} 的并行分支", depends=depends,
+            ))
+            task["depends_on"] = [join_id]
+
+    result["tasks"] = tasks + added
+    result["topological_order"] = topological_sort(result["tasks"])
+    return result
 
 
 def build_traceability(plan: dict[str, Any], spec: SpecDocument) -> dict[str, Any]:

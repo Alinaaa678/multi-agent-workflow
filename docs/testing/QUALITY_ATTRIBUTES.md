@@ -1,0 +1,54 @@
+# 质量属性验收报告
+
+> 三类证据之一：技术闭环见 [`P0_CLOSURE_REPORT.md`](P0_CLOSURE_REPORT.md)，
+> 真实模型见 [`REAL_ACCEPTANCE_REPORT.md`](REAL_ACCEPTANCE_REPORT.md)。本文只记质量属性。
+
+## 1. 断点恢复（实测）
+
+```text
+$ python -m workflow_runtime pipeline --scenario retry
+```
+
+`run_all_checks.py` 的「闭环演示（重试）」步骤在本次逐项验证中随跨块闭环通过；
+断点恢复还可通过 B02 接口复现：
+
+```text
+POST /api/task-runs/{id}/replay    事件回放一致性检查
+GET  /api/task-runs/{id}/restore   断点快照恢复
+```
+
+`workflow_runtime/test_closed_loop.py` 13 项测试覆盖失败→重试→阻断→恢复链路（实测通过）。
+
+## 2. 前端性能与可达性基准（实测）
+
+2026-12-01 在本机 Windows、Chrome 158.0.8127.38、1600 × 1000 视口下，通过 B02 单端口服务加载生产构建。大图基准有 120 个节点和 775 条依赖边。下列数据代表该环境的一次测量，由 `work/ui-perf.json` 的 `q04` 和 `q08` 记录，整体验收为 **PASS**。
+
+| 指标 | 阈值 | 本次结果 |
+|---|---|---|
+| Q04 大图可交互 | < 2000 ms | **442.4 ms**，从切换到大图起计，节点渲染后等待两个动画帧 |
+| Q04 节点拖动 | ≥ 30 fps | **59.68 fps**，发送 60 次移动事件并确认节点位移 |
+| Q08 文字对比度（WCAG） | ≥ 4.5∶1 | 最低 **5.39∶1**，检查十个页面的 289 个文字元素 |
+| Q08 可见键盘焦点 | ≥ 5 且有可访问名 | 编排页抽查的 **16 个**焦点全部可见且有可访问名 |
+
+其中 6 个焦点是 SVG 依赖连线。Tab 聚焦时，画布会将屏幕外的连线移入视野并高亮。
+
+启动 B02 并加载生产构建后运行以下命令。脚本将阈值、测量值和验收状态写入 `work/ui-perf.json`。
+
+```powershell
+cd frontend
+npm run test:perf -- http://127.0.0.1:7100
+```
+
+## 3. 观测可追溯性（实测）
+
+E-2 落库 + E-3 前端已打通，验证点：
+
+- `GET /api/task-runs/{id}/observations` 返回按 `seq` 递增的观测列表，支持 `subject` 过滤与 `after` 游标；
+- `GET /api/task-runs/{id}/model-calls?output_hash=<hash>` 支持因果级反查（E-2 路由测试 6 条全绿）；
+- mock 运行时 `/model-calls` 返回空数组，前端显示"尚无记录（mock 运行不产生模型调用）"，**不伪造行**；
+- 讨论侧事件经 controller 现有 `on_event` 钩子桥接，不改 `controller.py` 本体。
+
+## 4. 静态资源 MIME（integration 修复，实测）
+
+`origin/integration` 已含 `69b349f fix: normalize .js MIME type for B05 static bundle`；
+B02 单端口对 `.js` 返回 `text/javascript`，静态资源测试（`test_static.py`）通过。

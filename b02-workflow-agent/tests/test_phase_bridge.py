@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
@@ -7,8 +8,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT.parent / "b03"))
 
-from backend.adapters import MEMBERS
+from b03_implementation.baseline_history import BaselineHistory
+from backend.adapters import ROLES
 from backend.controller import DiscussionController
 from backend.errors import WorkflowError
 from backend.phase_bridge import normalize_priority, r1_to_design_spec
@@ -20,6 +23,12 @@ class PhaseBridgeTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(dir=ROOT)
         self.store = BlackboardStore(Path(self.temporary.name) / "data")
         self.controller = DiscussionController(self.store)
+        self.history = BaselineHistory(Path(self.temporary.name) / "baselines.db")
+
+    def confirmed_run(self, idea: str = "制作一个通用协作系统"):
+        run = self.controller.create_run(idea)
+        run = self.controller.run_until_control_point(run["run_id"])
+        return self.controller.confirm_requirements(run["run_id"], list(ROLES))
 
     def tearDown(self):
         self.temporary.cleanup()
@@ -32,7 +41,7 @@ class PhaseBridgeTests(unittest.TestCase):
     def test_confirmed_r1_becomes_b01_design_spec(self):
         run = self.controller.create_run("制作一个通用协作系统", "先完成 MVP")
         run = self.controller.run_until_control_point(run["run_id"])
-        run = self.controller.confirm_requirements(run["run_id"], list(MEMBERS))
+        run = self.controller.confirm_requirements(run["run_id"], list(ROLES))
 
         spec = r1_to_design_spec(run)
 
@@ -55,7 +64,7 @@ class PhaseBridgeTests(unittest.TestCase):
         """
         run = self.controller.create_run("制作短视频软件")
         run = self.controller.run_until_control_point(run["run_id"])
-        run = self.controller.confirm_requirements(run["run_id"], list(MEMBERS))
+        run = self.controller.confirm_requirements(run["run_id"], list(ROLES))
         # 模拟真实模型的优先级写法
         run["blackboard"]["r1"]["requirements"][0]["priority"] = "P0"
         run["blackboard"]["r1"]["requirements"][1]["priority"] = "P1"
@@ -79,6 +88,98 @@ class PhaseBridgeTests(unittest.TestCase):
         for raw, expected in cases.items():
             with self.subTest(raw=raw):
                 self.assertEqual(expected, normalize_priority(raw))
+
+    def test_contract_has_operations_for_every_requirement(self):
+        spec = r1_to_design_spec(self.confirmed_run())
+        operations = spec["contract"]["operations"]
+        self.assertEqual(len(spec["requirements"]), len(operations))
+        self.assertEqual(
+            {item["req_id"] for item in spec["requirements"]},
+            {ref for operation in operations for ref in operation["req_refs"]},
+        )
+        self.assertTrue(spec["contract"]["errors"])
+        self.assertTrue(spec["contract"]["field_bounds"])
+        self.assertEqual({"data", "error", "meta"}, set(spec["contract"]["response_envelope"]))
+        self.assertEqual(len(spec["requirements"]), len(spec["contract"]["data_model"]))
+        self.assertIn("所有写接口需鉴权", spec["contract"]["nonfunctional"])
+
+    def test_contract_refs_nonempty(self):
+        spec = r1_to_design_spec(self.confirmed_run())
+        operation_ids = {item["op_id"] for item in spec["contract"]["operations"]}
+        for entry in spec["design_entries"]:
+            self.assertTrue(entry["contract_refs"])
+            self.assertTrue(set(entry["contract_refs"]) <= operation_ids)
+            self.assertNotIn("具体技术方案由设计规格评审补充", entry["rule"])
+
+    def test_contract_is_deterministic(self):
+        run = self.confirmed_run()
+        first = r1_to_design_spec(run)
+        second = r1_to_design_spec(run)
+        self.assertEqual(
+            json.dumps(first, ensure_ascii=False, sort_keys=True),
+            json.dumps(second, ensure_ascii=False, sort_keys=True),
+        )
+
+    def test_baseline_has_hash_and_revision(self):
+        run = self.confirmed_run()
+        spec = r1_to_design_spec(run, self.history)
+        baseline = spec["baseline"]
+        self.assertEqual(f"BL-{run['run_id']}", baseline["baseline_id"])
+        self.assertEqual(1, baseline["revision"])
+        self.assertIsNone(baseline["parent_baseline_id"])
+        self.assertRegex(baseline["sha256"], r"^[0-9a-f]{64}$")
+        self.assertEqual(spec["project_id"], baseline["project_id"])
+        self.assertEqual(list(run["blackboard"]["r1"]["confirmed_by"]), baseline["confirmed_by"])
+        self.assertEqual(baseline, {key: value for key, value in spec["phase1_source"].items() if key != "run_id"})
+
+    def test_same_input_same_hash(self):
+        run = self.confirmed_run()
+        first = r1_to_design_spec(run, self.history)
+        second = r1_to_design_spec(run, self.history)
+        self.assertEqual(first["baseline"]["sha256"], second["baseline"]["sha256"])
+        self.assertEqual(first["baseline"]["baseline_id"], second["baseline"]["baseline_id"])
+        self.assertEqual(1, second["baseline"]["revision"])
+
+    def test_rerun_increments_revision_with_parent(self):
+        run = self.confirmed_run()
+        first = r1_to_design_spec(run, self.history)
+        run["blackboard"]["r1"]["requirements"][0]["description"] = "修改核心流程并保留完整验收条件。"
+        second = r1_to_design_spec(run, self.history)
+        self.assertEqual(2, second["baseline"]["revision"])
+        self.assertEqual(first["baseline"]["baseline_id"], second["baseline"]["parent_baseline_id"])
+        self.assertNotEqual(first["baseline"]["sha256"], second["baseline"]["sha256"])
+        self.assertNotEqual(first["baseline"]["r1_sha256"], second["baseline"]["r1_sha256"])
+        self.assertNotEqual(first["baseline"]["r1_id"], second["baseline"]["r1_id"])
+        self.assertEqual(2, second["baseline"]["r1_revision"])
+        self.assertEqual(first["baseline"]["r1_id"], second["baseline"]["parent_r1_id"])
+        self.assertEqual(2, self.history.latest(run["run_id"])["revision"])
+        self.assertEqual(2, self.history.latest_r1(run["run_id"])["revision"])
+
+    def test_design_review_separates_structure_from_agent_semantics(self):
+        spec = r1_to_design_spec(self.confirmed_run())
+        review = spec["design_review"]
+        self.assertEqual("PASSED", review["structural_status"])
+        self.assertEqual("PENDING_AGENT_REVIEW", review["semantic_status"])
+        self.assertEqual([], review["failed_checks"])
+        self.assertEqual(6, len(review["checks"]))
+        self.assertTrue(all(item["status"] == "PASS" for item in review["checks"]))
+        self.assertIn("不代表业务合理性已经通过", review["summary"])
+
+    def test_default_field_bounds_are_explicit_assumptions(self):
+        spec = r1_to_design_spec(self.confirmed_run())
+        assumptions = spec["design_review"]["assumptions"]
+        self.assertTrue(assumptions)
+        self.assertTrue(all(item["source"] == "default" for item in assumptions))
+        self.assertTrue(all("需后续设计评审确认" in item["detail"] for item in assumptions))
+
+    def test_baseline_links_content_addressed_r1(self):
+        run = self.confirmed_run()
+        spec = r1_to_design_spec(run)
+        baseline = spec["baseline"]
+        self.assertEqual(run["blackboard"]["r1"]["sha256"], baseline["r1_sha256"])
+        self.assertEqual(run["blackboard"]["r1"]["r1_id"], baseline["r1_id"])
+        self.assertEqual(1, baseline["r1_revision"])
+        self.assertIsNone(baseline["parent_r1_id"])
 
 
 if __name__ == "__main__":

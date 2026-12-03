@@ -14,15 +14,21 @@
 
 from __future__ import annotations
 
+import copy
 import json
+import re
 import sys
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
-from .errors import WorkflowError
+from .errors import PlanValidationError, RevisionConflict, WorkflowError
 from .task_orchestrator import TaskOrchestrationError, TaskOrchestrator
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+from workflow_runtime.canonical import plan_input_hash  # noqa: E402
 
 
 def _ensure_blocks_on_path() -> None:
@@ -33,22 +39,48 @@ def _ensure_blocks_on_path() -> None:
             sys.path.insert(0, str(path))
 
 
-def default_stack(db_path: Path, *, execution_mode: str = "mock", scenario: dict[str, Any] | None = None):
-    """装配 (store, orchestrator)；失败时抛出 WorkflowError，由调用方决定是否回退。"""
+def default_stack(
+    db_path: Path,
+    *,
+    execution_mode: str = "mock",
+    scenario: dict[str, Any] | None = None,
+    llm_client: Any | None = None,
+    deliverables_root: Path | None = None,
+):
+    """装配 (store, orchestrator, observation)；runner 使用真实模型且不回退 mock。"""
     _ensure_blocks_on_path()
     try:
         from b03_implementation.task_state import TaskStateStore  # type: ignore[import-not-found]
+        from b03_implementation.observation import ObservationStore  # type: ignore[import-not-found]
     except ModuleNotFoundError as error:
         raise WorkflowError(f"B03 任务状态库不可用: {error}", 500) from error
     store = TaskStateStore(db_path)
+    # E-2：观测表与任务状态共用同一 SQLite 文件，但表互相独立。
+    observation = ObservationStore(db_path)
     executor = None
     reviewer = None
     try:
         from b04.gateway import TaskExecutionGateway  # type: ignore[import-not-found]
 
-        gateway = TaskExecutionGateway(mode=execution_mode, scenario=scenario)
+        runner_callable = None
+        if execution_mode == "runner":
+            if llm_client is None:
+                raise WorkflowError("runner 模式必须注入 llm_client；模型可通过 /api/llm/config 启用。", 500)
+            from b04.gateway_runner import ModelFileRunner  # type: ignore[import-not-found]
+
+            runner_callable = ModelFileRunner(
+                llm_client,
+                deliverables_root=deliverables_root or (REPO_ROOT / "work" / "deliverables"),
+            )
+        gateway = TaskExecutionGateway(
+            mode=execution_mode, scenario=scenario, runner_callable=runner_callable
+        )
         executor = gateway
-    except ModuleNotFoundError:
+    except ModuleNotFoundError as error:
+        if execution_mode == "runner":
+            raise WorkflowError(
+                f"runner 模式的 B04 真实执行器不可用: {error}；禁止回退模拟执行。", 500
+            ) from error
         executor = None
     try:
         from multiagent_quality.task_gate import review_task  # type: ignore[import-not-found]
@@ -56,7 +88,10 @@ def default_stack(db_path: Path, *, execution_mode: str = "mock", scenario: dict
         reviewer = review_task
     except ModuleNotFoundError:
         reviewer = None
-    return store, TaskOrchestrator(store, executor=executor, reviewer=reviewer)
+    orchestrator = TaskOrchestrator(
+        store, executor=executor, reviewer=reviewer, on_observation=observation.record
+    )
+    return store, orchestrator, observation
 
 
 class TaskApi:
@@ -69,17 +104,30 @@ class TaskApi:
         orchestrator: TaskOrchestrator | None = None,
         execution_mode: str = "mock",
         scenario: dict[str, Any] | None = None,
+        llm_client: Any | None = None,
+        deliverables_root: Path | None = None,
     ):
+        self.deliverables_root = Path(
+            deliverables_root or (REPO_ROOT / "work" / "deliverables")
+        ).resolve()
         if orchestrator is not None:
             self.orchestrator = orchestrator
             self.store = orchestrator.store
             self.execution_mode = execution_mode
+            # 显式注入编排器时（测试用），观测库按同路径自建，保证查询接口可用。
+            from b03_implementation.observation import ObservationStore  # type: ignore[import-not-found]
+            self.observation = ObservationStore(db_path)
         else:
-            self.store, self.orchestrator = default_stack(
-                db_path, execution_mode=execution_mode, scenario=scenario
+            self.store, self.orchestrator, self.observation = default_stack(
+                db_path,
+                execution_mode=execution_mode,
+                scenario=scenario,
+                llm_client=llm_client,
+                deliverables_root=self.deliverables_root,
             )
             self.execution_mode = execution_mode
         self.db_path = Path(db_path)
+        self._plan_revision_lock = Lock()
 
     # ---------- 计划 ----------
 
@@ -112,12 +160,267 @@ class TaskApi:
     def list_plans(self) -> dict[str, Any]:
         return {"plans": self.store.list_plans()}
 
-    def get_plan(self, plan_id: str) -> dict[str, Any]:
+    def get_plan(self, plan_id: str, *, latest: bool = False) -> dict[str, Any]:
+        if latest:
+            plan_id = self._latest_in_lineage(plan_id)["plan_id"]
         stored = self.store.get_plan(plan_id)
         if stored is None:
             raise WorkflowError(f"未知计划: {plan_id}", 404)
         document = self.store.get_plan_document(plan_id) or {}
         return {"plan": {**stored, "document": document}}
+
+    def _latest_in_lineage(self, plan_id: str) -> dict[str, Any]:
+        """同一计划谱系（base_plan_id）里 revision 最大的文档，供 CAS 比较。"""
+        document = self.store.get_plan_document(plan_id)
+        if document is None:
+            raise WorkflowError(f"未知计划: {plan_id}", 404)
+        base = document.get("base_plan_id") or plan_id
+        latest = document
+        for item in self.store.list_plans():
+            other = self.store.get_plan_document(item["plan_id"])
+            if other is None or (other.get("base_plan_id") or item["plan_id"]) != base:
+                continue
+            if other.get("revision", 1) > latest.get("revision", 1):
+                latest = other
+        return latest
+
+    def _save_plan_revision(
+        self, plan_id: str, expected_revision: int, candidate: dict[str, Any]
+    ) -> dict[str, Any]:
+        with self._plan_revision_lock:
+            current = self._latest_in_lineage(plan_id).get("revision", 1)
+            if current != expected_revision:
+                raise RevisionConflict(f"计划已更新到 v{current}", current)
+            return self.orchestrator.load_plan(candidate)
+
+    def edit_plan(self, plan_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """C-1b/C-2：整份提交 tasks，CAS 通过后生成新版本，旧计划与旧运行不变。"""
+        document = self._latest_in_lineage(plan_id)
+        latest_id = str(document.get("plan_id") or plan_id)
+
+        expected = payload.get("expected_revision")
+        current = document.get("revision", 1)
+        if not isinstance(expected, int) or isinstance(expected, bool) or expected < 1:
+            raise WorkflowError("expected_revision 必须是正整数。", 400)
+        if expected != current:
+            raise RevisionConflict(f"计划已更新到 v{current}", current)
+
+        tasks = payload.get("tasks")
+        if not isinstance(tasks, list) or not tasks:
+            raise PlanValidationError("tasks 必须是非空数组", ["tasks must be a non-empty list"])
+
+        _ensure_blocks_on_path()
+        try:
+            from b01.dynamic_planner import next_plan_version, topological_sort
+        except ModuleNotFoundError as error:
+            raise WorkflowError(f"B01 计划器不可用: {error}", 500) from error
+
+        tasks = [
+            {**task, "write_scope": [f"work/deliverables/{task.get('task_id', 'unknown')}/"]}
+            if isinstance(task, dict) and task.get("node_type", "task") == "task" and not task.get("write_scope")
+            else task
+            for task in tasks
+        ]
+        try:
+            order = topological_sort(tasks)
+        except (ValueError, KeyError, TypeError) as error:
+            raise PlanValidationError("任务依赖无效（环或引用不存在）", [f"依赖校验失败: {error}"]) from error
+
+        revision = current + 1
+        candidate = {
+            **document,
+            "tasks": tasks,
+            "topological_order": order,
+            "revision": revision,
+            "plan_version": next_plan_version(document["plan_version"], document["project_id"]),
+            "plan_id": f"{latest_id}-r{revision}",
+            "base_plan_id": document.get("base_plan_id") or plan_id,
+        }
+        candidate["input_hash"] = plan_input_hash(candidate)
+
+        findings = self._validate_plan_documents(candidate)
+        if findings:
+            raise PlanValidationError("计划未通过校验", findings)
+
+        stored = self._save_plan_revision(plan_id, current, candidate)
+        return {
+            "plan": {**stored, "task_count": len(tasks), "revision": revision},
+            "previous_plan_id": latest_id,
+            "revision": revision,
+        }
+
+    @staticmethod
+    def _validate_plan_documents(plan: dict[str, Any]) -> list[str]:
+        """B01 完整校验 + B06 只读计划校验；模块缺失时只做最小校验。"""
+        findings: list[str] = []
+        _ensure_blocks_on_path()
+        try:
+            from b01.plan_validator import validate_plan
+        except ModuleNotFoundError:
+            validate_plan = None
+        try:
+            from multiagent_quality.task_gate import verify_plan
+        except ModuleNotFoundError:
+            verify_plan = None
+        if validate_plan is not None:
+            report = validate_plan(plan)
+            if not report.ok:
+                findings.extend(f"B01: {reason}" for reason in report.reasons)
+        if verify_plan is not None:
+            gate = verify_plan(plan)
+            if not gate.get("accepted"):
+                findings.extend(
+                    f"B06: {item.get('code', 'ERROR')} {item.get('message', '')}"
+                    for item in gate.get("findings", [])
+                )
+        return findings
+
+    def rederive(self, plan_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """C-5：按 req_id 对比新旧基线，只重算受影响需求，未变任务保留编号。"""
+        document = self._latest_in_lineage(plan_id)
+        latest_id = str(document.get("plan_id") or plan_id)
+        expected = payload.get("expected_revision")
+        current = document.get("revision", 1)
+        if expected is not None and expected != current:
+            raise RevisionConflict(f"计划已更新到 v{current}", current)
+
+        raw_spec = payload.get("spec")
+        if not isinstance(raw_spec, dict):
+            raise WorkflowError("请求必须包含 spec 对象。", 400)
+        _ensure_blocks_on_path()
+        try:
+            from b01.decomposer import decompose
+            from b01.dynamic_planner import build_traceability, next_plan_version, topological_sort
+            from b01.spec_input import SpecError, normalize_spec
+        except ModuleNotFoundError as error:
+            raise WorkflowError(f"B01 规格规划器不可用: {error}", 500) from error
+
+        try:
+            spec = normalize_spec(raw_spec, source_format="json")
+        except SpecError as error:
+            raise WorkflowError(f"设计规格无效: {error}", 400) from error
+        old_raw = document.get("source_spec")
+        if isinstance(old_raw, dict):
+            old_spec = normalize_spec(old_raw, source_format="json")
+            old_requirements = {
+                item["req_id"]: {"title": item.get("title"), "acceptance": item.get("acceptance") or []}
+                for item in old_spec.requirements
+            }
+        else:
+            old_requirements = {}
+        new_requirements = {
+            item["req_id"]: {"title": item.get("title"), "acceptance": item.get("acceptance") or []}
+            for item in spec.requirements
+        }
+        old_ids = set(old_requirements) or set(document.get("required_requirements") or [])
+        new_ids = set(new_requirements)
+        added = [req for req in spec.requirement_ids() if req not in old_ids]
+        removed = [req for req in old_ids if req not in new_ids]
+        changed = [
+            req for req in spec.requirement_ids()
+            if req in old_ids and (not old_requirements or old_requirements[req] != new_requirements[req])
+        ]
+
+        fresh = decompose(spec, mode="base").tasks
+        fresh_by_id = {task["task_id"]: task for task in fresh}
+        fresh_by_req: dict[str, list[dict[str, Any]]] = {}
+        for task in fresh:
+            for req in task.get("req_refs") or []:
+                fresh_by_req.setdefault(req, []).append(task)
+
+        result_tasks: list[dict[str, Any]] = []
+        kept: list[dict[str, Any]] = []
+        affected = set(changed) | set(added) | set(removed)
+        for task in document.get("tasks") or []:
+            item = copy.deepcopy(task)
+            task_reqs = set(item.get("req_refs") or [])
+            if task_reqs & affected:
+                item["removed"] = True
+                item["outputs"] = [f"{output}-removed" for output in item.get("outputs") or []]
+            else:
+                kept.append(item)
+            result_tasks.append(item)
+
+        used_ids = {task["task_id"] for task in result_tasks}
+        removed_ids = {task["task_id"] for task in result_tasks if task.get("removed")}
+        live_ids = used_ids - removed_ids
+        max_index = 0
+        for task_id in used_ids:
+            match = re.fullmatch(r"T(\d+)", task_id)
+            if match:
+                max_index = max(max_index, int(match.group(1)))
+        fresh_to_new: dict[str, str] = {}
+
+        def map_dependency(fresh_id: str) -> str | None:
+            if fresh_id in fresh_to_new:
+                return fresh_to_new[fresh_id]
+            if fresh_id in live_ids:
+                return fresh_id
+            source = fresh_by_id.get(fresh_id)
+            if source is None:
+                return None
+            reqs = set(source.get("req_refs") or [])
+            for candidate in kept:
+                if set(candidate.get("req_refs") or []) == reqs:
+                    return candidate["task_id"]
+            return None
+
+        pending: list[dict[str, Any]] = []
+        pending_ids: set[str] = set()
+        for req in changed + added:
+            for task in fresh_by_req.get(req) or []:
+                if task["task_id"] not in pending_ids:
+                    pending_ids.add(task["task_id"])
+                    pending.append(task)
+        pending.sort(key=lambda task: task["task_id"])
+        for task in pending:
+            max_index += 1
+            item = copy.deepcopy(task)
+            item["task_id"] = f"T{max_index:02d}"
+            fresh_to_new[task["task_id"]] = item["task_id"]
+            item["removed"] = False
+            result_tasks.append(item)
+        for item in result_tasks:
+            if item.get("removed"):
+                continue
+            deps = []
+            for dep in item.get("depends_on") or []:
+                mapped = map_dependency(dep)
+                if mapped and mapped != item["task_id"] and mapped not in deps:
+                    deps.append(mapped)
+            item["depends_on"] = deps
+
+        revision = current + 1
+        candidate = {
+            **document,
+            "tasks": result_tasks,
+            "required_requirements": spec.requirement_ids(),
+            "source_spec": spec.as_dict(),
+            "revision": revision,
+            "plan_version": next_plan_version(document["plan_version"], document["project_id"]),
+            "plan_id": f"{latest_id}-r{revision}",
+            "base_plan_id": document.get("base_plan_id") or plan_id,
+        }
+        candidate["topological_order"] = topological_sort(result_tasks)
+        candidate["traceability"] = build_traceability(candidate, spec)
+        candidate["input_hash"] = plan_input_hash(candidate)
+
+        findings = self._validate_plan_documents(candidate)
+        if findings:
+            raise PlanValidationError("增量重算后的计划未通过校验", findings)
+        stored = self._save_plan_revision(plan_id, current, candidate)
+        return {
+            "plan": {**stored, "task_count": len(result_tasks), "revision": revision},
+            "previous_plan_id": latest_id,
+            "revision": revision,
+            "rederive": {
+                "added": added,
+                "changed": changed,
+                "removed": removed,
+                "kept_task_ids": [task["task_id"] for task in kept],
+                "new_task_ids": list(fresh_to_new.values()),
+            },
+        }
 
     # ---------- 运行 ----------
 
@@ -161,15 +464,27 @@ class TaskApi:
         except (TypeError, ValueError) as error:
             raise WorkflowError(f"设计规格无效: {error}", 400) from error
 
-        plan = build_plan_from_spec(spec)
+        mode = payload.get("decomposition_mode", "base")
+        if mode not in ("base", "enhanced", "hybrid"):
+            raise WorkflowError("decomposition_mode 必须是 base / enhanced / hybrid。", 400)
+        plan = build_plan_from_spec(spec, decomposition_mode=mode)
+        # 保存归一化规格，供 C-5 增量重算按 req_id 做差异比对。
+        plan["source_spec"] = spec.as_dict()
         if isinstance(payload.get("source_metadata"), dict):
             plan["phase1_source"] = dict(payload["source_metadata"])
         # 同一规格重复点击“从设计规格启动”时复用已有版本；规格真的变化时递增版本。
         existing = self.store.find_plan_by_version(plan["plan_version"])
+        # 非 base 分解产出不同任务集合，不能复用同版本下已有的 base 计划。
+        if mode != "base":
+            plan["plan_version"] = next_plan_version(plan["plan_version"], spec.project_id)
+            existing = None
         if existing is not None:
             existing_document = self.store.get_plan_document(existing["plan_id"])
             existing_snapshot = (existing_document or {}).get("input_snapshot") or {}
-            if existing_snapshot.get("spec_sha256") == plan["input_snapshot"].get("spec_sha256"):
+            if (
+                existing_snapshot.get("spec_sha256") == plan["input_snapshot"].get("spec_sha256")
+                and (existing_document or {}).get("input_hash") == plan_input_hash(plan)
+            ):
                 plan = existing_document or plan
                 stored = existing
             else:
@@ -193,17 +508,23 @@ class TaskApi:
         source_document = spec.as_dict()
         if isinstance(payload.get("source_metadata"), dict):
             source_document["phase1_source"] = dict(payload["source_metadata"])
-        return {
+        response = {
             "plan": {**stored, "task_count": len(plan["tasks"])},
             "run": run,
             "source": source_document,
         }
+        if mode != "base":
+            response["decomposition_meta"] = plan.get("decomposition_meta", {})
+        return response
 
     def list_runs(self) -> dict[str, Any]:
         return {"runs": self.store.list_runs()}
 
     def get_run(self, run_id: str) -> dict[str, Any]:
-        return {"run": self.orchestrator.snapshot(run_id)}
+        run = self.orchestrator.snapshot(run_id)
+        if re.fullmatch(r"[A-Z0-9-]+", run_id) and (self.deliverables_root / run_id / "index.html").is_file():
+            run["deliverable_url"] = f"/preview/{run_id}/"
+        return {"run": run}
 
     def step(self, run_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         return self.orchestrator.step(run_id)
@@ -241,8 +562,46 @@ class TaskApi:
     def replay(self, run_id: str) -> dict[str, Any]:
         return {"replay": self.orchestrator.replay(run_id)}
 
+    def recover(self, run_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        task_id = payload.get("task_id")
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise WorkflowError("技术故障恢复必须指定 task_id。", 400)
+        return {"recovery": self.orchestrator.recover_technical_failure(run_id, task_id)}
+
     def restore(self, run_id: str) -> dict[str, Any]:
         return {"restore": self.store.restore_run(run_id)}
+
+    # ---------- E-2 观测查询 ----------
+
+    @staticmethod
+    def _positive_int(raw: Any, name: str, default: int, maximum: int = 5000) -> int:
+        if raw is None:
+            return default
+        try:
+            value = int(raw)
+        except (TypeError, ValueError) as error:
+            raise WorkflowError(f"{name} 必须是整数。", 400) from error
+        if value < 0 or value > maximum:
+            raise WorkflowError(f"{name} 必须在 0—{maximum} 之间。", 400)
+        return value
+
+    def task_observations(self, run_id: str, query: dict[str, list[str]]) -> dict[str, Any]:
+        """GET /api/task-runs/{id}/observations。"""
+        subject = (query.get("subject") or [None])[0]
+        after = self._positive_int((query.get("after") or [None])[0], "after", 0)
+        limit = self._positive_int((query.get("limit") or [None])[0], "limit", 200)
+        return {"observations": self.observation.list_observations(
+            run_id, subject_type=subject, after=after, limit=limit
+        )}
+
+    def model_calls(self, run_id: str, query: dict[str, list[str]]) -> dict[str, Any]:
+        """GET /api/task-runs/{id}/model-calls。"""
+        after = self._positive_int((query.get("after") or [None])[0], "after", 0)
+        limit = self._positive_int((query.get("limit") or [None])[0], "limit", 200)
+        output_hash = (query.get("output_hash") or [None])[0]
+        return {"model_calls": self.observation.list_model_calls(
+            run_id, after=after, limit=limit, output_hash=output_hash
+        )}
 
     def describe(self) -> dict[str, Any]:
         return {

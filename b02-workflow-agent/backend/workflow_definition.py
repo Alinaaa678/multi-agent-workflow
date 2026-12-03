@@ -5,7 +5,7 @@ STAGES = [
     {"id": "CRITIQUE", "code": "D", "name": "结构化批判", "owner": "B04 + B06", "action": "记录赞同、反对、有条件赞同及具体异议。"},
     {"id": "EVALUATE", "code": "E", "name": "共识评价", "owner": "B06 → B02", "action": "消费评价结果，决定回路、暂停或前进。"},
     {"id": "PROPOSAL_REVIEW", "code": "F", "name": "Proposal 审阅", "owner": "B04 + B06", "action": "生成草案并收集角色 sign-off。"},
-    {"id": "HUMAN_CONFIRMATION", "code": "G", "name": "需求确认", "owner": "B01 人类门槛", "action": "六人逐项确认后才能发布 R1。"},
+    {"id": "HUMAN_CONFIRMATION", "code": "G", "name": "需求确认", "owner": "B01 agent 共识", "action": "四个角色全部表态后发布 R1。"},
     {"id": "COMPLETED", "code": "H", "name": "完成", "owner": "WorkflowAgent", "action": "输出 Proposal、R1、未决项与回放日志。"},
 ]
 
@@ -15,12 +15,12 @@ TRANSITIONS = [
     {"from": "CLUSTER", "event": "cluster_completed", "guard": "观点来源完整", "to": "CRITIQUE"},
     {"from": "CRITIQUE", "event": "critique_completed", "guard": "立场和异议结构合法", "to": "EVALUATE"},
     {"from": "EVALUATE", "event": "revision_required", "guard": "有开放异议且 round < max_rounds", "to": "CRITIQUE"},
-    {"from": "EVALUATE", "event": "human_required", "guard": "高影响价值分歧未解决", "to": "EVALUATE / WAITING_HUMAN"},
+    {"from": "EVALUATE", "event": "auto_debate", "guard": "高影响价值分歧未解决", "to": "EVALUATE / AUTO_DEBATE"},
     {"from": "EVALUATE", "event": "budget_exhausted", "guard": "有开放异议且达到轮数上限", "to": "EVALUATE / STOPPED"},
     {"from": "EVALUATE", "event": "discussion_converged", "guard": "无开放异议", "to": "PROPOSAL_REVIEW"},
     {"from": "PROPOSAL_REVIEW", "event": "review_rejected", "guard": "有 Pending/Disagree 且预算允许", "to": "CRITIQUE"},
     {"from": "PROPOSAL_REVIEW", "event": "review_completed", "guard": "四角色 sign-off 完成且无阻断异议", "to": "HUMAN_CONFIRMATION"},
-    {"from": "HUMAN_CONFIRMATION", "event": "requirements_confirmed", "guard": "B01 校验六人确认与需求验收字段", "to": "COMPLETED"},
+    {"from": "HUMAN_CONFIRMATION", "event": "requirements_confirmed", "guard": "B01 校验四角色 sign-off 与需求验收字段", "to": "COMPLETED"},
 ]
 
 PSEUDOCODE = """on_start(idea, constraints, budget):
@@ -41,7 +41,8 @@ step(run):
     if stage == EVALUATE:
         verdict = B06.evaluate(blackboard)  # B02 只消费评价
         if verdict.needs_human:
-            status = WAITING_HUMAN
+            auto_debate(blackboard)  # 非提出者角色辩论并记录取舍
+            stage = PROPOSAL_REVIEW
         elif verdict.open_count > 0 and round < max_rounds:
             round += 1
             stage = CRITIQUE         # 定向批判回路
@@ -51,12 +52,12 @@ step(run):
             stage = PROPOSAL_REVIEW
 
     if stage == HUMAN_CONFIRMATION:
-        status = WAITING_HUMAN       # 不得自动越过 B01 门槛
+        consensus_confirm(run)       # 四角色 sign-off 后发布 R1
     B03.append_event_and_checkpoint(run)
 
-confirm_requirements(run, six_members):
-    assert stage == HUMAN_CONFIRMATION
-    R1 = B01.publish(draft, six_members)
+confirm_requirements(run, roles=None):
+    roles = roles or ROLES
+    R1 = B01.publish(draft, roles)
     stage, status = COMPLETED, COMPLETED
 
 replay(run_id):

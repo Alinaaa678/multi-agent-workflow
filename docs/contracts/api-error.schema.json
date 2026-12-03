@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://se-course.local/contracts/api-error.schema.json",
+  "title": "ApiError",
+  "description": "所有 /api 错误响应统一形状：{error: {code, message, details?}}；PATCH/CAS 返回 REVISION_CONFLICT + current_revision。",
+  "type": "object",
+  "required": ["error"],
+  "properties": {
+    "error": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "$ref": "#/$defs/errorCode" },
+        "message": { "type": "string", "minLength": 1 },
+        "details": { "type": "object" },
+        "current_revision": { "type": "integer", "minimum": 1 }
+      }
+    }
+  },
+  "statusCodes": {
+    "BAD_REQUEST": 400,
+    "NOT_FOUND": 404,
+    "REVISION_CONFLICT": 409,
+    "VALIDATION_FAILED": 422
+  },
+  "$defs": {
+    "errorCode": { "type": "string", "enum": [
+      "BAD_REQUEST",
+      "NOT_FOUND",
+      "REVISION_CONFLICT",
+      "VALIDATION_FAILED",
+      "PLAN_CONFLICT",
+      "INVALID_PLAN",
+      "RUN_CONFLICT",
+      "INTERNAL_ERROR"
+    ] }
+  }
+}
